@@ -9,8 +9,8 @@ class MigrationPreparation {
   const MigrationPreparation(this._copier);
   final VerifiedMigrationCopy _copier;
 
-  Future<MigrationInventory> prepare(List<MigrationTree> trees) async {
-    final inventory = await MigrationInventory.scan(trees);
+  Future<MigrationInventory> prepare(List<MigrationTree> trees, {List<MigrationFile> files = const []}) async {
+    final inventory = await MigrationInventory.scan(trees, files: files);
     if (inventory.hasConflicts) {
       throw const MigrationPreparationConflict('Destination contains conflicting files');
     }
