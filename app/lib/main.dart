@@ -1,3 +1,5 @@
+import 'dart:io';
+
 import 'package:flutter/material.dart';
 import 'package:maplibre_gl/maplibre_gl.dart' show MapLibreMap;
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -10,6 +12,7 @@ import 'home/home_shell.dart';
 import 'landmarks/services/landmark_services.dart';
 import 'licenses.dart';
 import 'mediafile/seed_files.dart';
+import 'map/transfer/workspace_orthophoto_import.dart';
 import 'net/trusted_certificates.dart';
 import 'system_ui.dart';
 import 'theme/app_theme.dart';
@@ -24,6 +27,13 @@ Future<void> main() async {
   await installTrustedCertificates();
   registerThirdPartyLicenses();
   await installSeedFiles();
+  if (Platform.isAndroid) {
+    try {
+      await WorkspaceOrthophotoImport().recoverCompleted();
+    } on Exception catch (error) {
+      debugPrint('Не удалось проверить прерванные импорты карт: $error');
+    }
+  }
   final services = await LandmarkServices.bootstrap();
   // Значки из библиотеки — из защищённого хранилища в файлы точек (один раз).
   await IconMetadataMigration.run(services, SecureWaypointIconStore());

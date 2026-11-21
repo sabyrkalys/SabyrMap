@@ -1,3 +1,4 @@
+import 'dart:convert';
 import 'dart:io';
 
 import 'package:crypto/crypto.dart';
@@ -42,7 +43,10 @@ class WorkspaceOrthophotoImport {
     final name = MbtilesCandidate.normalizedName(originalName);
     if (name == null) throw const FormatException('Выбранный файл не является картой формата MBTiles');
     await _validate(source);
-    final digest = await sha256.bind(File(source).openRead()).first;
+    final sourceFile = File(source);
+    final size = await sourceFile.length();
+    final digest = await sha256.bind(sourceFile.openRead()).first;
+    if (await sourceFile.length() != size) throw const FileSystemException('Исходный файл изменился');
     final directory = Directory(p.join(await _root(), 'maps', 'orthophoto'));
     await directory.create(recursive: true);
     final stem = FileNaming.exportBasename(p.basenameWithoutExtension(name));
@@ -59,6 +63,10 @@ class WorkspaceOrthophotoImport {
         await marker.delete();
         continue;
       }
+      await marker.writeAsString(
+        jsonEncode({'version': 1, 'name': p.basename(file.path), 'size': size, 'sha256': digest.toString()}),
+        flush: true,
+      );
       try {
         await _copy(source, file.path);
       } on PlatformException catch (error) {
@@ -75,5 +83,41 @@ class WorkspaceOrthophotoImport {
       await marker.delete();
       return file.path;
     }
+  }
+
+  /// Recover only complete, verified copies. Never removes incomplete files.
+  /// Call only when no import is in progress.
+  Future<int> recoverCompleted() async {
+    final directory = Directory(p.join(await _root(), 'maps', 'orthophoto'));
+    if (!await directory.exists()) return 0;
+    var recovered = 0;
+    await for (final entity in directory.list(followLinks: false)) {
+      if (entity is! File || !entity.path.endsWith(markerSuffix)) continue;
+      try {
+        if (await entity.length() > 4096) continue;
+        final record = jsonDecode(await entity.readAsString());
+        if (record is! Map<String, dynamic> || record['version'] != 1) continue;
+        final name = record['name'];
+        final size = record['size'];
+        final hash = record['sha256'];
+        if (name is! String || p.basename(name) != name || !name.toLowerCase().endsWith('.mbtiles') ||
+            size is! int || size < 0 || hash is! String || !RegExp(r'^[0-9a-f]{64}$').hasMatch(hash) ||
+            p.basename(entity.path) != '$name$markerSuffix') {
+          continue;
+        }
+        final candidate = File(p.join(directory.path, name));
+        if (await FileSystemEntity.type(candidate.path, followLinks: false) != FileSystemEntityType.file ||
+            await candidate.length() != size) {
+          continue;
+        }
+        if ((await sha256.bind(candidate.openRead()).first).toString() != hash) continue;
+        await _validate(candidate.path);
+        await entity.delete();
+        recovered++;
+      } on Exception {
+        // Leave the marker and data intact if validation or I/O fails.
+      }
+    }
+    return recovered;
   }
 }

@@ -65,4 +65,31 @@ void main() {
     );
     expect(await File(p.join(target.path, 'Field.mbtiles${WorkspaceOrthophotoImport.markerSuffix}')).exists(), isTrue);
   });
+  test('recovers a fully copied map after interruption', () async {
+    final interrupted = importer(copy: (from, to) async {
+      await File(to).writeAsBytes(await File(from).readAsBytes());
+      throw const FileSystemException('interrupted');
+    });
+    await expectLater(interrupted.install(source.path, 'Field.mbtiles'), throwsA(isA<FileSystemException>()));
+    final marker = File(p.join(target.path, 'Field.mbtiles${WorkspaceOrthophotoImport.markerSuffix}'));
+    expect(await marker.exists(), isTrue);
+    expect(await importer().recoverCompleted(), 1);
+    expect(await marker.exists(), isFalse);
+    expect(await File(p.join(target.path, 'Field.mbtiles')).readAsString(), 'test map');
+    expect(await source.readAsString(), 'test map');
+  });
+
+  test('does not expose partial or malformed copies during recovery', () async {
+    final interrupted = importer(copy: (_, to) async {
+      await File(to).writeAsString('partial');
+      throw const FileSystemException('interrupted');
+    });
+    await expectLater(interrupted.install(source.path, 'Field.mbtiles'), throwsA(isA<FileSystemException>()));
+    final marker = File(p.join(target.path, 'Field.mbtiles${WorkspaceOrthophotoImport.markerSuffix}'));
+    await File(p.join(target.path, 'bad.mbtiles${WorkspaceOrthophotoImport.markerSuffix}')).writeAsString('{');
+    expect(await importer().recoverCompleted(), 0);
+    expect(await marker.exists(), isTrue);
+    expect(await File(p.join(target.path, 'Field.mbtiles')).readAsString(), 'partial');
+  });
+
 }
