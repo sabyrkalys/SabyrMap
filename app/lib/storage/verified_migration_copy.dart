@@ -25,7 +25,7 @@ class VerifiedMigrationCopy {
   }
 
   /// Call serially. Source and destination trees must already be validated.
-  Future<void> copy(File source, File destination) async {
+  Future<void> copy(File source, File destination, {int? expectedSize, String? expectedSha256}) async {
     final from = p.normalize(p.absolute(source.path));
     final to = p.normalize(p.absolute(destination.path));
     if (p.equals(from, to)) throw ArgumentError('Source and destination must differ');
@@ -34,7 +34,10 @@ class VerifiedMigrationCopy {
     }
     final size = await source.length();
     final digest = await _digest(source);
-    if (await source.length() != size) throw FileSystemException('Source changed', from);
+    if (await source.length() != size || (expectedSize != null && expectedSize != size) ||
+        (expectedSha256 != null && expectedSha256 != digest)) {
+      throw FileSystemException('Source changed since inventory', from);
+    }
     final records = await journal.read();
     final previous = records.where((e) => e.source == from && e.destination == to).lastOrNull;
     if (previous != null && (previous.size != size || previous.sha256 != digest)) {
