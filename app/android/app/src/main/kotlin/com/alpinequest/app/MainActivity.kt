@@ -35,6 +35,14 @@ class MainActivity : FlutterActivity() {
         // Free and total space of a volume (ServerRegionService, «Онлайн-карты»; PlatformStorageInfo).
         MethodChannel(flutterEngine.dartExecutor.binaryMessenger, "sabyrmap/storage").setMethodCallHandler { call, result ->
             when (call.method) {
+                "externalMediaRoot" -> {
+                    val root = externalMediaDirs.firstOrNull()
+                    if (root == null || (!root.isDirectory && !root.mkdirs())) {
+                        result.error("media_unavailable", "Application media directory is unavailable", null)
+                    } else {
+                        result.success(root.absolutePath)
+                    }
+                }
                 "freeBytes", "totalBytes" -> {
                     val path = call.argument<String>("path")
                     if (path == null) {
