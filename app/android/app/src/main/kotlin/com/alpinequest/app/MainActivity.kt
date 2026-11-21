@@ -30,6 +30,36 @@ class MainActivity : FlutterActivity() {
     // and so a timeout and a late result don't both reply.
     private val snapshotters = mutableSetOf<MapSnapshotter>()
 
+    // The new workspace is not active while an exclusive copy is in progress.
+    // Never delete a partial file here: another process may have replaced it.
+    private fun copyWorkspaceFileExclusive(sourcePath: String, destinationPath: String) {
+        val root = externalMediaDirs.firstOrNull()?.canonicalFile
+            ?: throw java.io.IOException("Application media directory is unavailable")
+        val destination = java.io.File(destinationPath)
+        val parent = destination.parentFile?.canonicalFile
+            ?: throw java.io.IOException("Invalid destination")
+        if (parent != root && !parent.path.startsWith(root.path + java.io.File.separator)) {
+            throw java.io.IOException("Destination is outside the workspace")
+        }
+        if (!parent.isDirectory || destination.name == "." || destination.name == "..") {
+            throw java.io.IOException("Invalid destination directory")
+        }
+        val input = java.io.FileInputStream(sourcePath)
+        input.use {
+            val fd = android.system.Os.open(
+                java.io.File(parent, destination.name).path,
+                android.system.OsConstants.O_WRONLY or android.system.OsConstants.O_CREAT or
+                    android.system.OsConstants.O_EXCL or android.system.OsConstants.O_NOFOLLOW,
+                384,
+            )
+            java.io.FileOutputStream(fd).use { output ->
+                input.copyTo(output)
+                output.flush()
+                output.fd.sync()
+            }
+        }
+    }
+
     override fun configureFlutterEngine(flutterEngine: FlutterEngine) {
         super.configureFlutterEngine(flutterEngine)
         // Free and total space of a volume (ServerRegionService, «Онлайн-карты»; PlatformStorageInfo).
@@ -41,6 +71,22 @@ class MainActivity : FlutterActivity() {
                         result.error("media_unavailable", "Application media directory is unavailable", null)
                     } else {
                         result.success(root.absolutePath)
+                    }
+                }
+                "copyExclusive" -> {
+                    val source = call.argument<String>("source")
+                    val destination = call.argument<String>("destination")
+                    if (source == null || destination == null) {
+                        result.error("bad_args", "source and destination are required", null)
+                    } else {
+                        Thread {
+                            try {
+                                copyWorkspaceFileExclusive(source, destination)
+                                runOnUiThread { result.success(null) }
+                            } catch (e: Exception) {
+                                runOnUiThread { result.error("copy_failed", e.message, null) }
+                            }
+                        }.start()
                     }
                 }
                 "freeBytes", "totalBytes" -> {
