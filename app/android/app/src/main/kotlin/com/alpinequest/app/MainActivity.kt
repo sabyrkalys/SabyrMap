@@ -83,6 +83,9 @@ class MainActivity : FlutterActivity() {
                             try {
                                 copyWorkspaceFileExclusive(source, destination)
                                 runOnUiThread { result.success(null) }
+                            } catch (e: android.system.ErrnoException) {
+                                val code = if (e.errno == android.system.OsConstants.EEXIST) "file_exists" else "copy_failed"
+                                runOnUiThread { result.error(code, e.message, null) }
                             } catch (e: Exception) {
                                 runOnUiThread { result.error("copy_failed", e.message, null) }
                             }

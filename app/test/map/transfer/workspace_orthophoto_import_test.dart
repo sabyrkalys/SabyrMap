@@ -1,0 +1,68 @@
+import 'dart:io';
+
+import 'package:app/map/transfer/workspace_orthophoto_import.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:path/path.dart' as p;
+
+void main() {
+  late Directory root;
+  late File source;
+  late Directory target;
+  setUp(() async {
+    root = await Directory.systemTemp.createTemp('orthophoto-import-');
+    source = File(p.join(root.path, 'source'))..writeAsStringSync('test map');
+    target = Directory(p.join(root.path, 'workspace', 'maps', 'orthophoto'));
+  });
+  tearDown(() async => root.delete(recursive: true));
+
+  WorkspaceOrthophotoImport importer({
+    OrthophotoCopy? copy,
+    OrthophotoValidate? validate,
+  }) => WorkspaceOrthophotoImport(
+    root: () async => p.join(root.path, 'workspace'),
+    copy: copy ?? (from, to) async {
+      final file = File(to);
+      await file.create(exclusive: true);
+      await file.writeAsBytes(await File(from).readAsBytes());
+    },
+    validate: validate ?? (path) async {
+      if (await File(path).readAsString() != 'test map') throw const FormatException('invalid map');
+    },
+  );
+
+  test('copies and validates a normalized name without changing source', () async {
+    final path = await importer().install(source.path, 'Field.MBTILES.JPG');
+    expect(p.basename(path), 'Field.mbtiles');
+    expect(await File(path).readAsString(), 'test map');
+    expect(await source.readAsString(), 'test map');
+    expect(await File('$path${WorkspaceOrthophotoImport.markerSuffix}').exists(), isFalse);
+  });
+
+  test('chooses a different name when destination or marker exists', () async {
+    await target.create(recursive: true);
+    await File(p.join(target.path, 'Field.mbtiles')).writeAsString('user map');
+    await File(p.join(target.path, 'Field_1.mbtiles${WorkspaceOrthophotoImport.markerSuffix}')).writeAsString('');
+    final path = await importer().install(source.path, 'Field.mbtiles');
+    expect(p.basename(path), 'Field_2.mbtiles');
+    expect(await File(p.join(target.path, 'Field.mbtiles')).readAsString(), 'user map');
+  });
+
+  test('leaves marker after failed copy and keeps source', () async {
+    await expectLater(
+      importer(copy: (_, to) async { await File(to).writeAsString('partial'); throw const FileSystemException('failed'); })
+          .install(source.path, 'Field.mbtiles'),
+      throwsA(isA<FileSystemException>()),
+    );
+    expect(await File(p.join(target.path, 'Field.mbtiles${WorkspaceOrthophotoImport.markerSuffix}')).exists(), isTrue);
+    expect(await source.readAsString(), 'test map');
+  });
+
+  test('does not publish a different copy even if validation accepts it', () async {
+    await expectLater(
+      importer(copy: (_, to) async { await File(to).writeAsString('corrupt'); }, validate: (_) async {})
+          .install(source.path, 'Field.mbtiles'),
+      throwsA(isA<FileSystemException>()),
+    );
+    expect(await File(p.join(target.path, 'Field.mbtiles${WorkspaceOrthophotoImport.markerSuffix}')).exists(), isTrue);
+  });
+}
