@@ -10,13 +10,13 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:maplibre_gl/maplibre_gl.dart' show LatLng;
 
 import '../../map/map_focus.dart';
+import '../../map/geo_utils.dart' show bearingFromNorth;
 import '../../map/sk42.dart';
 import '../../waypoints/waypoint_dialog/coords_system.dart';
 import '../details/landmark_details_format.dart';
 import '../details/landmark_geometry.dart';
 import '../details/landmark_previews.dart';
 import '../item_menu/item_menu_entries.dart';
-import '../item_row.dart';
 import '../section_menu/section_context_menu.dart';
 import '../sheet_menu.dart';
 import 'context_menu_action.dart';
@@ -78,25 +78,6 @@ abstract final class TypeDescriptors {
                 dense: true,
                 title: Text(title, style: const TextStyle(fontSize: 14, color: SheetMenuColors.text)),
                 subtitle: Text(subtitle, style: const TextStyle(fontSize: 12, color: SheetMenuColors.secondary)),
-              ),
-          ],
-        );
-
-  /// Объекты файла меток: значок типа в цвете объекта, имя, вид.
-  static Widget _contentsBody(List<LandmarkObject> objects) => objects.isEmpty
-      ? _rows(const [], empty: 'В файле нет объектов')
-      : Column(
-          children: [
-            for (final (i, o) in objects.indexed)
-              ListTile(
-                key: Key('details_object_$i'),
-                dense: true,
-                leading: Icon(
-                  ItemRow.iconFor(o.type),
-                  color: Color((o.userMetadata.colorValue ?? LandmarkItem.defaultColor) | 0xFF000000),
-                ),
-                title: Text(o.userMetadata.name ?? ItemRow.kindOf(o.type)),
-                subtitle: Text(ItemRow.kindOf(o.type), style: const TextStyle(fontSize: 12)),
               ),
           ],
         );
@@ -177,7 +158,7 @@ abstract final class TypeDescriptors {
             DetailField(label: 'Y', valueResolver: (_) => sk == null ? '—' : '${sk.y.round()}'),
             DetailField(label: 'Широта', valueResolver: (_) => lat == null ? '—' : formatLatitude(lat)),
             DetailField(label: 'Долгота', valueResolver: (_) => lon == null ? '—' : formatLongitude(lon)),
-            DetailField(label: 'Высота', valueResolver: (_) => _orDash(elevation, DetailsFormat.elevation)),
+            DetailField(label: 'Высота', valueResolver: (_) => _orDash(elevation, (v) => DetailsFormat.elevation(v, units: data.units))),
           ],
         ),
         DetailSection(
@@ -239,7 +220,7 @@ abstract final class TypeDescriptors {
             DetailField(label: 'Количество точек', valueResolver: (_) => '${points.length}'),
             DetailField(
               label: 'Длина',
-              valueResolver: (d) => _orDash(d.stats?.totalLengthMeters, DetailsFormat.distance),
+              valueResolver: (d) => _orDash(d.stats?.totalLengthMeters, (v) => DetailsFormat.distance(v, units: d.units)),
             ),
           ],
         ),
@@ -291,8 +272,8 @@ abstract final class TypeDescriptors {
         for (var i = 0; i + 1 < points.length; i++)
           (
             '${nameOf(i)} → ${nameOf(i + 1)}',
-            '${DetailsFormat.distance(Haversine.distance(points[i].location, points[i + 1].location))} · '
-                'азимут ${DetailsFormat.azimuth(Bearing.fromTo(points[i].location, points[i + 1].location))}',
+            '${DetailsFormat.distance(Haversine.distance(points[i].location, points[i + 1].location), units: data.units)} · '
+                'азимут ${DetailsFormat.azimuth(bearingFromNorth(Bearing.fromTo(points[i].location, points[i + 1].location), points[i].location.latitude, points[i].location.longitude, data.units.northReference, coordinateSystem: data.coordinateSystem), units: data.units)}',
           ),
       ];
       return [
@@ -303,7 +284,7 @@ abstract final class TypeDescriptors {
             DetailField(label: 'Количество точек', valueResolver: (_) => '${points.length}'),
             DetailField(
               label: 'Длина',
-              valueResolver: (d) => _orDash(d.stats?.totalLengthMeters, DetailsFormat.distance),
+              valueResolver: (d) => _orDash(d.stats?.totalLengthMeters, (v) => DetailsFormat.distance(v, units: d.units)),
             ),
             DetailField(
               label: 'В пути (4 км/ч)',
@@ -377,32 +358,32 @@ abstract final class TypeDescriptors {
         for (final (i, s) in (track?.segments ?? const <TrackSegment>[]).indexed)
           (
             s.userMetadata.name ?? 'Сегмент ${i + 1}',
-            '${s.locations.length} точ. · ${DetailsFormat.distance(_lengthOf(s.locations))}',
+            '${s.locations.length} точ. · ${DetailsFormat.distance(_lengthOf(s.locations), units: data.units)}',
           ),
       ];
       final events = [
         for (final w in track?.waypoints ?? const <WaypointObject>[])
           (w.userMetadata.name ?? 'Точка', '${formatLatitude(w.location.latitude)}  ${formatLongitude(w.location.longitude)}'),
-        if (stats?.maxElevationMeters case final max?) ('Наибольшая высота', DetailsFormat.elevation(max)),
-        if (stats?.minElevationMeters case final min?) ('Наименьшая высота', DetailsFormat.elevation(min)),
+        if (stats?.maxElevationMeters case final max?) ('Наибольшая высота', DetailsFormat.elevation(max, units: data.units)),
+        if (stats?.minElevationMeters case final min?) ('Наименьшая высота', DetailsFormat.elevation(min, units: data.units)),
       ];
       return [
         _fileSection(),
         DetailSection(
           title: 'СТАТИСТИКА',
           fields: [
-            DetailField(label: 'Длина', valueResolver: (_) => _orDash(stats?.totalLengthMeters, DetailsFormat.distance)),
+            DetailField(label: 'Длина', valueResolver: (_) => _orDash(stats?.totalLengthMeters, (v) => DetailsFormat.distance(v, units: data.units))),
             DetailField(
               label: 'Продолжительность',
               valueResolver: (_) => stats?.durationMs == null ? '—' : DetailsFormat.duration(stats!.durationMs!),
             ),
-            DetailField(label: 'Подъём', valueResolver: (_) => _orDash(stats?.elevationGainMeters, DetailsFormat.elevation)),
-            DetailField(label: 'Спуск', valueResolver: (_) => _orDash(stats?.elevationLossMeters, DetailsFormat.elevation)),
+            DetailField(label: 'Подъём', valueResolver: (_) => _orDash(stats?.elevationGainMeters, (v) => DetailsFormat.elevation(v, units: data.units))),
+            DetailField(label: 'Спуск', valueResolver: (_) => _orDash(stats?.elevationLossMeters, (v) => DetailsFormat.elevation(v, units: data.units))),
             DetailField(
               label: 'Мин/Макс высота',
               valueResolver: (_) => stats?.minElevationMeters == null || stats?.maxElevationMeters == null
                   ? '—'
-                  : '${DetailsFormat.elevation(stats!.minElevationMeters!)} / ${DetailsFormat.elevation(stats.maxElevationMeters!)}',
+                  : '${DetailsFormat.elevation(stats!.minElevationMeters!, units: data.units)} / ${DetailsFormat.elevation(stats.maxElevationMeters!, units: data.units)}',
             ),
             DetailField(label: 'Средняя скорость', valueResolver: (_) => _orDash(speed, DetailsFormat.speed)),
             DetailField(
@@ -474,8 +455,8 @@ abstract final class TypeDescriptors {
       DetailSection(
         title: 'СТАТИСТИКА',
         fields: [
-          DetailField(label: 'Площадь', valueResolver: (d) => _orDash(d.stats?.areaSquareMeters, DetailsFormat.area)),
-          DetailField(label: 'Периметр', valueResolver: (d) => _orDash(d.stats?.perimeterMeters, DetailsFormat.distance)),
+          DetailField(label: 'Площадь', valueResolver: (d) => _orDash(d.stats?.areaSquareMeters, (value) => DetailsFormat.area(value, units: d.units))),
+          DetailField(label: 'Периметр', valueResolver: (d) => _orDash(d.stats?.perimeterMeters, (v) => DetailsFormat.distance(v, units: d.units))),
         ],
       ),
     ],
@@ -495,7 +476,7 @@ abstract final class TypeDescriptors {
     extra: (o) => [
       DetailField(
         label: 'Радиус',
-        valueResolver: (_) => o is CircleObject ? DetailsFormat.distance(o.radiusMeters) : '—',
+        valueResolver: (d) => o is CircleObject ? DetailsFormat.distance(o.radiusMeters, units: d.units) : '—',
       ),
     ],
   );
@@ -580,13 +561,7 @@ abstract final class TypeDescriptors {
     ),
     buildDetailsSections: (context, data) => [
       _fileSection(),
-      DetailSection(
-        title: 'СОДЕРЖИМОЕ',
-        customBody: (_, data) => _contentsBody(switch (data.object) {
-          LdkFileObject(:final objects) => objects,
-          _ => const [],
-        }),
-      ),
+
     ],
   );
 }

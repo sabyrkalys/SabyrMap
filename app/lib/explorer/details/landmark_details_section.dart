@@ -30,21 +30,29 @@ class _LandmarkDetailsSectionState extends State<LandmarkDetailsSection> {
       children: [
         Row(
           children: [
-            IconButton(
-              key: Key('details_toggle_${section.title}'),
-              icon: Icon(_expanded ? Icons.expand_less : Icons.expand_more),
-              onPressed: () => setState(() => _expanded = !_expanded),
-            ),
-            Text(
-              section.title,
-              style: const TextStyle(
-                fontSize: 13,
-                color: SheetMenuColors.secondary,
-                letterSpacing: 0.5,
-                fontWeight: FontWeight.w500,
+            Expanded(
+              child: InkWell(
+                key: Key('details_toggle_${section.title}'),
+                onTap: () => setState(() => _expanded = !_expanded),
+                child: SizedBox(
+                  height: 48,
+                  child: Row(
+                    children: [
+                      SizedBox(width: 48, child: Icon(_expanded ? Icons.expand_less : Icons.expand_more)),
+                      Text(
+                        section.title,
+                        style: const TextStyle(
+                          fontSize: 13,
+                          color: SheetMenuColors.secondary,
+                          letterSpacing: 0.5,
+                          fontWeight: FontWeight.w500,
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
               ),
             ),
-            const Spacer(),
             IconButton(
               key: Key('details_more_${section.title}'),
               icon: const Icon(Icons.more_vert),

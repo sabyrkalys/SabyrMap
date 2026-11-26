@@ -129,6 +129,15 @@ class CompositeCreationService {
   };
 
   Future<String> _save(LandmarkObject object, Map<String, Object> entries, String? targetFolder) async {
+    final prepared = _prepare(object, entries);
+    final directory = targetFolder ?? await _folders.getDefaultFolder();
+    return _repository.save(LandmarkFile.of(prepared), directory: directory);
+  }
+
+  LandmarkObject prepare(LandmarkObject object) =>
+      _prepare(object, object.userMetadata.entries.cast<String, Object>());
+
+  LandmarkObject _prepare(LandmarkObject object, Map<String, Object> entries) {
     _check(CompositeValidator.validateObject(object));
     final now = _clock().millisecondsSinceEpoch;
     // Статистика зависит от метаданных (у области — от `closed`).
@@ -139,8 +148,7 @@ class CompositeCreationService {
       LandmarkMetadata.createdAtKey: now,
       LandmarkMetadata.updatedAtKey: now,
     });
-    final directory = targetFolder ?? await _folders.getDefaultFolder();
-    return _repository.save(LandmarkFile.of(object.withUserMetadata(user)), directory: directory);
+    return object.withUserMetadata(user);
   }
 
   static void _check(ValidationResult result) {

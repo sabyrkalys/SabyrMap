@@ -16,7 +16,12 @@ abstract final class ItemContextMenu {
   static const Set<String> _notInCompact = {'details', 'open', 'copy', 'cut', 'select'};
 
   /// Пункты меню [item]; [compact] — краткое меню детализации.
-  static List<ContextMenuSection> sectionsFor(BuildContext context, LandmarkItem item, {bool compact = false}) {
+  static List<ContextMenuSection> sectionsFor(
+    BuildContext context,
+    LandmarkItem item, {
+    bool compact = false,
+    bool ldkBrowser = false,
+  }) {
     final registry = ProviderScope.containerOf(context, listen: false).read(descriptorRegistryProvider);
     final sections = registry.of(item.type).buildItemMenu(context, item);
     if (!compact) return sections;
@@ -28,7 +33,10 @@ abstract final class ItemContextMenu {
           keepsOpen: s.keepsOpen,
           actions: [
             for (final a in s.actions)
-              if (!_notInCompact.contains(a.id)) a,
+              if (ldkBrowser
+                  ? !const {'open', 'details', 'display', 'select'}.contains(a.id)
+                  : !_notInCompact.contains(a.id))
+                a,
           ],
         ),
     ];
@@ -36,7 +44,12 @@ abstract final class ItemContextMenu {
 
   /// Открывает меню. Содержимое файла читается заранее — от него зависят
   /// подписи некоторых пунктов («Замкнуть» / «Разомкнуть»).
-  static Future<void> show(BuildContext context, LandmarkItem item, {bool compact = false}) async {
+  static Future<void> show(
+    BuildContext context,
+    LandmarkItem item, {
+    bool compact = false,
+    bool ldkBrowser = false,
+  }) async {
     final services = ProviderScope.containerOf(context, listen: false).read(landmarkServicesProvider);
     LandmarkObject? object;
     try {
@@ -49,7 +62,8 @@ abstract final class ItemContextMenu {
       context,
       key: Key(compact ? 'item_context_menu_compact' : 'item_context_menu'),
       title: item.name,
-      sections: sectionsFor(context, item, compact: compact),
+      sections: sectionsFor(context, item, compact: compact, ldkBrowser: ldkBrowser),
+      centered: ldkBrowser,
       env: MenuEnv(services: services, item: item, object: object),
       keyPrefix: 'item_menu',
     );

@@ -58,6 +58,16 @@ class OnScreenRegistry extends ChangeNotifier {
     _set(hidden: move(_hidden), removed: move(_removed));
   }
 
+  /// Переносит состояния после удаления и перенумерации вложенных меток.
+  void remap(List<String> oldPaths, Map<String, String> replacements) {
+    final old = oldPaths.toSet();
+    Set<String> translate(Set<String> values) => {
+      for (final path in values)
+        if (!old.contains(path)) path else if (replacements[path] case final replacement?) replacement,
+    };
+    _set(hidden: translate(_hidden), removed: translate(_removed));
+  }
+
   /// Читает состояние из настроек; нет записи или она повреждена — всё на
   /// экране.
   void restore() {

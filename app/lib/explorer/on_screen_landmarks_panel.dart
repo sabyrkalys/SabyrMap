@@ -1,24 +1,32 @@
+import 'dart:async';
 import 'dart:math';
 
 import 'package:app/landmarks/explorer/listing/landmark_item.dart';
+import 'package:app/landmarks/models/landmark_type.dart';
 import 'package:app/landmarks/on_screen/on_screen_registry.dart';
 import 'package:app/landmarks/on_screen/on_screen_saver.dart';
 import 'package:app/landmarks/on_screen/on_screen_sort.dart';
 import 'package:app/landmarks/services/landmark_services.dart';
 import 'package:app/landmarks/settings/settings_keys.dart';
+import 'package:flutter/foundation.dart' show listEquals;
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:maplibre_gl/maplibre_gl.dart' show LatLng;
 
 import '../app/landmark_services_provider.dart';
 import '../dialogs/confirm_dialog.dart';
 import '../home/home_nav_scope.dart';
 import '../map/map_crosshair.dart';
+import '../map/map_focus.dart';
+import '../settings/settings_service.dart';
 import '../map/screens/layers_panel.dart' show onScreenPanelBackground;
 import 'context_menu_sheet.dart';
 import 'descriptors/context_menu_action.dart';
 import 'descriptors/context_menu_section.dart';
+import 'descriptors/menu_env.dart';
 import 'details/landmark_details_format.dart';
 import 'details/landmark_details_screen.dart';
+import 'details/landmark_geometry.dart';
 import 'item_menu/item_context_menu.dart';
 import 'item_menu/item_hooks.dart';
 import 'item_menu/item_menu_entries.dart' show MenuColors;
@@ -33,7 +41,7 @@ class OnScreenLandmarksPanel extends ConsumerStatefulWidget {
 
   // Немодальная шторка над картой: меню над ней, карта под ней живая.
   static Future<void> show(BuildContext context) =>
-      HomeNavScope.showSheet(context, (_) => const OnScreenLandmarksPanel());
+      HomeNavScope.showSheet(context, (_) => const OnScreenLandmarksPanel(), dockInLandscape: true);
 
   /// Файлы меток (с подпапками, без объектов внутри `.ldk`), что на экране.
   static List<LandmarkItem> itemsOf(LandmarkServices services, OnScreenRegistry onScreen) => [
@@ -53,7 +61,11 @@ class _OnScreenLandmarksPanelState extends ConsumerState<OnScreenLandmarksPanel>
   late final OnScreenRegistry _onScreen = ref.read(onScreenRegistryProvider);
   late OnScreenSort _sort =
       OnScreenSort.decode(_services.settings.getString(SettingsKeys.onScreenSort)) ?? const OnScreenSort();
-  List<LandmarkItem>? _items;
+  List<LandmarkItem> _items = const [];
+  String? _groupPath;
+  Map<String, int> _groupCounts = const {};
+  final _centers = <LandmarkItem, LatLng?>{};
+  int _positionRevision = 0;
 
   /// Контекст под [ItemHooks]: меню метки находит хуки в нём.
   BuildContext? _hooksContext;
@@ -73,15 +85,59 @@ class _OnScreenLandmarksPanelState extends ConsumerState<OnScreenLandmarksPanel>
     super.dispose();
   }
 
-  /// Метки на экране — из индекса меток; индекс и «Метки на экране»
-  /// сами сообщают об изменениях, перечитывать после действий не нужно.
   void _reload() {
-    if (mounted) setState(() => _items = OnScreenLandmarksPanel.itemsOf(_services, _onScreen));
+    final index = _services.index;
+    final group = _groupPath;
+    final path = group != null && _onScreen.isOnScreen(group) && index.byPath(group) != null ? group : null;
+    final items = path == null
+        ? OnScreenLandmarksPanel.itemsOf(_services, _onScreen)
+        : index.nestedIn(path).where((item) => _onScreen.isOnScreen(item.path)).toList();
+    final counts = <String, int>{};
+    for (final item in index.items) {
+      if (item.isNested && _onScreen.isOnScreen(item.path)) {
+        counts.update(item.filePath, (count) => count + 1, ifAbsent: () => 1);
+      }
+    }
+    final changed = !listEquals(_items, items);
+    setState(() {
+      _groupPath = path;
+      _groupCounts = counts;
+      _items = items;
+    });
+    if (changed) unawaited(_loadCenters(items));
   }
 
-  ({double latitude, double longitude})? get _center {
-    final c = ref.read(mapCrosshairProvider);
-    return c == null ? null : (latitude: c.latitude, longitude: c.longitude);
+  Future<LatLng?> _centerOf(LandmarkItem item) async {
+    if (item.latitude case final latitude?) {
+      if (item.longitude case final longitude?) return LatLng(latitude, longitude);
+    }
+    final object = await _services.geometry.objectFor(item);
+    final center = LandmarkGeometry.centerOf(object);
+    return center == null ? null : LatLng(center.latitude, center.longitude);
+  }
+
+  Future<void> _loadCenters(List<LandmarkItem> items) async {
+    final revision = ++_positionRevision;
+    final positions = <LandmarkItem, LatLng?>{};
+    for (final item in items) {
+      positions[item] = _centers.containsKey(item) ? _centers[item] : await _centerOf(item);
+      if (!mounted || revision != _positionRevision) return;
+    }
+    setState(
+      () => _centers
+        ..clear()
+        ..addAll(positions),
+    );
+  }
+
+  void _openGroup(String? path) {
+    _groupPath = path;
+    _reload();
+  }
+
+  Future<void> _centerMap(LandmarkItem item) async {
+    final point = _centers.containsKey(item) ? _centers[item] : await _centerOf(item);
+    if (mounted && point != null) ref.read(mapFocusProvider.notifier).focus(point);
   }
 
   Future<void> _openDetails(String path) async {
@@ -89,11 +145,53 @@ class _OnScreenLandmarksPanelState extends ConsumerState<OnScreenLandmarksPanel>
   }
 
   Future<void> _openMenu(LandmarkItem item) async {
-    await ItemContextMenu.show(_hooksContext ?? context, item);
+    final host = _hooksContext ?? context;
+    final object = await _services.geometry.objectFor(item);
+    if (!host.mounted) return;
+    final sections = item.isNested ? const <ContextMenuSection>[] : ItemContextMenu.sectionsFor(host, item);
+    await ContextMenuSheet.show(
+      host,
+      key: const Key('on_screen_item_menu'),
+      centered: true,
+      title: item.name,
+      keyPrefix: 'item_menu',
+      env: MenuEnv(services: _services, item: item, object: object),
+      sections: [
+        ContextMenuSection(
+          actions: [
+            if (LandmarkGeometry.centerOf(object) != null)
+              ContextMenuAction(
+                id: 'center',
+                label: 'Показать',
+                icon: Icons.my_location,
+                iconColor: MenuColors.base,
+                onTap: (_) => _centerMap(item),
+              ),
+            ContextMenuAction(
+              id: 'remove_from_screen',
+              label: 'Убрать',
+              icon: Icons.playlist_remove,
+              iconColor: MenuColors.base,
+              onTap: (_) async => _onScreen.removeAll([item.path]),
+            ),
+          ],
+        ),
+        for (final section in sections)
+          ContextMenuSection(
+            title: section.title,
+            isRadio: section.isRadio,
+            keepsOpen: section.keepsOpen,
+            actions: [
+              for (final action in section.actions)
+                if (action.id != 'display') action,
+            ],
+          ),
+      ],
+    );
   }
 
   Future<void> _removeAll() async {
-    final items = _items ?? const <LandmarkItem>[];
+    final items = _items;
     if (items.isEmpty) return;
     final ok = await showConfirmDialog(
       context,
@@ -108,7 +206,7 @@ class _OnScreenLandmarksPanelState extends ConsumerState<OnScreenLandmarksPanel>
 
   /// «Сохранить все»: метки на экране — в один файл меток (.ldk).
   Future<void> _saveAll() async {
-    final paths = [for (final i in _items ?? const <LandmarkItem>[]) i.path];
+    final paths = [for (final i in _items) i.path];
     if (paths.isEmpty) return;
     final messenger = ScaffoldMessenger.of(context);
     final props = await LdkCreateDialog.show(context);
@@ -142,7 +240,7 @@ class _OnScreenLandmarksPanelState extends ConsumerState<OnScreenLandmarksPanel>
   }
 
   Future<void> _openSectionMenu() {
-    final paths = [for (final i in _items ?? const <LandmarkItem>[]) i.path];
+    final paths = [for (final i in _items) i.path];
     final anyVisible = paths.any(_onScreen.isVisible);
     final anyHidden = paths.any((path) => !_onScreen.isVisible(path));
     ContextMenuAction sortAction(String id, String label, OnScreenSort sort) => ContextMenuAction(
@@ -164,6 +262,7 @@ class _OnScreenLandmarksPanelState extends ConsumerState<OnScreenLandmarksPanel>
     return ContextMenuSheet.show(
       context,
       key: const Key('on_screen_section_menu'),
+      centered: true,
       title: 'Метки',
       keyPrefix: 'on_screen_menu',
       env: this,
@@ -230,10 +329,18 @@ class _OnScreenLandmarksPanelState extends ConsumerState<OnScreenLandmarksPanel>
 
   @override
   Widget build(BuildContext context) {
-    final center = _center;
-    final items = _items == null ? null : _sort.apply(_items!, center: center);
+    final crosshair = ref.watch(mapCrosshairProvider);
+    final center = crosshair == null ? null : (latitude: crosshair.latitude, longitude: crosshair.longitude);
+    final items = _sort.apply([
+      for (final item in _items)
+        if (_centers[item] case final point?)
+          item.copyWith(latitude: point.latitude, longitude: point.longitude)
+        else
+          item,
+    ], center: center);
+    final size = MediaQuery.sizeOf(context);
     return ConstrainedBox(
-      constraints: BoxConstraints(maxHeight: MediaQuery.sizeOf(context).height * 0.6),
+      constraints: BoxConstraints(maxHeight: size.width > size.height ? size.height : size.height * .45),
       child: Container(
         decoration: const BoxDecoration(
           color: onScreenPanelBackground,
@@ -254,14 +361,9 @@ class _OnScreenLandmarksPanelState extends ConsumerState<OnScreenLandmarksPanel>
                     crossAxisAlignment: CrossAxisAlignment.stretch,
                     children: [
                       _header(),
-                      _sectionHeader(items?.length),
+                      _sectionHeader(items.length),
                       Flexible(
-                        child: items == null
-                            ? const Padding(
-                                padding: EdgeInsets.all(24),
-                                child: Center(child: CircularProgressIndicator()),
-                              )
-                            : items.isEmpty
+                        child: items.isEmpty
                             ? const Padding(
                                 padding: EdgeInsets.symmetric(vertical: 24),
                                 child: Text(
@@ -270,7 +372,12 @@ class _OnScreenLandmarksPanelState extends ConsumerState<OnScreenLandmarksPanel>
                                   style: TextStyle(color: _faded),
                                 ),
                               )
-                            : ListView(shrinkWrap: true, children: [for (final item in items) _row(item, center)]),
+                            : ListView.builder(
+                                key: ValueKey(_groupPath),
+                                shrinkWrap: true,
+                                itemCount: items.length,
+                                itemBuilder: (_, index) => _row(items[index], center),
+                              ),
                       ),
                     ],
                   ),
@@ -307,13 +414,14 @@ class _OnScreenLandmarksPanelState extends ConsumerState<OnScreenLandmarksPanel>
       ),
       IconButton(
         key: const Key('on_screen_close'),
-        icon: const Icon(Icons.close, size: 22, color: _ink),
-        onPressed: () => Navigator.of(context).pop(),
+        tooltip: _groupPath == null ? 'Закрыть' : 'Выход',
+        icon: Icon(_groupPath == null ? Icons.close : Icons.arrow_back, size: 22, color: _ink),
+        onPressed: () => _groupPath == null ? Navigator.of(context).pop() : _openGroup(null),
       ),
     ],
   );
 
-  Widget _sectionHeader(int? count) => Padding(
+  Widget _sectionHeader(int count) => Padding(
     padding: const EdgeInsets.only(top: 4, bottom: 4),
     child: Row(
       children: [
@@ -321,11 +429,16 @@ class _OnScreenLandmarksPanelState extends ConsumerState<OnScreenLandmarksPanel>
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              const Text(
-                'МЕТКИ',
-                style: TextStyle(fontSize: 13, fontWeight: FontWeight.w600, color: Color(0xFF616161)),
+              Text(
+                _groupPath == null ? 'МЕТКИ' : 'ФАЙЛ МЕТОК',
+                style: const TextStyle(fontSize: 13, fontWeight: FontWeight.w600, color: Color(0xFF616161)),
               ),
-              if (count != null) Text('$count элем.', style: const TextStyle(fontSize: 13, color: _faded)),
+              Text(
+                _groupPath == null ? '$count элем.' : _services.index.byPath(_groupPath!)?.name ?? '',
+                style: const TextStyle(fontSize: 13, color: _faded),
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+              ),
             ],
           ),
         ),
@@ -342,17 +455,22 @@ class _OnScreenLandmarksPanelState extends ConsumerState<OnScreenLandmarksPanel>
     final visible = _onScreen.isVisible(item.path);
     final distance = OnScreenSort.distanceFrom(center, item);
     final bearing = OnScreenSort.bearingFrom(center, item);
+    final isGroup = item.type == LandmarkType.ldkFile;
     final color = visible ? Color(item.displayColor | 0xFF000000) : _faded;
     return InkWell(
       key: ValueKey(item.path),
-      onTap: () => _openDetails(item.path),
+      onTap: () => isGroup ? _openGroup(item.path) : _centerMap(item),
       onLongPress: () => _openMenu(item),
       child: Padding(
         padding: const EdgeInsets.symmetric(vertical: 6),
         child: Row(
           children: [
-            Icon(ItemRow.iconFor(item.type), color: color, size: 30),
-            const SizedBox(width: 16),
+            IconButton(
+              icon: Icon(ItemRow.iconFor(item.type), color: color, size: 30),
+              tooltip: 'Действия',
+              onPressed: () => _openMenu(item),
+            ),
+            const SizedBox(width: 8),
             Expanded(
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -363,19 +481,35 @@ class _OnScreenLandmarksPanelState extends ConsumerState<OnScreenLandmarksPanel>
                     overflow: TextOverflow.ellipsis,
                     style: TextStyle(fontSize: 17, color: visible ? const Color(0xFF212121) : _faded),
                   ),
-                  if (distance != null)
+                  if (isGroup || distance != null)
                     Row(
                       mainAxisAlignment: MainAxisAlignment.end,
                       children: [
-                        Text(
-                          DetailsFormat.distance(distance),
-                          style: const TextStyle(fontSize: 13, color: Color(0xFF757575)),
-                        ),
-                        const SizedBox(width: 4),
-                        Transform.rotate(
-                          angle: (bearing ?? 0) * pi / 180,
-                          child: const Icon(Icons.arrow_upward, size: 16, color: Color(0xFF757575)),
-                        ),
+                        if (isGroup)
+                          Expanded(
+                            child: Text(
+                              '${_groupCounts[item.path] ?? 0} элем.',
+                              style: const TextStyle(fontSize: 13, color: _faded),
+                            ),
+                          ),
+                        if (distance != null) ...[
+                          Flexible(
+                            flex: 2,
+                            child: ListenableBuilder(
+                              listenable: ref.read(settingsServiceProvider),
+                              builder: (context, _) => Text(
+                                DetailsFormat.distance(distance, units: ref.read(settingsServiceProvider).value.units),
+                                overflow: TextOverflow.ellipsis,
+                                style: const TextStyle(fontSize: 13, color: Color(0xFF757575)),
+                              ),
+                            ),
+                          ),
+                          const SizedBox(width: 4),
+                          Transform.rotate(
+                            angle: (bearing ?? 0) * pi / 180,
+                            child: const Icon(Icons.arrow_upward, size: 16, color: Color(0xFF757575)),
+                          ),
+                        ],
                       ],
                     ),
                 ],

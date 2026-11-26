@@ -1,5 +1,6 @@
 import 'package:collection/collection.dart';
 
+import 'landmark_hierarchy.dart';
 import 'landmark_metadata.dart';
 import 'landmark_object.dart';
 import 'landmark_type.dart';
@@ -7,8 +8,7 @@ import 'landmark_type.dart';
 /// Файл меток (`.ldk`): метаданные (имя, комментарий, описание) и
 /// вложенные объекты — копии точек, наборов, маршрутов, треков и областей.
 ///
-/// Decision: вложенных файлов меток нет — список плоский, как «Метки на
-/// экране», из которых он сохраняется.
+/// Папки импортированного документа ссылаются на объекты этого файла.
 class LdkFileObject extends LandmarkObject {
   const LdkFileObject({
     this.userMetadata = const LandmarkMetadata(),
@@ -24,6 +24,11 @@ class LdkFileObject extends LandmarkObject {
 
   /// Вложенные объекты, по порядку; [LdkFileObject] среди них нет.
   final List<LandmarkObject> objects;
+
+  LandmarkTreeFolder? get folderTree => switch (technicalMetadata.entries[LandmarkTreeFolder.metadataKey]) {
+    final String encoded => LandmarkTreeFolder.decode(encoded),
+    _ => null,
+  };
 
   @override
   LandmarkType get type => LandmarkType.ldkFile;

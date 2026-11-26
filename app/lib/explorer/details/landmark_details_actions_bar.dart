@@ -11,11 +11,13 @@ class LandmarkDetailsActionsBar extends StatelessWidget {
     required this.onToggleDisplay,
     required this.displayed,
     this.onCenter,
+    this.centerLabel = 'ЦЕНТРИРОВАТЬ',
   });
 
   final VoidCallback onMore;
   final VoidCallback onToggleDisplay;
   final bool displayed;
+  final String centerLabel;
 
   /// null — кнопки «ЦЕНТРИРОВАТЬ» нет.
   final VoidCallback? onCenter;
@@ -30,14 +32,19 @@ class LandmarkDetailsActionsBar extends StatelessWidget {
     ),
     child: Row(
       children: [
-        IconButton(key: const Key('details_more'), icon: const Icon(Icons.more_vert), onPressed: onMore),
+        IconButton(
+          key: const Key('details_more'),
+          tooltip: 'Действия с меткой',
+          icon: const Icon(Icons.more_vert),
+          onPressed: onMore,
+        ),
         const Spacer(),
         if (onCenter != null) ...[
           TextButton(
             key: const Key('details_center'),
             onPressed: onCenter,
             style: TextButton.styleFrom(foregroundColor: SheetMenuColors.text),
-            child: const Text('ЦЕНТРИРОВАТЬ', style: TextStyle(fontSize: 13)),
+            child: Text(centerLabel, style: const TextStyle(fontSize: 13)),
           ),
           const SizedBox(width: 12),
         ],

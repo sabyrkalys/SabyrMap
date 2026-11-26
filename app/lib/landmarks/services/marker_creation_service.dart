@@ -21,6 +21,12 @@ class MarkerCreationService {
   /// Проверяет черновик, сохраняет объект и возвращает абсолютный путь.
   /// Неверный черновик — [ValidationException], файл не создаётся.
   Future<String> create(MarkerDraft draft) async {
+    final object = build(draft);
+    final directory = draft.targetFolder ?? await _folders.getDefaultFolder();
+    return _repository.save(LandmarkFile.of(object), directory: directory);
+  }
+
+  LandmarkObject build(MarkerDraft draft) {
     final isFile = draft.type == LandmarkType.ldkFile;
     // Файл меток проверяется как точка (длины полей), но без координат.
     final result = WaypointValidator.validate(isFile ? draft.copyWith(type: LandmarkType.waypoint) : draft);
@@ -41,13 +47,11 @@ class MarkerCreationService {
       },
     );
     final at = LandmarkLocation(longitude: draft.longitude, latitude: draft.latitude);
-    final LandmarkObject object = switch (draft.type) {
+    return switch (draft.type) {
       LandmarkType.ldkFile => LdkFileObject(userMetadata: user),
       LandmarkType.circle => CircleObject(center: at, radiusMeters: draft.radiusMeters!, userMetadata: user),
       LandmarkType.text => TextObject(location: at, text: draft.text!.trim(), userMetadata: user),
       _ => WaypointObject(location: at, userMetadata: user),
     };
-    final directory = draft.targetFolder ?? await _folders.getDefaultFolder();
-    return _repository.save(LandmarkFile.of(object), directory: directory);
   }
 }

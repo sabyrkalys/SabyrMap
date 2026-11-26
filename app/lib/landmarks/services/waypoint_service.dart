@@ -1,6 +1,7 @@
 import 'package:app/exceptions/storage_exception.dart';
 import 'package:app/landmarks/drafts/metadata_patch.dart';
 import 'package:app/landmarks/drafts/waypoint_patch.dart';
+import 'package:app/landmarks/explorer/listing/landmark_item.dart';
 import 'package:app/landmarks/models/landmark_file.dart';
 import 'package:app/landmarks/repository/file_naming.dart';
 import 'package:app/landmarks/repository/landmark_repository.dart';
@@ -18,8 +19,10 @@ class WaypointService {
 
   /// Читает путевую точку. Файл другого типа — [StorageException].
   Future<WaypointObject> load(String absolutePath) async {
-    final file = await _repository.load(absolutePath);
-    final content = file.content;
+    final file = await _repository.load(LandmarkItem.fileOf(absolutePath));
+    final index = LandmarkItem.nestedIndexOf(absolutePath);
+    final root = file.content;
+    final content = index == null ? root : root is LdkFileObject ? root.objects.elementAtOrNull(index) : null;
     if (content is! WaypointObject) {
       throw StorageException('Not a waypoint file (${file.type.extension})', path: absolutePath);
     }
@@ -30,11 +33,22 @@ class WaypointService {
   /// и новый `updated_at` (даже при пустой правке), координата меняется,
   /// только если она есть в правке. Возвращает точку, как она записана.
   /// Неверная правка — [ValidationException].
-  Future<WaypointObject> update(String absolutePath, WaypointPatch patch) async {
+  Future<WaypointObject> update(String absolutePath, WaypointPatch patch, {WaypointObject? expected}) async {
     final result = WaypointValidator.validatePatch(patch);
     if (!result.isValid) throw ValidationException(result.errors);
 
-    final current = await load(absolutePath);
+    final filePath = LandmarkItem.fileOf(absolutePath);
+    final file = await _repository.load(filePath);
+    final group = file.content is LdkFileObject ? file.content as LdkFileObject : null;
+    final index = LandmarkItem.nestedIndexOf(absolutePath);
+    final current = filePath == absolutePath
+        ? file.content
+        : group != null && index != null && index >= 0 && index < group.objects.length
+        ? group.objects[index]
+        : null;
+    if (current is! WaypointObject || (expected != null && current != expected)) {
+      throw StorageException('Метка изменилась или её больше нет в файле', path: absolutePath);
+    }
     final metadata = _editor.apply(current.userMetadata, metadataPatchOf(patch));
     final location = patch.hasLocation
         ? LandmarkLocation(
@@ -48,7 +62,19 @@ class WaypointService {
       userMetadata: metadata,
       technicalMetadata: current.technicalMetadata,
     );
-    await _repository.update(absolutePath, LandmarkFile.of(updated));
+    if (group != null && index != null) {
+      final objects = [...group.objects];
+      objects[index] = updated;
+      await _repository.update(
+        filePath,
+        file.withContent(
+          LdkFileObject(userMetadata: group.userMetadata, technicalMetadata: group.technicalMetadata, objects: objects),
+        ),
+        expected: file,
+      );
+      return updated;
+    }
+    await _repository.update(absolutePath, file.withContent(updated), expected: expected == null ? null : file);
     return load(absolutePath);
   }
 

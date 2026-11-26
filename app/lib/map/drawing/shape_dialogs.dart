@@ -38,7 +38,12 @@ double? parseRadius(String text) {
 /// «Круг»: имя и радиус, центр — в прицеле; сохраняется в [folder]
 /// (по умолчанию — несортированные метки). Пока диалог открыт, круг виден
 /// на карте ([drawingPreviewProvider]).
-Future<void> createCircleAtCrosshair(BuildContext context, ProviderContainer container, {String? folder}) async {
+Future<void> createCircleAtCrosshair(
+  BuildContext context,
+  ProviderContainer container, {
+  String? folder,
+  Future<void> Function(MarkerDraft)? save,
+}) async {
   final at = container.read(mapCrosshairProvider);
   final messenger = ScaffoldMessenger.of(context);
   if (at == null) {
@@ -71,12 +76,18 @@ Future<void> createCircleAtCrosshair(BuildContext context, ProviderContainer con
       targetFolder: folder ?? container.read(markerGroupFoldersProvider).unsorted,
     ),
     result.name,
+    save: save,
   );
 }
 
 /// «Текст»: надпись и её размер в прицеле, в [folder] (по умолчанию —
 /// несортированные метки). Имя метки — сама надпись.
-Future<void> createTextAtCrosshair(BuildContext context, ProviderContainer container, {String? folder}) async {
+Future<void> createTextAtCrosshair(
+  BuildContext context,
+  ProviderContainer container, {
+  String? folder,
+  Future<void> Function(MarkerDraft)? save,
+}) async {
   final LatLng? at = container.read(mapCrosshairProvider);
   final messenger = ScaffoldMessenger.of(context);
   if (at == null) {
@@ -101,6 +112,7 @@ Future<void> createTextAtCrosshair(BuildContext context, ProviderContainer conta
       targetFolder: folder ?? container.read(markerGroupFoldersProvider).unsorted,
     ),
     result.text,
+    save: save,
   );
 }
 
@@ -108,10 +120,15 @@ Future<void> _create(
   ProviderContainer container,
   ScaffoldMessengerState messenger,
   MarkerDraft draft,
-  String name,
-) async {
+  String name, {
+  Future<void> Function(MarkerDraft)? save,
+}) async {
   try {
-    await container.read(landmarkServicesProvider).creation.create(draft);
+    if (save == null) {
+      await container.read(landmarkServicesProvider).creation.create(draft);
+    } else {
+      await save(draft);
+    }
     messenger.showSnackBar(SnackBar(content: Text('«$name» сохранено')));
   } on ValidationException catch (e) {
     messenger.showSnackBar(SnackBar(content: Text('Не удалось сохранить: ${e.errors.join('; ')}')));
