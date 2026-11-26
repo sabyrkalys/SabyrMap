@@ -618,6 +618,29 @@ class _LandmarkDetailsScreenState extends ConsumerState<LandmarkDetailsScreen> {
                   ],
                 ),
                 ContextMenuSection(
+                  title: 'РЕДАКТИРОВАНИЕ',
+                  actions: [
+                    _action('color_all', 'Редактировать цвет', Icons.palette_outlined, (c) async {
+                      final color = await ColorPickerSheet.show(c);
+                      if (color != null) await _guard(() => editor.setItemsColor(indexes.toSet(), color));
+                    }),
+                    _action('delete_all', 'Удалить все', Icons.delete_outline, (c) async {
+                      final confirmed = await showConfirmDialog(
+                        c,
+                        title: 'Удалить все (${indexes.length})?',
+                        message: 'Выбранные объекты будут удалены из открытой папки.',
+                        confirmLabel: 'Удалить',
+                        cancelLabel: 'Отмена',
+                      );
+                      if (!confirmed || !mounted) return;
+                      await _guard(() async {
+                        await editor.deleteItems(_address, indexes.toSet());
+                        _session.change(() => _session.selected.clear());
+                      });
+                    }),
+                  ],
+                ),
+                ContextMenuSection(
                   title: 'МУЛЬТИВЫБОР',
                   actions: [
                     _action('select', 'Выбрать все', Icons.check_box_outlined, (_) async {

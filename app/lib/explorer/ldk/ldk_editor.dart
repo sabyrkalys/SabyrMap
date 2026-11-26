@@ -112,6 +112,30 @@ class LdkEditor {
 
   Future<void> delete(List<int> address) async {
     final tree = _change(ldkRoot(file), address, (_) => null);
+    await _removeUnreferenced(tree);
+  }
+
+  Future<void> deleteItems(List<int> address, Set<int> removed) async {
+    final tree = _change(ldkRoot(file), address, (entry) {
+      final folder = entry as LandmarkTreeFolder;
+      return ldkWithChildren(folder, [
+        for (final child in folder.children)
+          if (child is! LandmarkTreeItem || !removed.contains(child.index)) child,
+      ]);
+    });
+    await _removeUnreferenced(tree);
+  }
+
+  Future<void> setItemsColor(Set<int> indexes, int color) {
+    final objects = [...file.objects];
+    for (final index in indexes) {
+      final object = objects[index];
+      objects[index] = object.withUserMetadata(object.userMetadata.withEntries({LandmarkMetadata.colorKey: color}));
+    }
+    return _save(file.folderTree, objects);
+  }
+
+  Future<void> _removeUnreferenced(LandmarkTreeFolder tree) async {
     final retained = ldkIndexes(tree).toSet();
     final indexes = <int, int>{};
     final objects = <LandmarkObject>[];
