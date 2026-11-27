@@ -32,6 +32,7 @@ import 'landmark_details_format.dart';
 import 'landmark_details_screen.dart';
 import 'landmark_details_section.dart';
 import 'landmark_geometry.dart';
+import 'landmark_photo.dart';
 import 'landmark_previews.dart';
 import 'map_landmark_preview.dart';
 
@@ -536,16 +537,7 @@ class _MapLandmarkSheetState extends ConsumerState<MapLandmarkSheet> {
           child: InkWell(
             key: const Key('map_landmark_photo'),
             onTap: () => openWaypointPhoto(context, photo),
-            child: SizedBox(
-              width: 160,
-              height: 164,
-              child: Image.memory(
-                photo,
-                fit: BoxFit.contain,
-                cacheWidth: 640,
-                errorBuilder: (_, _, _) => const Icon(Icons.broken_image_outlined),
-              ),
-            ),
+            child: SizedBox(width: 160, height: 164, child: LandmarkPhoto(bytes: photo)),
           ),
         ),
       ],

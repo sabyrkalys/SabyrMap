@@ -3,6 +3,7 @@ import 'dart:typed_data';
 import 'package:app/landmarks/import_export/export/export_options.dart';
 import 'package:app/landmarks/import_export/export/export_options_schema.dart';
 import 'package:app/landmarks/import_export/import/import_options.dart';
+import 'package:app/landmarks/import_export/import/import_document.dart';
 import 'package:app/landmarks/import_export/import/import_options_schema.dart';
 import 'package:app/landmarks/import_export/registry/export_adapter.dart';
 import 'package:app/landmarks/import_export/registry/format_capability.dart';
@@ -36,6 +37,10 @@ class KmlImportAdapter extends ImportAdapter {
   @override
   Future<List<LandmarkObject>> parse(Uint8List bytes, ImportOptions options, {WarningSink? onWarning}) async =>
       const KmlParser().parse(bytes, options, onWarning: onWarning);
+
+  @override
+  Future<ImportDocument> parseDocument(Uint8List bytes, ImportOptions options, {WarningSink? onWarning}) async =>
+      const KmlParser().parseDocument(bytes, options, onWarning: onWarning);
 }
 
 /// Экспорт KML/KMZ.
@@ -92,11 +97,13 @@ abstract final class KmlAdapter {
       FormatCapability.importTrack,
       FormatCapability.importArea,
       FormatCapability.exportWaypoint,
+      FormatCapability.exportSet,
       FormatCapability.exportRoute,
       FormatCapability.exportTrack,
       FormatCapability.exportArea,
       FormatCapability.hasOptions,
       FormatCapability.supportsStyle,
+      FormatCapability.supportsAttachments,
       FormatCapability.multiObjectPerFile,
     },
     importAdapter: const KmlImportAdapter(),

@@ -38,6 +38,8 @@ import '../../settings/settings_service.dart';
 import '../descriptors/descriptor_registry.dart';
 import '../descriptors/detail_data.dart';
 import '../item_menu/item_context_menu.dart';
+import '../item_row.dart';
+import '../landmark_list_icon.dart';
 import '../item_menu/item_hooks.dart';
 import 'landmark_details_actions_bar.dart';
 import 'landmark_details_app_bar.dart';
@@ -45,6 +47,7 @@ import 'landmark_details_body.dart';
 import 'landmark_details_section.dart';
 import 'landmark_description.dart';
 import 'landmark_geometry.dart';
+import 'map_landmark_preview.dart';
 
 /// Детализация метки любого типа: секции строятся из дескриптора типа.
 class LandmarkDetailsScreen extends ConsumerStatefulWidget {
@@ -110,6 +113,8 @@ class _LandmarkDetailsScreenState extends ConsumerState<LandmarkDetailsScreen> {
   String get _filePath => LandmarkItem.fileOf(_path);
   bool _missing = false;
   int _readSequence = 0;
+  LandmarkObject? _previewObject;
+  Future<MapLandmarkPreview?>? _preview;
 
   @override
   void initState() {
@@ -160,6 +165,16 @@ class _LandmarkDetailsScreenState extends ConsumerState<LandmarkDetailsScreen> {
       }
     }
     if (!mounted || sequence != _readSequence || path != _path) return;
+    if (object is WaypointObject && object != _previewObject) {
+      _previewObject = object;
+      _preview = renderLandmarkPreview(
+        ProviderScope.containerOf(context, listen: false),
+        object,
+        object.userMetadata.colorValue ?? LandmarkItem.defaultColor,
+        pointZoom: 8,
+        drawPoint: false,
+      );
+    }
     setState(() {
       _file = ldk;
       _missing = item == null;
@@ -760,6 +775,64 @@ class _LandmarkDetailsScreenState extends ConsumerState<LandmarkDetailsScreen> {
                   onMore: menu,
                   explorerMenu: isLdk ? (_) => _viewMenu(context, hasContents: folder != null) : null,
                 ),
+                if (nested && data?.object is WaypointObject)
+                  SizedBox(
+                    height: 120,
+                    width: double.infinity,
+                    child: FutureBuilder<MapLandmarkPreview?>(
+                      future: _preview,
+                      builder: (context, snapshot) {
+                        final preview = snapshot.data;
+                        final metadata = data!.object!.userMetadata;
+                        return Stack(
+                          fit: StackFit.expand,
+                          children: [
+                            if (preview != null)
+                              Image.memory(preview.image, fit: BoxFit.cover)
+                            else
+                              ColoredBox(color: Theme.of(context).colorScheme.surfaceContainerHighest),
+                            Center(
+                              child: Column(
+                                mainAxisSize: MainAxisSize.min,
+                                children: [
+                                  Stack(
+                                    clipBehavior: Clip.none,
+                                    children: [
+                                      LandmarkListIcon(
+                                        userIcon: metadata.userIcon,
+                                        fallback: ItemRow.iconFor(data.item.type),
+                                        color: Color((metadata.colorValue ?? LandmarkItem.defaultColor) | 0xFF000000),
+                                      ),
+                                      if (metadata.waypointPhoto?.isNotEmpty == true)
+                                        const Positioned(
+                                          right: -7,
+                                          top: -3,
+                                          child: Icon(Icons.photo_camera, size: 12, color: Colors.black),
+                                        ),
+                                    ],
+                                  ),
+                                  Padding(
+                                    padding: const EdgeInsets.symmetric(horizontal: 8),
+                                    child: Text(
+                                      data.item.name,
+                                      maxLines: 1,
+                                      overflow: TextOverflow.ellipsis,
+                                      style: const TextStyle(
+                                        color: Colors.black,
+                                        fontSize: 12,
+                                        fontWeight: FontWeight.w600,
+                                        shadows: [Shadow(color: Colors.white, blurRadius: 4)],
+                                      ),
+                                    ),
+                                  ),
+                                ],
+                              ),
+                            ),
+                          ],
+                        );
+                      },
+                    ),
+                  ),
                 LandmarkDetailsActionsBar(
                   displayed: shown,
                   onMore: menu,

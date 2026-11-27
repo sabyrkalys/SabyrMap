@@ -1,3 +1,4 @@
+import 'dart:convert';
 import 'dart:io';
 import 'dart:typed_data';
 
@@ -5,17 +6,23 @@ import 'package:app/exceptions/serialization_exception.dart';
 import 'package:app/exceptions/storage_exception.dart';
 import 'package:app/landmarks/composite/statistics/composite_calculator.dart';
 import 'package:app/landmarks/composite/validation/composite_validator.dart';
+import 'package:app/landmarks/import_export/formats/gpx/gpx_parser.dart';
 import 'package:app/landmarks/import_export/registry/format_descriptor.dart';
 import 'package:app/landmarks/import_export/registry/format_registry.dart';
 import 'package:app/landmarks/import_export/utils/elevation_source.dart';
 import 'package:app/landmarks/models/landmark_file.dart';
+import 'package:app/landmarks/models/landmark_hierarchy.dart';
 import 'package:app/landmarks/repository/landmark_repository.dart';
+import 'package:app/landmarks/repository/file_naming.dart';
+import 'package:app/landmarks/serialization/landmark_codec.dart';
 import 'package:app/landmarks/services/folder_service.dart';
 import 'package:app/landmarks/services/metadata_editor.dart';
 import 'package:app/landmarks/validation/validation_result.dart';
 import 'package:path/path.dart' as p;
 
 import 'import_options.dart';
+import 'import_document.dart';
+import 'import_icons.dart';
 import 'import_request.dart';
 import 'import_result.dart';
 
@@ -39,42 +46,103 @@ class ImportService {
   final CompositeCalculator _calculator;
   final DateTime Function() _clock;
 
+  static const sourceDigestKey = 'import_source_sha256';
+
   /// Импортирует [request]. Файл, который не удалось разобрать, — неудача;
   /// отдельные непрочитанные или неверные объекты — предупреждения.
-  Future<ImportResult> import(ImportRequest request) async {
+  Future<ImportResult> import(ImportRequest request, {String? collectionName, String? sourceDigest}) async {
     final adapter = request.format.importAdapter;
     if (adapter == null) return ImportResult.failure('${request.format.displayName} cannot be imported');
-    final options = request.options;
+    final options = collectionName == null
+        ? request.options
+        : request.options.copyWith(extras: {...request.options.extras, GpxParser.includeWaypointsInTrack: false});
     final warnings = <String>[?options.elevation.warning];
 
-    final List<LandmarkObject> objects;
+    final ImportDocument document;
     try {
-      objects = await adapter.parse(request.bytes, options, onWarning: warnings.add);
+      document = await adapter.parseDocument(request.bytes, options, onWarning: warnings.add);
     } on FormatException catch (e) {
       return ImportResult.failure('Cannot read ${p.basename(request.sourcePath)}: ${e.message}', warnings: warnings);
     } on UnsupportedError catch (e) {
       return ImportResult.failure('Cannot read ${p.basename(request.sourcePath)}: ${e.message}', warnings: warnings);
     }
-    if (objects.isEmpty) {
-      return ImportResult(success: true, warnings: [...warnings, 'No objects found in ${p.basename(request.sourcePath)}']);
+    final objects = document.objects;
+    final tree = document.tree;
+    final keepFolders = collectionName != null && tree != null && tree.children.any((e) => e is LandmarkTreeFolder);
+    if (objects.isEmpty && !keepFolders) {
+      if (collectionName != null) return ImportResult.failure('В файле нет меток', warnings: warnings);
+      return ImportResult(
+        success: true,
+        warnings: [...warnings, 'No objects found in ${p.basename(request.sourcePath)}'],
+      );
     }
 
     final directory = options.folder ?? request.targetFolder;
     final paths = <String>[];
     final types = <LandmarkType>[];
+    final collection = <LandmarkObject>[];
+    final indexes = <int, int>{};
+    final icons = ImportIcons(_repository.storage, document.icons);
     for (final (i, object) in objects.indexed) {
       final label = '${object.type.extension} ${i + 1} (${object.userMetadata.name ?? 'untitled'})';
       try {
         final check = CompositeValidator.validateObject(object);
         if (!check.isValid) throw ValidationException(check.errors);
-        paths.add(await _repository.save(LandmarkFile.of(_stamp(object)), directory: directory));
-        types.add(object.type);
+        var stamped = _stamp(object);
+        try {
+          stamped = await icons.bind(stamped);
+        } on Exception {
+          warnings.add('Не удалось сохранить значок метки №${i + 1}');
+        }
+        if (collectionName == null) {
+          paths.add(await _repository.save(LandmarkFile.of(stamped), directory: directory));
+          types.add(object.type);
+        } else {
+          indexes[i] = collection.length;
+          collection.add(stamped);
+        }
       } on ValidationException catch (e) {
         warnings.add('$label: ${e.errors.join('; ')}, skipped');
       } on SerializationException catch (e) {
         warnings.add('$label: ${e.message}, skipped');
       } on StorageException catch (e) {
         warnings.add('$label: ${e.message}, skipped');
+      }
+    }
+    if (collectionName != null) {
+      if (collection.isEmpty && !keepFolders) {
+        return ImportResult.failure('В файле нет пригодных для импорта меток', warnings: warnings);
+      }
+      try {
+        final bytes = LandmarkCodec.encode(
+          LandmarkFile.of(
+            LdkFileObject(
+              userMetadata: LandmarkMetadata(entries: {LandmarkMetadata.nameKey: collectionName}),
+              technicalMetadata: LandmarkMetadata(
+                entries: {
+                  sourceDigestKey: ?sourceDigest,
+                  if (tree != null) LandmarkTreeFolder.metadataKey: jsonEncode(tree.remap(indexes).toJson()),
+                },
+              ),
+              objects: collection,
+            ),
+          ),
+        );
+        await _folders.ensureFolder(directory);
+        final path = await FileNaming.writeUnique(
+          directory,
+          '${FileNaming.safeBasename(collectionName)}.ldk',
+          (path) => _repository.storage.atomicWriteBytes(path, bytes),
+        );
+        await _repository.changed([path]);
+        return ImportResult(
+          success: true,
+          createdPaths: [path],
+          createdTypes: [LandmarkType.ldkFile],
+          warnings: warnings,
+        );
+      } on Exception catch (e) {
+        return ImportResult.failure('Не удалось сохранить файл меток: $e', warnings: warnings);
       }
     }
     return ImportResult(

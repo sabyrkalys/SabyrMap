@@ -5,6 +5,7 @@ import '../../landmarks/models/landmark_file.dart';
 import '../../landmarks/models/landmark_hierarchy.dart';
 import '../descriptors/descriptor_registry.dart';
 import '../details/landmark_description.dart';
+import '../details/landmark_photo.dart';
 import '../item_row.dart';
 import '../landmark_list_icon.dart';
 
@@ -88,6 +89,7 @@ class LdkContents extends StatelessWidget {
 
   Widget _item(LandmarkTreeItem entry, int position, LandmarkObject object) {
     final metadata = object.userMetadata;
+    final photo = metadata.waypointPhoto;
     return ListTile(
       key: Key('details_object_${entry.index}'),
       selected: selected.contains(entry.index),
@@ -102,6 +104,12 @@ class LdkContents extends StatelessWidget {
         ),
       ),
       title: Text(metadata.name ?? ItemRow.kindOf(object.type)),
+      trailing: photo != null && photo.isNotEmpty
+          ? ClipRRect(
+              borderRadius: BorderRadius.circular(4),
+              child: LandmarkPhoto(bytes: photo, width: 56, height: 56, fit: BoxFit.cover),
+            )
+          : null,
       subtitle: Text(
         landmarkDescription(metadata.description) ?? ItemRow.kindOf(object.type),
         maxLines: 2,

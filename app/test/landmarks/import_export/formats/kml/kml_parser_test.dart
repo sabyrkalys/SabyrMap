@@ -37,6 +37,24 @@ const String kml = '''<?xml version="1.0" encoding="UTF-8"?>
 </kml>''';
 
 void main() {
+  test('KMZ uses the available attachment when an image link is missing', () {
+    const xml = """
+      <kml xmlns="http://www.opengis.net/kml/2.2"><Document>
+        <Placemark><name>Example</name>
+          <description><![CDATA[<img src="missing.jpg"/><img src="files/photo.jpg"/>]]></description>
+          <ExtendedData><Data name="wptPhotos">files/missing.jpg</Data></ExtendedData>
+          <Point><coordinates>2,1</coordinates></Point>
+        </Placemark>
+      </Document></kml>
+    """;
+    final bytes = Uint8List.fromList([255, 216, 255, 217]);
+    final archive = Archive()
+      ..addFile(ArchiveFile.string('doc.kml', xml))
+      ..addFile(ArchiveFile('files/photo.jpg', bytes.length, bytes));
+    final objects = const KmlParser().parse(ZipEncoder().encodeBytes(archive), const ImportOptions());
+    expect(objects.single.userMetadata.waypointPhoto, bytes);
+  });
+
   const parser = KmlParser();
   late List<LandmarkObject> objects;
   late List<String> warnings;

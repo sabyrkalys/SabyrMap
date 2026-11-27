@@ -1,3 +1,4 @@
+import 'dart:convert';
 import 'dart:io';
 
 import 'package:app/landmarks/import_export/formats/gpx/gpx_parser.dart';
@@ -7,6 +8,8 @@ import 'package:app/landmarks/import_export/registry/format_descriptor.dart';
 import 'package:app/landmarks/import_export/utils/charset_detector.dart';
 import 'package:app/landmarks/import_export/utils/elevation_source.dart';
 import 'package:app/landmarks/models/landmark_file.dart';
+import 'package:app/landmarks/models/landmark_hierarchy.dart';
+import 'package:archive/archive.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:path/path.dart' as p;
 
@@ -29,6 +32,58 @@ void main() {
     options: options,
     targetFolder: target,
   );
+
+  test('KMZ preserves folders and isolates colliding icon names', () async {
+    const first = '<svg xmlns="http://www.w3.org/2000/svg"><circle r="8" cx="10" cy="10"/></svg>';
+    const different = '<svg xmlns="http://www.w3.org/2000/svg"><rect width="20" height="20"/></svg>';
+    final library = Directory(p.join(f.paths.appRoot, 'custom-types', 'Trails'))..createSync(recursive: true);
+    final existing = File(p.join(library.path, 'icon_1.svg'))..writeAsStringSync(first);
+    const xml = '''
+      <kml xmlns="http://www.opengis.net/kml/2.2"><Document><name>Guide</name>
+        <description>Route notes</description><Folder><name>Section</name><description>Section notes</description>
+          <Folder><name>Trail</name><Placemark><name>Observation</name>
+            <description><![CDATA[Read<br>the signs]]></description>
+            <ExtendedData><Data name="Label"><value>Open</value></Data></ExtendedData>
+            <Style><IconStyle><Icon><href>one/icon_1.svg</href></Icon></IconStyle></Style>
+            <Point><coordinates>2,1,7</coordinates></Point>
+          </Placemark></Folder><Placemark><name>Picnic area</name>
+            <Style><IconStyle><Icon><href>two/icon_1.svg</href></Icon></IconStyle></Style>
+            <Point><coordinates>3,1</coordinates></Point>
+          </Placemark>
+        </Folder><Folder><name>Empty</name></Folder></Document></kml>
+    ''';
+    final archive = Archive()
+      ..addFile(ArchiveFile.string('doc.kml', xml))
+      ..addFile(ArchiveFile.string('one/icon_1.svg', first))
+      ..addFile(ArchiveFile.string('two/icon_1.svg', '<!DOCTYPE svg PUBLIC "-//W3C//DTD SVG 1.1//EN" "http://www.w3.org/Graphics/SVG/1.1/DTD/svg11.dtd">$different'));
+    final result = await f.services.importService.import(
+      ImportRequest(
+        bytes: ZipEncoder().encodeBytes(archive),
+        sourcePath: 'guide.kmz',
+        format: f.services.formatRegistry.byExtension('kmz')!,
+        targetFolder: target,
+      ),
+      collectionName: 'guide.kmz',
+    );
+    expect(result.success, isTrue);
+    final ldk = (await f.services.repository.load(result.createdPaths.single)).content as LdkFileObject;
+    final tree = ldk.folderTree!;
+    expect(tree.name, 'Guide');
+    expect(tree.description, 'Route notes');
+    final group = tree.children.first as LandmarkTreeFolder;
+    expect(group.description, 'Section notes');
+    final trail = group.children.first as LandmarkTreeFolder;
+    expect(trail.name, 'Trail');
+    expect((trail.children.single as LandmarkTreeItem).index, 0);
+    expect((group.children.last as LandmarkTreeItem).index, 1);
+    expect((tree.children.last as LandmarkTreeFolder).children, isEmpty);
+    expect(ldk.objects.first.userMetadata.userIcon, 'Trails/icon_1.svg');
+    final icon = ldk.objects.last.userMetadata.userIcon!;
+    expect(icon, startsWith('imported/'));
+    expect(File(p.join(f.paths.appRoot, 'custom-types', icon)).readAsStringSync(), different);
+    expect(existing.readAsStringSync(), first);
+    expect(jsonDecode(ldk.objects.first.userMetadata.entries['kml_properties'] as String), {'Label': 'Open'});
+  });
 
   test('a valid GPX waypoint is saved into the target folder', () async {
     final result = await f.services.importService.import(

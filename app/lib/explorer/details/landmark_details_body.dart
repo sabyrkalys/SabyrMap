@@ -7,6 +7,7 @@ import '../descriptors/detail_data.dart';
 import '../descriptors/detail_section.dart';
 import '../descriptors/landmark_type_descriptor.dart';
 import 'landmark_description.dart';
+import 'landmark_photo.dart';
 import 'landmark_details_section.dart';
 
 /// Шапка дескриптора (если есть) и секции детализации.
@@ -49,7 +50,7 @@ class LandmarkDetailsBody extends StatelessWidget {
         ),
     ];
     final attachments = <Widget>[
-      if (photo != null)
+      if (photo != null && !imported)
         ListTile(
           leading: const Icon(Icons.photo_outlined),
           title: Text(t.longPressPhoto),
@@ -81,7 +82,10 @@ class LandmarkDetailsBody extends StatelessWidget {
         children: [
           ?header,
           if (imported) ...[
-            for (final section in sections.where((section) => section.title != 'ФАЙЛ')) detail(section),
+            for (final section in sections.where(
+              (section) => section.title != 'ФАЙЛ' && section.title != 'АВТОР И ВРЕМЯ',
+            ))
+              detail(section),
             if (information.isNotEmpty || attachments.isNotEmpty)
               detail(
                 DetailSection(
@@ -92,6 +96,15 @@ class LandmarkDetailsBody extends StatelessWidget {
                   ),
                 ),
               ),
+            if (photo != null && photo.isNotEmpty)
+              Padding(
+                padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
+                child: InkWell(
+                  onTap: () => openWaypointPhoto(context, photo),
+                  child: LandmarkPhoto(bytes: photo, width: double.infinity),
+                ),
+              ),
+            for (final section in sections.where((section) => section.title == 'АВТОР И ВРЕМЯ')) detail(section),
             for (final section in sections.where((section) => section.title == 'ФАЙЛ'))
               detail(DetailSection(title: section.title, initiallyExpanded: false, fields: section.fields)),
           ] else ...[
