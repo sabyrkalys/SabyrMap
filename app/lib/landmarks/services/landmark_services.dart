@@ -24,6 +24,7 @@ import 'package:app/landmarks/composite/services/track_service.dart';
 import 'package:app/landmarks/composite/statistics/composite_calculator.dart';
 import 'package:app/landmarks/icons/icon_registry.dart';
 import 'package:app/landmarks/import_export/export/export_service.dart';
+import 'package:app/landmarks/import_export/export/export_icon_reader.dart';
 import 'package:app/landmarks/import_export/import/import_service.dart';
 import 'package:app/landmarks/import_export/registry/format_registry.dart';
 import 'package:app/landmarks/icons/icon_resolver.dart';
@@ -272,7 +273,7 @@ class LandmarkServices {
     final routeService = RouteService(repository, editor: editor, calculator: calculator);
     final trackService = TrackService(repository, editor: editor, calculator: calculator);
     final areaService = AreaService(repository, editor: editor, calculator: calculator);
-    final formats = FormatRegistry.buildDefault();
+    final formats = FormatRegistry.buildDefault(readIcon: ExportIconReader(storagePaths).read);
     final navigation = NavigationSettings(settings);
     final waypoints = WaypointService(repository, editor: editor);
     final target = TargetController(

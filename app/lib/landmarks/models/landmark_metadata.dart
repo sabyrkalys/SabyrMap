@@ -32,6 +32,9 @@ import 'package:collection/collection.dart';
 class LandmarkMetadata {
   const LandmarkMetadata({this.entries = const {}, this.version = 0});
 
+  static const String waypointPhotoKey = 'waypoint_photo_jpeg';
+  static const String waypointAudioKey = 'waypoint_audio_m4a';
+
   static const String nameKey = 'name';
   static const String commentKey = 'comment';
   static const String descriptionKey = 'description';
@@ -77,6 +80,9 @@ class LandmarkMetadata {
       copyWith(entries: {...entries, ...updates});
 
   bool get isEmpty => entries.isEmpty && version == 0;
+
+  Uint8List? get waypointPhoto => _typed<Uint8List>(waypointPhotoKey);
+  Uint8List? get waypointAudio => _typed<Uint8List>(waypointAudioKey);
 
   String? get name => _typed<String>(nameKey);
   String? get comment => _typed<String>(commentKey);

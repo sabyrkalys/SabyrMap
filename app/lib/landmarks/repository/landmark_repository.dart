@@ -20,6 +20,7 @@ class LandmarkRepository {
   final StorageService _service;
   final StoragePaths _paths;
   final DateTime Function() _clock;
+  final _updates = <String, Future<void>>{};
 
   /// Файловый слой, через который пишет репозиторий (для атомарной записи
   /// файлов не-меток, например экспорта).
@@ -62,8 +63,21 @@ class LandmarkRepository {
   /// Перезаписывает существующий файл. Версия технических метаданных —
   /// версия файла на диске + 1, `updated_at` = сейчас, `created_at`
   /// сохраняется с диска.
-  Future<void> update(String absolutePath, LandmarkFile file) async {
+  Future<void> update(String absolutePath, LandmarkFile file, {LandmarkFile? expected}) {
+    final path = p.normalize(absolutePath);
+    final previous = _updates[path] ?? Future<void>.value();
+    final write = previous.catchError((Object _) {}).then((_) => _writeUpdate(path, file, expected));
+    _updates[path] = write;
+    return write.whenComplete(() {
+      if (identical(_updates[path], write)) _updates.remove(path);
+    });
+  }
+
+  Future<void> _writeUpdate(String absolutePath, LandmarkFile file, LandmarkFile? expected) async {
     final existing = await load(absolutePath);
+    if (expected != null && existing.content != expected.content) {
+      throw StorageException('Файл меток изменился. Откройте его заново.', path: absolutePath);
+    }
     final previous = existing.content.technicalMetadata;
     final technical = file.content.technicalMetadata
         .withEntries({

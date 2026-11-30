@@ -30,7 +30,7 @@ void main() {
   test('forObject lists formats that can export the type', () {
     expect(registry.forObject(LandmarkType.waypoint).map((d) => d.id), ['gpx', 'kml', 'csv']);
     expect(registry.forObject(LandmarkType.area).map((d) => d.id), ['kml']);
-    expect(registry.forObject(LandmarkType.set), isEmpty);
+    expect(registry.forObject(LandmarkType.set).map((d) => d.id), ['kml']);
   });
 
   test('new formats come in through register', () {

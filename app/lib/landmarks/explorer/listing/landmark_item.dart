@@ -47,7 +47,9 @@ class LandmarkItem {
   bool get isNested => path.contains(_nestedMark);
 
   /// Номер объекта внутри файла меток; null — не вложенный.
-  int? get nestedIndex {
+  int? get nestedIndex => nestedIndexOf(path);
+
+  static int? nestedIndexOf(String path) {
     final at = path.lastIndexOf(_nestedMark);
     return at == -1 ? null : int.tryParse(path.substring(at + _nestedMark.length));
   }

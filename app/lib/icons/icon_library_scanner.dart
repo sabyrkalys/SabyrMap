@@ -1,6 +1,6 @@
 import 'package:file/file.dart';
 import 'package:file/local.dart';
-import 'package:path_provider/path_provider.dart';
+import 'package:app/storage/storage_paths.dart';
 
 import '../mediafile/mediafile_subfolders.dart';
 
@@ -42,28 +42,25 @@ IconFileFormat? iconFileFormatForPath(String path) {
 /// fixed [baseDirectoryPath] so tests can point it at a [MemoryFileSystem]
 /// path without touching real device storage or platform channels.
 class IconLibraryScanner {
-  IconLibraryScanner({FileSystem? fileSystem, this.baseDirectoryPath})
-      : _fileSystem = fileSystem ?? const LocalFileSystem();
+  IconLibraryScanner({FileSystem? fileSystem, this.baseDirectoryPath, Future<StoragePaths> Function()? paths})
+      : _fileSystem = fileSystem ?? const LocalFileSystem(),
+        _paths = paths ?? StoragePaths.resolve;
 
   final FileSystem _fileSystem;
+  final Future<StoragePaths> Function() _paths;
   final String? baseDirectoryPath;
-
-  static const _folderSuffix = 'mediafile/$kCustomTypesSubfolder';
 
   Future<Directory> resolveBaseDirectory() async {
     final fixed = baseDirectoryPath;
     if (fixed != null) return _fileSystem.directory(fixed);
 
-    final external = await getExternalStorageDirectory();
-    final base = external ?? await getApplicationDocumentsDirectory();
-    return _fileSystem.directory('${base.path}/$_folderSuffix');
+    final root = (await _paths()).appRoot;
+    return _fileSystem.directory(_fileSystem.path.join(root, kCustomTypesSubfolder));
   }
 
   Future<List<IconFile>> scan() async {
     final dir = await resolveBaseDirectory();
-    if (!dir.existsSync()) {
-      dir.createSync(recursive: true);
-    }
+    if (!dir.existsSync()) return [];
 
     // Subfolders are categories (any depth; the top-level one names it).
     final entries = <IconFile>[];

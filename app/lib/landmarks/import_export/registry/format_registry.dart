@@ -36,9 +36,9 @@ class FormatRegistry {
   );
 
   /// GPX, KML/KMZ, CSV/TSV и GeoJSON.
-  static FormatRegistry buildDefault() => FormatRegistry()
+  static FormatRegistry buildDefault({KmlIconReader? readIcon}) => FormatRegistry()
     ..register(GpxAdapter.descriptor())
-    ..register(KmlAdapter.descriptor())
+    ..register(KmlAdapter.descriptor(readIcon: readIcon))
     ..register(CsvAdapter.descriptor())
     ..register(GeoJsonAdapter.descriptor());
 }
