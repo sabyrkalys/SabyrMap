@@ -4,6 +4,7 @@ import 'package:maplibre_gl/maplibre_gl.dart' show LatLng;
 
 import '../../map/sk42.dart';
 import 'coords_system.dart';
+import 'fixed_size_modal.dart';
 
 const Color _accent = Color(0xFF00A38E);
 const Color _textColor = Color(0xFF212121);
@@ -251,7 +252,8 @@ class _CoordinatesDialogState extends State<CoordinatesDialog> {
   Widget build(BuildContext context) {
     final width = MediaQuery.sizeOf(context).width;
     const buttonStyle = TextStyle(fontWeight: FontWeight.w600);
-    return AlertDialog(
+    return FixedSizeModal(
+      child: AlertDialog(
       key: const Key('coordinates_dialog'),
       backgroundColor: Colors.white,
       surfaceTintColor: Colors.transparent,
@@ -364,6 +366,7 @@ class _CoordinatesDialogState extends State<CoordinatesDialog> {
           child: const Text('ОК', style: buttonStyle),
         ),
       ],
+      ),
     );
   }
 }
