@@ -35,9 +35,12 @@ String formatLongitude(double lng) => '${formatDegrees(lng)}°${lng < 0 ? 'W' : 
 
 /// What «ОК» in the «Координаты» dialog returns.
 class CoordinatesResult {
-  const CoordinatesResult({required this.system, required this.x, required this.y});
+  const CoordinatesResult({required this.system, required this.x, required this.y, this.isCenter = false});
 
   final CoordsSystem system;
+
+  /// True when «По центру экрана» is chosen (the waypoint follows the crosshair).
+  final bool isCenter;
 
   /// Latitude, or СК-42 X.
   final double x;

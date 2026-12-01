@@ -470,10 +470,15 @@ class _WaypointDialogState extends ConsumerState<WaypointDialog> {
   Future<void> _editCoordinates() async {
     final point = _pointOf(watch: false);
     if (point == null) return;
-    final result = await showCoordinatesDialog(context, initial: point, system: _system);
+    final result = await showCoordinatesDialog(
+      context,
+      initial: point,
+      system: _system,
+      isCenter: _enteredPoint == null,
+    );
     if (result == null || !mounted) return;
     setState(() {
-      _enteredPoint = result.point;
+      _enteredPoint = result.isCenter ? null : result.point;
       _system = result.system;
     });
   }

@@ -480,8 +480,14 @@ void main() {
   });
 
   group('coordinates', () {
-    Future<void> openEditor(WidgetTester tester) async {
+    Future<void> openCoordsDialog(WidgetTester tester) async {
       await tester.tap(find.byKey(const Key('waypoint_dialog_coords')));
+      await tester.pumpAndSettle();
+    }
+
+    Future<void> openEditor(WidgetTester tester) async {
+      await openCoordsDialog(tester);
+      await tester.tap(find.byKey(const Key('coords_system_sk42')));
       await tester.pumpAndSettle();
     }
 
@@ -490,10 +496,22 @@ void main() {
       // pyproj: (47.99580, 37.81465) is X 5318741.37, Y 7411649.30.
       expect(find.text('X = 5318741  Y = 7411649'), findsOneWidget);
 
-      await openEditor(tester);
+      await openCoordsDialog(tester);
       expect(find.byKey(const Key('coordinates_dialog')), findsOneWidget);
-      expect(find.byKey(const Key('coords_x_field')), findsOneWidget);
-      expect(find.byKey(const Key('coords_y_field')), findsOneWidget);
+      expect(find.text('По центру экрана'), findsOneWidget);
+      expect(
+        tester.getTopLeft(find.byKey(const Key('coords_system_center'))).dy,
+        lessThan(tester.getTopLeft(find.byKey(const Key('coords_system_wgs84'))).dy),
+      );
+
+      final xField = tester.widget<TextField>(find.byKey(const Key('coords_x_field')));
+      final yField = tester.widget<TextField>(find.byKey(const Key('coords_y_field')));
+      expect(xField.enabled, isFalse);
+      expect(yField.enabled, isFalse);
+      expect(xField.controller!.text, '5318741');
+      expect(yField.controller!.text, '7411649');
+      expect(xField.keyboardType, TextInputType.number);
+      expect(yField.keyboardType, TextInputType.number);
     });
 
     testWidgets('the coordinates follow the map while the dialog is open', (tester) async {
@@ -511,11 +529,10 @@ void main() {
       expect(find.byKey(const Key('waypoint_dialog')), findsOneWidget);
       expect(find.text('Критерий поиска'), findsOneWidget);
       final x = find.byKey(const Key('coords_x_field'));
+      expect(tester.widget<TextField>(x).enabled, isTrue);
       expect(tester.widget<TextField>(x).controller!.text, '5318741');
       expect(tester.widget<TextField>(find.byKey(const Key('coords_y_field'))).controller!.text, '7411649');
-      final editable = tester.widget<EditableText>(find.descendant(of: x, matching: find.byType(EditableText)));
-      expect(editable.focusNode.hasFocus, isTrue);
-      expect(editable.keyboardType, const TextInputType.numberWithOptions(signed: true, decimal: true));
+      expect(tester.widget<TextField>(x).keyboardType, TextInputType.number);
 
       Color? background(CoordsSystem system) =>
           (tester
@@ -620,6 +637,35 @@ void main() {
       final point = results.single!.point!;
       expect(point.latitude, closeTo(55.75222, 1e-5));
       expect(point.longitude, closeTo(37.61556, 1e-5));
+    });
+
+    testWidgets('switching back to «По центру экрана» locks fields and resets point to crosshair', (tester) async {
+      final results = await open(tester);
+      await openEditor(tester);
+      await tester.enterText(find.byKey(const Key('coords_x_field')), '6181945');
+      await tester.enterText(find.byKey(const Key('coords_y_field')), '7413188');
+      await tester.tap(find.byKey(const Key('coords_ok')));
+      await tester.pumpAndSettle();
+      expect(find.text('Заданные координаты'), findsOneWidget);
+
+      await openCoordsDialog(tester);
+      expect(tester.widget<TextField>(find.byKey(const Key('coords_x_field'))).enabled, isTrue);
+      await tester.tap(find.byKey(const Key('coords_system_center')));
+      await tester.pumpAndSettle();
+
+      final xField = tester.widget<TextField>(find.byKey(const Key('coords_x_field')));
+      final yField = tester.widget<TextField>(find.byKey(const Key('coords_y_field')));
+      expect(xField.enabled, isFalse);
+      expect(yField.enabled, isFalse);
+      // Refills with the current point (6181945, 7413188) and locks fields.
+      expect(xField.controller!.text, '6181945');
+      expect(yField.controller!.text, '7413188');
+
+      await tester.tap(find.byKey(const Key('coords_ok')));
+      await tester.pumpAndSettle();
+      expect(find.text('Координаты центра экрана'), findsOneWidget);
+      await ok(tester);
+      expect(results.single!.point, isNull);
     });
 
     testWidgets('«ОТМЕНА» and a tap outside leave the coordinates as they were', (tester) async {
