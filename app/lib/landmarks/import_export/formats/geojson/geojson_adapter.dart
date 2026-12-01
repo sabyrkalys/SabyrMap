@@ -1,6 +1,7 @@
 import 'dart:typed_data';
 
 import 'package:app/landmarks/import_export/import/import_options.dart';
+import 'package:app/landmarks/import_export/import/import_document.dart';
 import 'package:app/landmarks/import_export/import/import_options_schema.dart';
 import 'package:app/landmarks/import_export/registry/format_capability.dart';
 import 'package:app/landmarks/import_export/registry/format_descriptor.dart';
@@ -22,6 +23,10 @@ class GeoJsonImportAdapter extends ImportAdapter {
   @override
   Future<List<LandmarkObject>> parse(Uint8List bytes, ImportOptions options, {WarningSink? onWarning}) async =>
       const GeoJsonParser().parse(bytes, options, onWarning: onWarning);
+
+  @override
+  Future<ImportDocument> parseDocument(Uint8List bytes, ImportOptions options, {WarningSink? onWarning}) async =>
+      const GeoJsonParser().parseDocument(bytes, options, onWarning: onWarning);
 }
 
 /// Формат GeoJSON в реестре.

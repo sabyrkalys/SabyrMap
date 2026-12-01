@@ -1,8 +1,11 @@
 import 'package:app/app/landmark_services_provider.dart';
 import 'package:app/explorer/on_screen_landmarks_panel.dart';
+import 'package:app/landmarks/models/landmark_file.dart';
 import 'package:app/landmarks/on_screen/on_screen_sort.dart';
 import 'package:app/landmarks/settings/settings_keys.dart';
 import 'package:app/map/map_crosshair.dart';
+import 'package:app/map/map_focus.dart';
+import 'package:app/theme/app_theme.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -17,7 +20,7 @@ void main() {
   setUp(() async => f = await ServicesFixture.create());
   tearDown(() => f.root.deleteSync(recursive: true));
 
-  Future<void> pump(WidgetTester tester) async {
+  Future<ProviderContainer> pump(WidgetTester tester) async {
     tester.view.physicalSize = const Size(1080, 2400);
     tester.view.devicePixelRatio = 2.5;
     addTearDown(tester.view.reset);
@@ -32,7 +35,12 @@ void main() {
     await tester.pumpWidget(
       UncontrolledProviderScope(
         container: container,
-        child: const MaterialApp(home: Scaffold(body: Align(alignment: Alignment.bottomCenter, child: OnScreenLandmarksPanel()))),
+        child: MaterialApp(
+          theme: AppTheme.light,
+          home: const Scaffold(
+            body: Align(alignment: Alignment.bottomCenter, child: OnScreenLandmarksPanel()),
+          ),
+        ),
       ),
     );
     // Список читается с диска: даём файловым операциям завершиться.
@@ -40,6 +48,7 @@ void main() {
       await tester.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 100)));
       await tester.pump();
     }
+    return container;
   }
 
   testWidgets('lists marks sorted by distance; the eye hides one on the map', (tester) async {
@@ -59,6 +68,46 @@ void main() {
     await tester.pump();
     expect(f.services.onScreen.isVisible(near), isFalse);
     expect(find.text('2 элем.'), findsOneWidget);
+  });
+
+  testWidgets('tapping a mark centers the map and updates the distance in the open list', (tester) async {
+    await tester.runAsync(() => createWaypoint(f.services, 'Точка', f.paths.landmarks));
+    final container = await pump(tester);
+    await tester.tap(find.text('Точка'));
+    await tester.pump();
+    final focus = container.read(mapFocusProvider);
+    expect(focus?.point, const LatLng(42.87, 74.6));
+    expect(find.byType(OnScreenLandmarksPanel), findsOneWidget);
+    container.read(mapCrosshairProvider.notifier).set(focus!.point);
+    await tester.pump();
+    final distance = find.textContaining(RegExp(r'^0([,.]0)?\s*м$'));
+    expect(distance, findsOneWidget);
+    final row = tester.getRect(find.ancestor(of: distance, matching: find.byType(InkWell)).first);
+    expect(tester.getCenter(distance).dx, greaterThan(row.center.dx));
+  });
+
+  testWidgets('a group shows its count and opens its children in the same panel', (tester) async {
+    final group = (await tester.runAsync(
+      () => saveObject(
+        f.services,
+        LdkFileObject(userMetadata: named('Набор'), objects: [wpt('Вложенная точка', 48.52, 37.03)]),
+        f.paths.landmarks,
+      ),
+    ))!;
+    final container = await pump(tester);
+    expect(find.text('1 элем.'), findsNWidgets(2));
+    await tester.tap(find.text('Набор'));
+    await tester.pumpAndSettle();
+    expect(find.byType(OnScreenLandmarksPanel), findsOneWidget);
+    expect(find.text('Вложенная точка'), findsOneWidget);
+    expect(f.services.onScreen.isVisible(group), isTrue);
+    await tester.tap(find.text('Вложенная точка'));
+    await tester.pump();
+    expect(container.read(mapFocusProvider)?.point, const LatLng(48.52, 37.03));
+    await tester.tap(find.byKey(const Key('on_screen_close')));
+    await tester.pumpAndSettle();
+    expect(find.text('Набор'), findsOneWidget);
+    expect(find.text('Вложенная точка'), findsNothing);
   });
 
   testWidgets('marks with the same name survive a re-sort', (tester) async {

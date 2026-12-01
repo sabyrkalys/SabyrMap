@@ -1,9 +1,11 @@
+import 'package:intl/intl.dart';
 import 'package:path/path.dart' as p;
 
 import '../../../format_bytes.dart';
 import '../../catalog/catalog_repository.dart';
 import '../../models/map_models.dart';
 import '../available_maps/available_maps_models.dart';
+import 'device_map_file_metadata.dart';
 
 /// Что показывает экран «Детали слоя».
 class LayerDetailsModel {
@@ -29,13 +31,23 @@ class LayerDetailsModel {
 }
 
 class LayerInfoSection {
-  const LayerInfoSection({required this.name, required this.type, required this.canBeAddedAsLayer});
+  const LayerInfoSection({
+    required this.name,
+    required this.type,
+    required this.canBeAddedAsLayer,
+    this.author,
+    this.imageHref,
+    this.binding,
+  });
 
   final String name;
 
   /// «Спутник · Растр · Онлайн»
   final String type;
   final bool canBeAddedAsLayer;
+  final String? author;
+  final String? imageHref;
+  final String? binding;
 }
 
 class LayerProjectionSection {
@@ -67,7 +79,7 @@ class LayerProjectionSection {
 }
 
 class LayerFilesSection {
-  const LayerFilesSection({this.folder, this.files = const [], required this.size, this.version});
+  const LayerFilesSection({this.folder, this.files = const [], required this.size, this.version, this.modified});
 
   final String? folder;
   final List<String> files;
@@ -77,6 +89,7 @@ class LayerFilesSection {
 
   /// Версия данных сервера или дата скачивания.
   final String? version;
+  final String? modified;
 }
 
 /// Тип карты по-русски.
@@ -98,36 +111,60 @@ abstract final class LayerDetailsModelBuilder {
     LocalMapInfo? local,
     int cachedBytes = 0,
     String? groupTitle,
+    bool fromDevice = false,
+    DeviceMapFileMetadata? metadata,
   }) {
     final isOrthophoto = provider.id == CatalogRepository.orthophotoProviderId;
     final isFile = source.storageMode == StorageMode.offlineRegion;
     final kind = isOrthophoto ? 'Ортофотоплан' : mapKindLabel(mapKindOf(source));
-    final bbox = local?.bbox;
+    final filePath = local?.path;
+    final extension = filePath == null ? '' : p.extension(filePath).toLowerCase();
+    final isImage = source.image != null;
+    final imageType = switch (p.extension(source.image?.path ?? '').toLowerCase()) {
+      '.jpg' || '.jpeg' => 'JPEG',
+      '.png' => 'PNG',
+      '.gif' => 'GIF',
+      _ => 'Растр',
+    };
+    final type = switch (extension) {
+      '.kml' || '.kmz' when fromDevice && isImage => '${extension.substring(1).toUpperCase()} · $imageType',
+      '.mbtiles' when fromDevice => 'MBTiles SQLite (${source.format == TileFormat.raster ? 'растр' : 'вектор'})',
+      _ => [kind, source.format == TileFormat.raster ? 'Растр' : 'Вектор', isFile ? 'Файл' : 'Онлайн'].join(' · '),
+    };
+    final extent = metadata?.extent;
+    final unknownTileRange = fromDevice && extension == '.mbtiles' && extent == null && local?.maxZoom == null;
+    final bbox = extent == null ? local?.bbox : [extent.west, extent.south, extent.east, extent.north];
+    final name = source.name.trim();
+    final displayName = name.isNotEmpty || filePath == null ? name : p.basenameWithoutExtension(filePath);
     String coord(double v) => v.toStringAsFixed(3);
     return LayerDetailsModel(
-      displayName: source.name,
+      displayName: displayName,
       groupTitle: groupTitle ?? provider.name,
       previewSource: source,
       info: LayerInfoSection(
-        name: source.name,
-        type: [kind, source.format == TileFormat.raster ? 'Растр' : 'Вектор', isFile ? 'Файл' : 'Онлайн'].join(' · '),
-        canBeAddedAsLayer:
-            source.canBeOverlay && !provider.isolated && !isOrthophoto,
+        name: displayName,
+        type: type,
+        author: metadata?.author,
+        imageHref: metadata?.imageHref,
+        binding: metadata?.binding,
+        canBeAddedAsLayer: source.canBeOverlay && !provider.isolated && !isOrthophoto,
       ),
       projection: LayerProjectionSection(
-        name: LayerProjectionSection.webMercator.name,
-        id: LayerProjectionSection.webMercator.id,
-        geoid: LayerProjectionSection.webMercator.geoid,
-        zooms: '${source.minZoom}–${local?.maxZoom ?? source.maxZoom}',
-        coverage: bbox == null
+        name: isImage ? 'Географические координаты WGS 84' : LayerProjectionSection.webMercator.name,
+        id: isImage ? 'EPSG:4326' : LayerProjectionSection.webMercator.id,
+        geoid: isImage ? 'Эллипсоид WGS 84' : LayerProjectionSection.webMercator.geoid,
+        zooms: isImage || unknownTileRange
+            ? ''
+            : '${extent?.minZoom ?? source.minZoom}–${extent?.maxZoom ?? local?.maxZoom ?? source.maxZoom}',
+        coverage: bbox == null || bbox.length != 4
             ? null
             : '${coord(bbox[1])}…${coord(bbox[3])} с. ш., ${coord(bbox[0])}…${coord(bbox[2])} в. д.',
       ),
-      files: _files(source, local, cachedBytes),
+      files: _files(source, local, cachedBytes, modified: metadata?.modified),
     );
   }
 
-  static LayerFilesSection? _files(MapSource source, LocalMapInfo? local, int cachedBytes) {
+  static LayerFilesSection? _files(MapSource source, LocalMapInfo? local, int cachedBytes, {DateTime? modified}) {
     final created = local?.createdAt?.toLocal();
     String two(int v) => v.toString().padLeft(2, '0');
     final version = created != null ? '${two(created.day)}.${two(created.month)}.${created.year}' : source.version;
@@ -139,6 +176,7 @@ abstract final class LayerDetailsModelBuilder {
         files: local.files,
         size: formatBytes(local.sizeBytes),
         version: version,
+        modified: modified == null ? null : DateFormat('dd.MM.yyyy HH:mm:ss').format(modified.toLocal()),
       );
     }
     if (cachedBytes > 0) return LayerFilesSection(size: '≈ ${formatBytes(cachedBytes)} в кэше', version: version);

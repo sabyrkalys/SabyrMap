@@ -1,4 +1,5 @@
 import 'package:app/landmarks/drafts/marker_draft.dart';
+import 'package:app/landmarks/explorer/listing/landmark_item.dart';
 import 'package:app/landmarks/models/landmark_file.dart';
 import 'package:app/landmarks/services/landmark_services.dart';
 
@@ -19,9 +20,16 @@ abstract final class OnScreenSaver {
   }) async {
     final objects = <LandmarkObject>[];
     for (final path in paths) {
-      final content = (await services.repository.load(path)).content;
+      final item = services.index.byPath(path);
+      final content = item?.isNested == true
+          ? await services.geometry.objectFor(item!)
+          : (await services.repository.load(path)).content;
+      if (content == null) throw FormatException('Не удалось прочитать метку: $path');
       if (content is LdkFileObject) {
-        objects.addAll(content.objects);
+        objects.addAll([
+          for (final (index, child) in content.objects.indexed)
+            if (services.onScreen.isOnScreen(LandmarkItem.nestedPath(path, index))) child,
+        ]);
       } else {
         objects.add(content);
       }

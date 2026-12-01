@@ -1,27 +1,141 @@
 package com.alpinequest.app
 
+import android.content.Context
+import android.content.Intent
+import android.net.Uri
 import android.graphics.Bitmap
+import android.media.AudioManager
+import android.os.Build
+import android.view.WindowManager
 import android.os.Handler
 import android.os.Looper
 import android.os.StatFs
 import android.view.View
+import android.view.KeyEvent
 import android.view.ViewGroup
 import io.flutter.embedding.android.FlutterActivity
 import io.flutter.embedding.engine.FlutterEngine
 import io.flutter.plugin.common.MethodChannel
+import io.flutter.plugin.common.EventChannel
 import java.io.ByteArrayOutputStream
 import java.io.File
 import java.util.concurrent.Executors
+import kotlin.math.abs
+import kotlin.math.pow
+import kotlin.math.round
 import org.maplibre.android.MapLibre
 import org.maplibre.android.camera.CameraPosition
+import org.maplibre.android.camera.CameraUpdateFactory
 import org.maplibre.android.geometry.LatLng
 import org.maplibre.android.maps.MapView
 import org.maplibre.android.snapshotter.MapSnapshotter
 
 class MainActivity : FlutterActivity() {
+    private val mapDetailLabels = MapDetailLabels()
+    private val mapDetailRoadLabels = MapDetailRoadLabels()
     private val tileCacheThread = Executors.newSingleThreadExecutor()
     private val mainHandler = Handler(Looper.getMainLooper())
+    private var screenLockChannel: MethodChannel? = null
+    private var volumeKeyHeld = false
+    private var volumeLongPressHandled = false
+    private val toggleScreenLock = Runnable {
+        if (volumeKeyHeld) {
+            volumeLongPressHandled = true
+            screenLockChannel?.invokeMethod("toggle", null)
+        }
+    }
+
+    private fun zoomOrAdjustVolume(direction: Int) {
+        fun adjustVolume() {
+            val audio = getSystemService(Context.AUDIO_SERVICE) as AudioManager
+            audio.adjustSuggestedStreamVolume(
+                if (direction > 0) AudioManager.ADJUST_RAISE else AudioManager.ADJUST_LOWER,
+                AudioManager.USE_DEFAULT_STREAM_TYPE,
+                AudioManager.FLAG_SHOW_UI,
+            )
+        }
+        val channel = screenLockChannel
+        if (channel == null) {
+            adjustVolume()
+            return
+        }
+        channel.invokeMethod("zoom", direction, object : MethodChannel.Result {
+            override fun success(result: Any?) { if (result != true) adjustVolume() }
+            override fun error(code: String, message: String?, details: Any?) { adjustVolume() }
+            override fun notImplemented() { adjustVolume() }
+        })
+    }
+
+    override fun dispatchKeyEvent(event: KeyEvent): Boolean {
+        if (event.keyCode == KeyEvent.KEYCODE_VOLUME_UP) {
+            if (event.action == KeyEvent.ACTION_DOWN) zoomOrAdjustVolume(1)
+            return true
+        }
+        if (event.keyCode != KeyEvent.KEYCODE_VOLUME_DOWN) return super.dispatchKeyEvent(event)
+        when (event.action) {
+            KeyEvent.ACTION_DOWN -> if (event.repeatCount == 0 && !volumeKeyHeld) {
+                volumeKeyHeld = true
+                volumeLongPressHandled = false
+                mainHandler.postDelayed(toggleScreenLock, 700)
+            }
+            KeyEvent.ACTION_UP -> {
+                mainHandler.removeCallbacks(toggleScreenLock)
+                if (volumeKeyHeld && !volumeLongPressHandled && !event.isCanceled) {
+                    zoomOrAdjustVolume(-1)
+                }
+                volumeKeyHeld = false
+                volumeLongPressHandled = false
+            }
+        }
+        return true
+    }
+
+    override fun onPause() {
+        mainHandler.removeCallbacks(toggleScreenLock)
+        volumeKeyHeld = false
+        volumeLongPressHandled = false
+        super.onPause()
+    }
+
+    private val waypointMedia = WaypointMedia(this)
+    private val landmarkDocuments = LandmarkDocuments(this)
+    private val apexSyncFolders = ApexSyncFolders(this)
+    private val apexWorkspaceService = ApexWorkspaceService(this)
+
+    override fun onStop() {
+        waypointMedia.stopInAppMedia()
+        super.onStop()
+    }
+
+    override fun onDestroy() {
+        apexWorkspaceService.dispose()
+        waypointMedia.dispose()
+        super.onDestroy()
+    }
+
+    @Deprecated("Used by the system camera intent")
+    override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
+        // Apex approval is verified via SSO exchange, not via an Android result.
+        if (requestCode == APEX_APPROVAL_REQUEST) return
+        if (!waypointMedia.onActivityResult(requestCode, resultCode) &&
+            !landmarkDocuments.onActivityResult(requestCode, resultCode, data) &&
+            !apexSyncFolders.onActivityResult(requestCode, resultCode, data)) {
+            super.onActivityResult(requestCode, resultCode, data)
+        }
+    }
+
+    override fun onRequestPermissionsResult(
+        requestCode: Int,
+        permissions: Array<out String>,
+        grantResults: IntArray,
+    ) {
+        if (!waypointMedia.onPermissionsResult(requestCode, grantResults)) {
+            super.onRequestPermissionsResult(requestCode, permissions, grantResults)
+        }
+    }
+
     private val targetLine = TargetLine()
+    private val mapGestureBridge = MapGestureBridge()
 
     // Рисуемый маршрут, путь, область: отрезок от последней точки до прицела.
     private val drawingLeg = TargetLine(color = "#212121", showDot = false, prefix = "sabyrmap-drawing-leg")
@@ -62,6 +176,70 @@ class MainActivity : FlutterActivity() {
 
     override fun configureFlutterEngine(flutterEngine: FlutterEngine) {
         super.configureFlutterEngine(flutterEngine)
+        apexSyncFolders.bind(flutterEngine.dartExecutor.binaryMessenger)
+        apexWorkspaceService.bind(flutterEngine.dartExecutor.binaryMessenger)
+        MethodChannel(flutterEngine.dartExecutor.binaryMessenger, "sabyrmap/apex_sso").setMethodCallHandler { call, result ->
+            when (call.method) {
+                "open" -> {
+                    val uri = (call.arguments as? String)?.let { Uri.parse(it) }
+                    if (uri?.scheme != "apex-auth") {
+                        result.error("invalid_uri", "Неверная ссылка Apex", null)
+                    } else {
+                        try {
+                            @Suppress("DEPRECATION")
+                            startActivityForResult(
+                                Intent(Intent.ACTION_VIEW, uri).addCategory(Intent.CATEGORY_BROWSABLE),
+                                APEX_APPROVAL_REQUEST,
+                            )
+                            result.success(null)
+                        } catch (e: android.content.ActivityNotFoundException) {
+                            result.error("apex_unavailable", "Приложение Apex не найдено", null)
+                        }
+                    }
+                }
+                "finishApproval" -> {
+                    finishActivity(APEX_APPROVAL_REQUEST)
+                    result.success(null)
+                }
+                else -> result.notImplemented()
+            }
+        }
+        waypointMedia.bind(flutterEngine.dartExecutor.binaryMessenger)
+        landmarkDocuments.bind(flutterEngine.dartExecutor.binaryMessenger)
+        screenLockChannel = MethodChannel(flutterEngine.dartExecutor.binaryMessenger, "sabyrmap/screen_lock")
+        MethodChannel(flutterEngine.dartExecutor.binaryMessenger, "sabyrmap/lock_screen").setMethodCallHandler { call, result ->
+            if (call.method != "setShowWhenLocked") {
+                result.notImplemented()
+            } else {
+                val enabled = call.arguments as? Boolean
+                if (enabled == null) {
+                    result.error("bad_args", "Expected a boolean", null)
+                } else {
+                    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O_MR1) {
+                        setShowWhenLocked(enabled)
+                    } else {
+                        @Suppress("DEPRECATION")
+                        if (enabled) window.addFlags(WindowManager.LayoutParams.FLAG_SHOW_WHEN_LOCKED)
+                        else window.clearFlags(WindowManager.LayoutParams.FLAG_SHOW_WHEN_LOCKED)
+                    }
+                    result.success(null)
+                }
+            }
+        }
+        MethodChannel(flutterEngine.dartExecutor.binaryMessenger, "sabyrmap/screen_awake").setMethodCallHandler { call, result ->
+            if (call.method != "setKeepScreenOn") {
+                result.notImplemented()
+            } else {
+                val enabled = call.arguments as? Boolean
+                if (enabled == null) {
+                    result.error("bad_args", "Expected a boolean", null)
+                } else {
+                    if (enabled) window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+                    else window.clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+                    result.success(null)
+                }
+            }
+        }
         // Free and total space of a volume (ServerRegionService, «Онлайн-карты»; PlatformStorageInfo).
         MethodChannel(flutterEngine.dartExecutor.binaryMessenger, "sabyrmap/storage").setMethodCallHandler { call, result ->
             when (call.method) {
@@ -146,7 +324,7 @@ class MainActivity : FlutterActivity() {
             }
             tileCacheThread.execute {
                 val outcome = try {
-                    Result.success(SeedFiles.install(applicationContext))
+                    Result.success(SeedFiles.install(applicationContext, call.argument<Boolean>("workspace") == true))
                 } catch (e: Exception) {
                     Result.failure(e)
                 }
@@ -159,13 +337,21 @@ class MainActivity : FlutterActivity() {
         // only the files around the screen are put on the map).
         MethodChannel(flutterEngine.dartExecutor.binaryMessenger, "sabyrmap/mbtiles").setMethodCallHandler { call, result ->
             val path = call.argument<String>("path")
-            if (call.method != "info" || path == null) {
-                if (call.method == "info") result.error("bad_args", "path is required", null) else result.notImplemented()
+            if (call.method != "info" && call.method != "inspectRaster" && call.method != "validateIntegrity") {
+                result.notImplemented()
+                return@setMethodCallHandler
+            }
+            if (path == null) {
+                result.error("bad_args", "path is required", null)
                 return@setMethodCallHandler
             }
             tileCacheThread.execute {
                 val outcome = try {
-                    Result.success(MbtilesInfo.read(path))
+                    if (call.method == "validateIntegrity") {
+                        Result.success(MbtilesInfo.isDatabaseConsistent(path))
+                    } else {
+                        Result.success(MbtilesInfo.read(path, rasterOnly = call.method == "inspectRaster"))
+                    }
                 } catch (e: Exception) {
                     Result.failure(e)
                 }
@@ -219,6 +405,31 @@ class MainActivity : FlutterActivity() {
                 if (snapshotters.remove(snapshotter)) result.error("snapshot_failed", error, null)
             })
         }
+        MethodChannel(flutterEngine.dartExecutor.binaryMessenger, "app/target_line").setMethodCallHandler { call, result ->
+            when (call.method) {
+                "updateStyle" -> {
+                    val style = call.arguments as? Map<*, *>
+                    if (style == null) result.error("invalid_style", "Expected a style map", null)
+                    else { targetLine.updateStyle(style); result.success(null) }
+                }
+                "setVisible" -> {
+                    val visible = call.arguments as? Boolean
+                    if (visible == null) result.error("invalid_visibility", "Expected a boolean", null)
+                    else { targetLine.setVisible(visible); result.success(null) }
+                }
+                "reset" -> { targetLine.reset(); result.success(null) }
+                else -> result.notImplemented()
+            }
+        }
+        EventChannel(flutterEngine.dartExecutor.binaryMessenger, "app/target_line/geometry").setStreamHandler(
+            object : EventChannel.StreamHandler {
+                override fun onListen(arguments: Any?, events: EventChannel.EventSink) {
+                    targetLine.setGeometrySink { events.success(it) }
+                }
+                override fun onCancel(arguments: Any?) { targetLine.setGeometrySink(null) }
+            },
+        )
+
         // maplibre_gl has no Dart API for the prefetch zoom delta: find the
         // MapViews it created and set it on each map.
         MethodChannel(flutterEngine.dartExecutor.binaryMessenger, "sabyrmap/map").setMethodCallHandler { call, result ->
@@ -229,14 +440,98 @@ class MainActivity : FlutterActivity() {
                     maps.forEach { view -> view.getMapAsync { map -> map.prefetchZoomDelta = delta } }
                     result.success(maps.size)
                 }
+                "setMapDetailLevel" -> {
+                    val shift = call.argument<Double>("shift")
+                    if (shift == null || !shift.isFinite()) {
+                        result.error("invalid_detail_level", "Expected a finite LOD shift", null)
+                        return@setMethodCallHandler
+                    }
+                    val resize = call.argument<Boolean>("resize") ?: false
+                    val maps = mapViews(flutterEngine)
+                    maps.forEach { view ->
+                        view.getMapAsync { map ->
+                            val previousShift = map.tileLodZoomShift
+                            if (previousShift != shift) {
+                                map.setTileLodZoomShift(shift)
+                                if (resize) {
+                                    map.cancelTransitions()
+                                    val current = map.cameraPosition
+                                    val tileZoom = current.zoom + previousShift
+                                    val rounded = round(tileZoom)
+                                    // Vector tiles use floor(), so rounding just below a boundary
+                                    // can remove names from an otherwise identical map view.
+                                    val stableTileZoom = if (abs(tileZoom - rounded) < 1e-7) rounded + 1e-7 else tileZoom
+                                    val zoom = (stableTileZoom - shift).coerceIn(map.minZoomLevel, map.maxZoomLevel)
+                                    val camera = CameraPosition.Builder(current).zoom(zoom).build()
+                                    map.moveCamera(CameraUpdateFactory.newCameraPosition(camera))
+                                }
+                            }
+                            val scale = 2.0.pow(-shift)
+                            mapDetailLabels.apply(map, scale)
+                            mapDetailRoadLabels.apply(view, map, scale)
+                        }
+                    }
+                    result.success(maps.size)
+                }
+                "configureMapGestures" -> {
+                    val maps = mapViews(flutterEngine)
+                    maps.forEach { view -> mapGestureBridge.attach(view) }
+                    result.success(maps.size)
+                }
+                "cancelMapGestureAnimation" -> {
+                    mapGestureBridge.cancelAnimation()
+                    result.success(null)
+                }
+                "animateMapZoomIn" -> {
+                    mapGestureBridge.animateZoomIn()
+                    result.success(null)
+                }
+                "animateMapZoomOut" -> {
+                    mapGestureBridge.animateZoomOut()
+                    result.success(null)
+                }
+                "stepMapZoom" -> {
+                    val direction = call.arguments as? Int
+                    result.success(direction != null && direction != 0 && mapGestureBridge.stepZoom(direction))
+                }
+                "snapMapZoom" -> {
+                    mapGestureBridge.snapZoom()
+                    result.success(null)
+                }
+                "beginCenterLockedGesture" -> {
+                    mapGestureBridge.beginCenterLockedGesture()
+                    result.success(null)
+                }
+                "transformMapGesture" -> {
+                    val fromX = call.argument<Double>("fromX")
+                    val fromY = call.argument<Double>("fromY")
+                    val toX = call.argument<Double>("toX")
+                    val toY = call.argument<Double>("toY")
+                    val scale = call.argument<Double>("scale")
+                    val rotation = call.argument<Double>("rotation")
+                    if (fromX != null && fromY != null && toX != null && toY != null && scale != null && rotation != null) {
+                        val centerLocked = call.argument<Boolean>("centerLocked") ?: false
+                        val tiltDelta = call.argument<Double>("tiltDelta")
+                        mapGestureBridge.transform(fromX, fromY, toX, toY, scale, rotation, centerLocked, tiltDelta)
+                    }
+                    result.success(null)
+                }
                 // «Задать цель»: lat/lng of the target, or none to remove it.
                 "setTarget" -> {
                     val lat = call.argument<Double>("lat")
                     val lng = call.argument<Double>("lng")
                     val target = if (lat != null && lng != null) LatLng(lat, lng) else null
                     val maps = mapViews(flutterEngine)
-                    maps.forEach { view -> targetLine.set(view, target) }
+                    val showLine = call.argument<Boolean>("showLine") ?: true
+                    val showLabel = call.argument<Boolean>("showLabel") ?: false
+                    maps.forEach { view -> targetLine.set(view, target, showLine, showLabel) }
                     result.success(maps.size)
+                }
+                "setMeasurement" -> {
+                    val x = call.argument<Double>("x")
+                    val y = call.argument<Double>("y")
+                    targetLine.setMeasurement(x, y)
+                    result.success(null)
                 }
                 "setDrawingLeg" -> {
                     val lat = call.argument<Double>("lat")
@@ -252,6 +547,7 @@ class MainActivity : FlutterActivity() {
     }
 
     companion object {
+        private const val APEX_APPROVAL_REQUEST = 8113
         private const val SNAPSHOT_TIMEOUT_MS = 30_000L
         private const val MAX_PLATFORM_VIEW_ID = 1024
     }

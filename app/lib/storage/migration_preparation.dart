@@ -11,6 +11,11 @@ class MigrationPreparation {
 
   Future<MigrationInventory> prepare(List<MigrationTree> trees, {List<MigrationFile> files = const []}) async {
     final inventory = await MigrationInventory.scan(trees, files: files);
+    await copyInventory(inventory);
+    return inventory;
+  }
+
+  Future<void> copyInventory(MigrationInventory inventory) async {
     if (inventory.hasConflicts) {
       throw const MigrationPreparationConflict('Destination contains conflicting files');
     }
@@ -22,7 +27,6 @@ class MigrationPreparation {
         expectedSha256: entry.sha256,
       );
     }
-    return inventory;
   }
 }
 

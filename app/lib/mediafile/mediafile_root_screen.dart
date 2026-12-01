@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 
+import '../map/transfer/map_file_transfer.dart';
 import 'mediafile_folder_screen.dart';
 import 'mediafile_folder_service.dart';
 import 'mediafile_subfolders.dart';
@@ -22,12 +23,13 @@ const kMediaFileSubfolders = {
 
 /// The mediafile folder itself: its subfolders, each opening as a file list.
 class MediaFileRootScreen extends StatefulWidget {
-  const MediaFileRootScreen({super.key, this.service, this.onChanged});
+  const MediaFileRootScreen({super.key, this.service, this.onChanged, this.onMapImport});
 
   final MediaFileFolderService? service;
 
   /// After a subfolder screen is closed (files may have been added or deleted).
   final VoidCallback? onChanged;
+  final Future<bool> Function(BuildContext, String)? onMapImport;
 
   @override
   State<MediaFileRootScreen> createState() => _MediaFileRootScreenState();
@@ -45,22 +47,25 @@ class _MediaFileRootScreenState extends State<MediaFileRootScreen> {
 
   Future<void> _open(String name) async {
     final known = kMediaFileSubfolders[name];
-    await Navigator.of(context).push(
-      MaterialPageRoute<void>(
+    final importMap = name == kMapsSubfolder ? widget.onMapImport : null;
+    final imported = await Navigator.of(context).push<bool>(
+      MaterialPageRoute(
         builder: (_) => MediaFileFolderScreen(
           title: known?.title ?? name,
           subfolder: name,
-          allowedExtensions: known?.allowedExtensions ?? const [],
+          allowedExtensions: importMap != null ? MapFileTransfer.extensions : known?.allowedExtensions ?? const [],
+          onImport: importMap,
         ),
       ),
     );
+    if (imported == true && mounted) Navigator.of(context).pop(true);
     widget.onChanged?.call();
   }
 
   @override
   Widget build(BuildContext context) {
     return Scaffold(
-      appBar: AppBar(title: const Text('Медиафайлы')),
+      appBar: AppBar(title: const Text('Файлы приложения')),
       body: FutureBuilder<List<String>>(
         future: _future,
         builder: (context, snapshot) {

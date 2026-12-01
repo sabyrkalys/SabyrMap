@@ -1,5 +1,6 @@
 import 'package:app/map/catalog/catalog_repository.dart';
 import 'package:app/map/models/map_models.dart';
+import 'package:app/map/screens/layer_details/device_map_file_metadata.dart';
 import 'package:app/map/screens/layer_details/layer_details_model.dart';
 import 'package:flutter_test/flutter_test.dart';
 
@@ -57,7 +58,11 @@ void main() {
     expect(model.projection!.coverage, isNull);
     expect(model.files, isNull);
 
-    final cached = LayerDetailsModelBuilder.fromSource(source: satellite, provider: server, cachedBytes: 3 * 1024 * 1024);
+    final cached = LayerDetailsModelBuilder.fromSource(
+      source: satellite,
+      provider: server,
+      cachedBytes: 3 * 1024 * 1024,
+    );
     expect(cached.files!.folder, isNull);
     expect(cached.files!.files, isEmpty);
     expect(cached.files!.size, '≈ 3.0 МБ в кэше');
@@ -97,6 +102,43 @@ void main() {
     expect(region.projection!.coverage, '48.100…48.200 с. ш., 24.400…24.600 в. д.');
   });
 
+  test('KMZ details use image metadata and do not give a tile zoom range', () {
+    const source = MapSource(
+      id: 'local-import-example-0',
+      name: 'Контрольный слой',
+      image: MapImage(
+        path: '/maps/package/layer_0.png',
+        corners: [
+          [30, 51],
+          [31, 51],
+          [31, 50],
+          [30, 50],
+        ],
+      ),
+      format: TileFormat.raster,
+      storageMode: StorageMode.offlineRegion,
+      canBeOverlay: true,
+    );
+    final model = LayerDetailsModelBuilder.fromSource(
+      source: source,
+      provider: installed,
+      local: const LocalMapInfo(sizeBytes: 2048, path: '/maps/package/source/overlay.kmz', files: ['overlay.kmz']),
+      fromDevice: true,
+      metadata: const DeviceMapFileMetadata(
+        author: 'Field team',
+        imageHref: 'tiles/original.png',
+        binding: 'KML_LATLONBOX',
+      ),
+    );
+    expect(model.info.type, 'KMZ · PNG');
+    expect(model.info.author, 'Field team');
+    expect(model.info.imageHref, 'tiles/original.png');
+    expect(model.info.binding, 'KML_LATLONBOX');
+    expect(model.projection!.id, 'EPSG:4326');
+    expect(model.projection!.zooms, isEmpty);
+    expect(model.files!.folder, '/maps/package/source');
+  });
+
   test('isolated and orthophoto maps cannot be added as a layer', () {
     expect(LayerDetailsModelBuilder.fromSource(source: googleSat, provider: google).info.canBeAddedAsLayer, isFalse);
     final photo = LayerDetailsModelBuilder.fromSource(source: dobro, provider: ortho);
@@ -108,7 +150,11 @@ void main() {
     final model = LayerDetailsModelBuilder.orthophotos(
       sources: [dobro],
       local: const {
-        'ortho-Доброполье.mbtiles': LocalMapInfo(sizeBytes: 2048, path: '/o/Доброполье.mbtiles', files: ['Доброполье.mbtiles']),
+        'ortho-Доброполье.mbtiles': LocalMapInfo(
+          sizeBytes: 2048,
+          path: '/o/Доброполье.mbtiles',
+          files: ['Доброполье.mbtiles'],
+        ),
       },
     );
     expect(model.displayName, 'Ортофотопланы');

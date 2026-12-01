@@ -12,6 +12,7 @@ import 'package:maplibre_gl/maplibre_gl.dart' show LatLng;
 import 'package:path/path.dart' as p;
 
 import 'explorer_test_harness.dart';
+import 'landmark_test_helpers.dart' show pumpUntil;
 
 void main() {
   late ExplorerHarness h;
@@ -104,7 +105,7 @@ void main() {
     await h.dispose(tester);
   });
 
-  testWidgets('«+» → «Новая папка» creates a folder here', (tester) async {
+  testWidgets('«+» → «Папка» creates and opens a folder here', (tester) async {
     h = await ExplorerHarness.create(tester);
     await h.pumpApp(tester);
     await h.tap(tester, find.byKey(const Key('explorer_fab')));
@@ -116,7 +117,11 @@ void main() {
     await tester.pumpAndSettle();
     await tester.enterText(find.byKey(const Key('new_folder_name')), 'Поход');
     await h.tap(tester, find.byKey(const Key('new_folder_ok')));
-    expect(await tester.runAsync(() => Directory(p.join(h.f.paths.landmarks, 'Поход')).exists()), isTrue);
+    final created = p.join(h.f.paths.landmarks, 'Поход');
+    expect(await tester.runAsync(() => Directory(created).exists()), isTrue);
+    expect(h.f.services.explorerController.state.currentFolder, created);
+    await tester.runAsync(() => tester.binding.handlePopRoute());
+    await h.settle(tester);
     expect(find.byKey(const Key('folder_row_Поход')), findsOneWidget);
     await h.dispose(tester);
   });
@@ -154,7 +159,7 @@ void main() {
     await tester.pumpAndSettle();
     await tester.enterText(find.byKey(const Key('ldk_create_name')), 'Посты');
     await h.tap(tester, find.byKey(const Key('ldk_create_ok')));
-    await tester.pumpAndSettle();
+    await pumpUntil(tester, find.text('Посты'));
     expect(find.byKey(const Key('section_ldk')), findsOneWidget);
     expect(find.text('Посты'), findsOneWidget);
     final files = await tester.runAsync(() => h.f.services.repository.listIn(h.f.paths.landmarks));

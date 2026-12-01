@@ -4,7 +4,7 @@ import 'icon_library_scanner.dart';
 import 'icon_renderer.dart';
 
 typedef AddImageFn = Future<void> Function(String name, Uint8List bytes);
-typedef RenderIconFn = Future<Uint8List> Function(IconFile icon, String? colorHex);
+typedef RenderIconFn = Future<Uint8List> Function(IconFile icon, String? colorHex, {IconEffects? effects});
 
 /// Pure naming rule for a registered MapLibre image: raster icons ignore
 /// color (never tinted), SVG icons are keyed by color too since a re-tint
@@ -14,10 +14,8 @@ String symbolImageName(IconFile icon, String? colorHex) {
   return 'icon_svg_${icon.fileName}_${colorHex ?? ''}';
 }
 
-/// Registers each distinct (icon file, color) pair with the map's style at
-/// most once. Takes a plain [AddImageFn] callback instead of a
-/// MapLibreMapController so this class is unit-testable without a real
-/// platform view.
+/// Replaces the bitmap under the same style image name when its effects
+/// change. The symbol keeps its image reference while the bitmap is updated.
 class IconImageCache {
   IconImageCache({required AddImageFn addImage, RenderIconFn render = renderIconBytes})
       : _addImage = addImage,
@@ -25,19 +23,24 @@ class IconImageCache {
 
   final AddImageFn _addImage;
   final RenderIconFn _render;
-  final Set<String> _registered = {};
+  final Map<String, IconEffects?> _registered = {};
+  int _style = 0;
 
-  Future<String> resolve(IconFile icon, String? colorHex) async {
+  Future<String> resolve(IconFile icon, String? colorHex, {IconEffects? effects}) async {
     final name = symbolImageName(icon, colorHex);
-    if (_registered.contains(name)) return name;
+    if (_registered.containsKey(name) && _registered[name] == effects) return name;
+    final style = _style;
     final effectiveColor = icon.format == IconFileFormat.svg ? colorHex : null;
-    final bytes = await _render(icon, effectiveColor);
+    final bytes = await _render(icon, effectiveColor, effects: effects);
     await _addImage(name, bytes);
-    _registered.add(name);
+    if (style == _style) _registered[name] = effects;
     return name;
   }
 
   /// Call on every style reload -- MapLibre's registered images don't
   /// survive it, so this cache's bookkeeping must be dropped too.
-  void clear() => _registered.clear();
+  void clear() {
+    _style++;
+    _registered.clear();
+  }
 }

@@ -27,7 +27,9 @@ void main() {
   );
   final track = TrackObject(
     userMetadata: const LandmarkMetadata(entries: {'name': 'Walk'}),
-    segments: [TrackSegment(locations: [loc(50, 30), loc(50.1, 30.1)])],
+    segments: [
+      TrackSegment(locations: [loc(50, 30), loc(50.1, 30.1)]),
+    ],
   );
 
   ExportRequest request(List<LandmarkObject> objects, String format, {String? name, ExportOptions? options}) =>
@@ -77,9 +79,21 @@ void main() {
 
   test('name collisions get _1, _2', () async {
     final names = [
-      for (var i = 0; i < 3; i++) p.basename((await f.services.exportService.export(request([waypoint], 'gpx', name: 'trip'))).filePath!),
+      for (var i = 0; i < 3; i++)
+        p.basename((await f.services.exportService.export(request([waypoint], 'gpx', name: 'trip'))).filePath!),
     ];
     expect(names, ['trip.gpx', 'trip_1.gpx', 'trip_2.gpx']);
+  });
+
+  test('simultaneous exports get unique files', () async {
+    final results = await Future.wait([
+      f.services.exportService.export(request([waypoint], 'gpx', name: 'trip')),
+      f.services.exportService.export(request([track], 'gpx', name: 'trip')),
+    ]);
+    expect(results.every((r) => r.success), isTrue);
+    expect(results.map((r) => r.filePath).toSet(), hasLength(2));
+    expect(File(results.first.filePath!).readAsStringSync(), contains('<wpt'));
+    expect(File(results.last.filePath!).readAsStringSync(), contains('<trk>'));
   });
 
   test('export does not change the source object or file', () async {
@@ -98,12 +112,14 @@ void main() {
     expect((await f.services.exportService.exportToFile([], 'shp')).success, isFalse);
     final set = await f.services.compositeCreation.createSet(SetDraft(initialWaypoints: [loc(0, 0)]), loc(0, 0));
     final result = await f.services.exportService.exportToFile([p.join(f.root.path, 'none.wpt'), set], 'csv');
-    expect(result.success, isFalse);
-    expect(result.warnings, hasLength(2));
+    expect(result.success, isTrue);
+    expect(result.warnings.single, contains('none.wpt'));
   });
 
   test('exportToFile defaults to the default folder; CSV gets .csv', () async {
-    final path = await f.services.creation.create(const MarkerDraft(type: LandmarkType.waypoint, longitude: 30.52, latitude: 50.45, name: 'Bunker'));
+    final path = await f.services.creation.create(
+      const MarkerDraft(type: LandmarkType.waypoint, longitude: 30.52, latitude: 50.45, name: 'Bunker'),
+    );
     final result = await f.services.exportService.exportToFile([path], 'csv');
     expect(p.dirname(result.filePath!), f.paths.importDefault);
     expect(p.extension(result.filePath!), '.csv');

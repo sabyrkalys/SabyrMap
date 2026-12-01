@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:path/path.dart' as p;
 
+import 'landmark_list_icon.dart';
 import 'sheet_menu.dart';
 
 /// Карточка метки в режиме «Предварительный просмотр»: значок типа в
@@ -18,11 +19,13 @@ class LandmarkItemCard extends StatelessWidget {
     required this.onMenu,
     this.selecting = false,
     this.selected = false,
+    this.userIcon,
   });
 
   final String path;
   final IconData icon;
   final Color iconColor;
+  final String? userIcon;
   final String displayName;
   final String subtitle;
   final VoidCallback onTap;
@@ -51,7 +54,7 @@ class LandmarkItemCard extends StatelessWidget {
             height: 48,
             child: DecoratedBox(
               decoration: BoxDecoration(color: const Color(0xFFF5F5F5), borderRadius: BorderRadius.circular(6)),
-              child: Icon(icon, size: 24, color: iconColor),
+              child: Center(child: LandmarkListIcon(userIcon: userIcon, fallback: icon, color: iconColor)),
             ),
           ),
           const SizedBox(width: 16),

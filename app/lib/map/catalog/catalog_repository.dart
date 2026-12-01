@@ -1,5 +1,6 @@
 import 'dart:async';
 import 'dart:convert';
+import 'dart:io' show Platform;
 
 import 'package:file/file.dart';
 import 'package:file/local.dart';
@@ -7,11 +8,17 @@ import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:http/http.dart' as http;
+import 'package:path/path.dart' as p;
 
 import '../../config.dart';
 import '../../mediafile/mediafile_folder_service.dart';
 import '../../mediafile/mediafile_subfolders.dart';
+import '../../share/landmark_documents.dart';
+import '../../storage/workspace_media_root.dart';
+import '../../storage/storage_paths.dart';
+import '../transfer/workspace_orthophoto_import.dart';
 import '../models/map_models.dart';
+import '../transfer/map_file_transfer.dart';
 
 /// Disk size of an installed map and, for a region downloaded from our
 /// server, the catalog map it was cut from (manifest.json `map_id`).
@@ -24,6 +31,7 @@ class LocalMapInfo {
     this.maxZoom,
     this.path,
     this.files = const [],
+    this.exchangePath,
   });
 
   final int sizeBytes;
@@ -33,6 +41,8 @@ class LocalMapInfo {
 
   /// Names of its files: the file itself, or the folder's top-level files.
   final List<String> files;
+  /// A standalone file that can be installed on another device.
+  final String? exchangePath;
   final String? originSourceId;
 
   /// From the region's manifest.json; null for plain files.
@@ -89,6 +99,9 @@ class CatalogRepository {
   CatalogRepository({
     MediaFileFolderService? mapsFolder,
     MediaFileFolderService? orthophotoFolder,
+    MediaFileFolderService? sharedOrthophotoFolder,
+    MediaFileFolderService? workspaceOrthophotoFolder,
+    Future<List<String>> Function()? normalizeWorkspaceOrthophotos,
     http.Client? httpClient,
     AssetBundle? bundle,
     UserSourcesStore? userSources,
@@ -98,6 +111,9 @@ class CatalogRepository {
     this.hiddenProviderIds = AppConfig.hiddenMapProviders,
   })  : _mapsFolder = mapsFolder ?? MediaFileFolderService(subfolder: kMapsSubfolder),
         _orthophotoFolder = orthophotoFolder ?? MediaFileFolderService(subfolder: kOrthophotoSubfolder),
+        _sharedOrthophotoFolder = sharedOrthophotoFolder,
+        _workspaceOrthophotoFolder = workspaceOrthophotoFolder,
+        _normalizeWorkspaceOrthophotos = normalizeWorkspaceOrthophotos,
         _http = httpClient ?? http.Client(),
         _bundle = bundle ?? rootBundle,
         _userSources = userSources ?? SecureUserSourcesStore(),
@@ -123,6 +139,9 @@ class CatalogRepository {
 
   final MediaFileFolderService _mapsFolder;
   final MediaFileFolderService _orthophotoFolder;
+  final MediaFileFolderService? _sharedOrthophotoFolder;
+  final MediaFileFolderService? _workspaceOrthophotoFolder;
+  final Future<List<String>> Function()? _normalizeWorkspaceOrthophotos;
   final http.Client _http;
   final AssetBundle _bundle;
   final UserSourcesStore _userSources;
@@ -308,10 +327,45 @@ class CatalogRepository {
 
   static const String localRegionPrefix = 'local-dir-';
 
+  Future<List<InstalledMapFile>> importMapFile(
+    String path, String name, {String? originalPath, bool temporary = false}
+  ) async => MapFileTransfer.install(
+    mapsDirectory: (await _mapsFolder.directory()).path,
+    path: path,
+    displayFilename: name,
+    originalPath: originalPath,
+    temporary: temporary,
+  );
+
+  Future<List<InstalledMapFile>> _installedFiles(Directory directory) async {
+    try {
+      return await MapFileTransfer.read(directory.path);
+    } catch (_) {
+      // An unreadable imported file must not block the rest of the catalog.
+      return const [];
+    }
+  }
+
+  bool _isImportDirectory(Directory directory) =>
+      directory.basename.startsWith(MapFileTransfer.installedPrefix) &&
+      directory.childFile(MapFileTransfer.manifestFilename).existsSync();
+
   /// Deletes an offline region folder (a [localRegionPrefix] source).
+  Future<List<Directory>> _mapDirectories() async {
+    final directories = await _mapsFolder.listDirectories();
+    if (!StoragePaths.workspaceActive) return directories;
+    return [
+      ...directories.where((dir) => dir.basename != 'regions' && dir.basename != kOrthophotoSubfolder),
+      ...await _mapsFolder.child('regions').listDirectories(),
+    ];
+  }
+
   Future<void> deleteLocalRegion(String sourceId) async {
     if (!sourceId.startsWith(localRegionPrefix)) return;
-    await _mapsFolder.deleteDirectory(sourceId.substring(localRegionPrefix.length));
+    final name = sourceId.substring(localRegionPrefix.length);
+    final dirs = await _mapDirectories();
+    final region = dirs.where((dir) => dir.basename == name && !_isImportDirectory(dir)).firstOrNull;
+    if (region != null) await region.delete(recursive: true);
   }
 
   /// An offline region folder (downloaded from our server): style.json +
@@ -356,7 +410,17 @@ class CatalogRepository {
   /// the id its [MapSource] gets in [load].
   Future<Map<String, LocalMapInfo>> localMapInfo() async {
     final info = <String, LocalMapInfo>{};
-    for (final dir in await _mapsFolder.listDirectories()) {
+    for (final dir in await _mapDirectories()) {
+      if (dir.basename.startsWith(MapFileTransfer.stagingPrefix)) continue;
+      if (_isImportDirectory(dir)) {
+        for (final file in await _installedFiles(dir)) {
+          info[file.source.id] = LocalMapInfo(
+            sizeBytes: file.size, path: file.path, files: [_fileSystem.path.basename(file.path)],
+            exchangePath: file.path, bbox: file.bounds, maxZoom: file.source.image == null ? file.source.maxZoom : null,
+          );
+        }
+        continue;
+      }
       var size = 0;
       for (final entity in dir.listSync(recursive: true)) {
         if (entity is File) size += entity.lengthSync();
@@ -369,6 +433,8 @@ class CatalogRepository {
         } catch (_) {}
       }
       final bbox = manifest['bbox'];
+      final files = dir.listSync().whereType<File>().toList();
+      final tiles = files.where((f) => f.basename.toLowerCase().endsWith('.mbtiles')).toList();
       info['$localRegionPrefix${dir.basename}'] = LocalMapInfo(
         sizeBytes: size,
         originSourceId: manifest['map_id'] as String?,
@@ -376,55 +442,108 @@ class CatalogRepository {
         bbox: bbox is List && bbox.length == 4 ? [for (final v in bbox) (v as num).toDouble()] : null,
         maxZoom: (manifest['max_zoom'] as num?)?.toInt(),
         path: dir.path,
-        files: [for (final f in dir.listSync().whereType<File>()) f.basename]..sort(),
+        files: [for (final f in files) f.basename]..sort(),
+        exchangePath: !dir.childFile('style.json').existsSync() && tiles.length == 1 ? tiles.single.path : null,
       );
     }
     for (final entry in await _mapsFolder.list()) {
-      info['local-${entry.fileName}'] =
-          LocalMapInfo(sizeBytes: entry.sizeBytes, path: entry.path, files: [entry.fileName]);
+      final name = entry.fileName.toLowerCase();
+      info['local-${entry.fileName}'] = LocalMapInfo(
+        sizeBytes: entry.sizeBytes, path: entry.path, files: [entry.fileName],
+        exchangePath: name.endsWith('.mbtiles') || name.endsWith('.json') ? entry.path : null,
+      );
     }
-    try {
-      for (final entry in await _orthophotoFolder.list()) {
-        info['$orthophotoPrefix${entry.fileName}'] =
-            LocalMapInfo(sizeBytes: entry.sizeBytes, path: entry.path, files: [entry.fileName]);
-      }
-    } catch (_) {}
+    for (final record in (await orthophotoFiles()).entries) {
+      final entry = record.value;
+      info[record.key] = LocalMapInfo(sizeBytes: entry.sizeBytes, path: entry.path, files: [entry.fileName]);
+    }
     return info;
   }
 
-  /// Every .mbtiles in mediafile/orthophoto, whatever its name: one
-  /// territory each. No folder (tests, no storage) — none.
+  /// Shared orthophotos and the files already installed in older versions.
+  Future<Map<String, MediaFileEntry>> orthophotoFiles() async {
+    final files = <String, MediaFileEntry>{};
+    Future<void> readFolder(MediaFileFolderService folder, String prefix) async {
+      try {
+        for (final entry in await folder.list()) {
+          if (p.extension(entry.fileName).toLowerCase() == '.mbtiles' &&
+              !await folder.containsFile('${entry.fileName}${WorkspaceOrthophotoImport.markerSuffix}')) {
+            files['$prefix${entry.fileName}'] = entry;
+          }
+        }
+      } catch (_) {
+        // The other folder remains available if this storage is offline.
+      }
+    }
+
+    if (!StoragePaths.workspaceActive) await readFolder(_orthophotoFolder, orthophotoPrefix);
+    try {
+      var folder = _sharedOrthophotoFolder;
+      if (folder == null && !StoragePaths.workspaceActive) {
+        final root = await LandmarkDocuments.sharedMediaDirectory();
+        if (root != null) {
+          folder = MediaFileFolderService(
+            subfolder: kSharedOrthophotoSubfolder,
+            baseDirectoryPath: p.join(root, kSharedOrthophotoSubfolder),
+          );
+        }
+      }
+      if (folder != null) await readFolder(folder, '${orthophotoPrefix}shared:');
+    } catch (_) {}
+    try {
+      var folder = _workspaceOrthophotoFolder;
+      if (folder == null && Platform.isAndroid) {
+        final root = await const WorkspaceMediaRoot().resolve();
+        folder = MediaFileFolderService(
+          subfolder: kSharedOrthophotoSubfolder,
+          baseDirectoryPath: p.join(root, kSharedOrthophotoSubfolder),
+        );
+      }
+      if (folder != null) await readFolder(folder, '${orthophotoPrefix}workspace:');
+    } catch (_) {}
+    return files;
+  }
+
+  /// Runs in the background; copying itself verifies the SQLite database.
+  Future<bool> normalizeManualOrthophotos() async {
+    final normalize = _normalizeWorkspaceOrthophotos;
+    if (normalize != null) return (await normalize()).isNotEmpty;
+    if (!Platform.isAndroid) return false;
+    return (await WorkspaceOrthophotoImport().normalizeManual()).isNotEmpty;
+  }
+
+  /// Every orthophoto MBTiles is a territory.
   ///
   /// Nameless: orthophotos aren't picked one by one, [MapState.orthophotosOn]
   /// shows them all at once (wherever the map happens to be), so the file
   /// name — often a real place name — never needs to appear in the UI.
   Future<List<MapSource>> _orthophotoSources() async {
-    final List<MediaFileEntry> entries;
-    try {
-      entries = await _orthophotoFolder.list();
-    } catch (_) {
-      return const [];
-    }
     return [
-      for (final entry in entries)
-        if (entry.fileName.toLowerCase().endsWith('.mbtiles'))
-          MapSource(
-            id: '$orthophotoPrefix${entry.fileName}',
-            name: '',
-            tileUrlTemplate: 'mbtiles://${entry.path}',
-            format: TileFormat.raster,
-            storageMode: StorageMode.offlineRegion,
-            canBeOverlay: true,
-          ),
+      for (final entry in (await orthophotoFiles()).entries)
+        MapSource(
+          id: entry.key,
+          name: '',
+          tileUrlTemplate: 'mbtiles://${entry.value.path}',
+          format: TileFormat.raster,
+          storageMode: StorageMode.offlineRegion,
+          canBeOverlay: true,
+        ),
     ];
   }
 
   Future<List<MapSource>> _localSources() async {
-    final entries = await _mapsFolder.list();
+    final installed = <MapSource>[];
+    for (final dir in await _mapDirectories()) {
+      if (dir.basename.startsWith(MapFileTransfer.stagingPrefix)) continue;
+      if (_isImportDirectory(dir)) {
+        installed.addAll((await _installedFiles(dir)).map((file) => file.source));
+      } else if (await _regionSource(dir) case final source?) {
+        installed.add(source);
+      }
+    }
     return [
-      for (final dir in await _mapsFolder.listDirectories())
-        if (await _regionSource(dir) case final source?) source,
-      for (final entry in entries)
+      ...installed,
+      for (final entry in await _mapsFolder.list())
         if (entry.fileName.toLowerCase().endsWith('.json'))
           MapSource(
             id: 'local-${entry.fileName}',
@@ -454,11 +573,13 @@ final catalogRepositoryProvider =
 
 /// The current catalog; [refresh] pulls a newer one from a URL.
 class CatalogNotifier extends AsyncNotifier<List<MapProvider>> {
+  bool _normalizing = false;
   @override
   Future<List<MapProvider>> build() async {
     final repository = ref.read(catalogRepositoryProvider);
     final providers = await repository.load();
     final url = repository.catalogUrl;
+    unawaited(_normalizeQuietly());
     if (url != null) unawaited(_refreshQuietly(url));
     return providers;
   }
@@ -477,8 +598,27 @@ class CatalogNotifier extends AsyncNotifier<List<MapProvider>> {
     state = AsyncData(await repository.load());
   }
 
+  Future<void> _normalizeQuietly() async {
+    if (_normalizing) return;
+    _normalizing = true;
+    try {
+      final repository = ref.read(catalogRepositoryProvider);
+      if (await repository.normalizeManualOrthophotos() && ref.mounted) {
+        final providers = await repository.load();
+        if (ref.mounted) state = AsyncData(providers);
+      }
+    } catch (_) {
+      // A bad or incomplete file must not prevent the rest of the catalog loading.
+    } finally {
+      _normalizing = false;
+    }
+  }
+
   /// Re-reads local files, e.g. after a .mbtiles import.
-  Future<void> reload() async => state = AsyncData(await ref.read(catalogRepositoryProvider).load());
+  Future<void> reload() async {
+    state = AsyncData(await ref.read(catalogRepositoryProvider).load());
+    unawaited(_normalizeQuietly());
+  }
 }
 
 final catalogProvider = AsyncNotifierProvider<CatalogNotifier, List<MapProvider>>(CatalogNotifier.new);

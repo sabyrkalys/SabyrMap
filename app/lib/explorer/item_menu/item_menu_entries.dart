@@ -106,7 +106,7 @@ abstract final class ItemMenuEntries {
 
   static ContextMenuAction export(LandmarkItem item) => ContextMenuAction(
     id: 'export',
-    label: 'Экспортировать как...',
+    label: 'Экспортировать как…',
     icon: Icons.file_download_outlined,
     iconColor: MenuColors.base,
     onTap: (c) async => LandmarkExportFlow.start(c, item.path),

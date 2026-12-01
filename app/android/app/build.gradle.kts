@@ -39,6 +39,9 @@ android {
     }
 
     buildTypes {
+        debug {
+            if (System.getenv("SABYR_PREVIEW_BUILD") == "true") applicationIdSuffix = ".preview"
+        }
         release {
             // TODO: Add your own signing config for the release build.
             // Signing with the debug keys for now, so `flutter run --release` works.

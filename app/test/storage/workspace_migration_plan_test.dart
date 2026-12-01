@@ -62,6 +62,18 @@ void main() {
     expect(await Directory(media).exists(), isFalse);
   });
 
+  test('moves region packages and retains imported map package and export paths', () async {
+    await put(p.join(legacy, 'maps', 'Region', 'style.json'), '{}');
+    await put(p.join(legacy, 'maps', 'Overview.mbtiles'), 'map');
+    await put(p.join(legacy, 'maps', 'import-test', 'map-transfer.json'), '{}');
+    await put(p.join(legacy, 'Exports', 'track.gpx'), 'track');
+    final plan = WorkspaceMigrationPlan(legacyRoot: legacy, downloadRoot: downloads, mediaRoot: media);
+    expect((await plan.inspect()).entries.map((e) => p.relative(e.destination, from: media)), unorderedEquals([
+      'maps/regions/Region/style.json', 'maps/Overview.mbtiles', 'maps/import-test/map-transfer.json',
+      'landmarks/exports/track.gpx',
+    ]));
+  });
+
   test('rejects overlapping roots', () {
     expect(
       () => WorkspaceMigrationPlan(legacyRoot: legacy, downloadRoot: downloads, mediaRoot: p.join(legacy, 'new')),

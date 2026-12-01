@@ -13,12 +13,14 @@ class MigrationJournal {
     if (text.isEmpty) return const [];
     if (!text.endsWith('\n')) throw const FormatException('Incomplete migration journal');
     final entries = <MigrationJournalEntry>[];
+    final latest = <(String, String), MigrationJournalEntry>{};
     for (final line in const LineSplitter().convert(text)) {
       final value = jsonDecode(line);
       if (value is! Map<String, dynamic>) throw const FormatException('Invalid migration journal record');
       final entry = MigrationJournalEntry.fromJson(value);
-      final last = entries.where((e) => e.source == entry.source && e.destination == entry.destination).lastOrNull;
-      if (!_validTransition(last, entry)) throw const FormatException('Invalid migration journal transition');
+      final key = (entry.source, entry.destination);
+      if (!_validTransition(latest[key], entry)) throw const FormatException('Invalid migration journal transition');
+      latest[key] = entry;
       entries.add(entry);
     }
     return List.unmodifiable(entries);

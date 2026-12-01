@@ -1,8 +1,12 @@
 import 'package:maplibre_gl/maplibre_gl.dart';
 
+import '../icons/icon_renderer.dart';
+import '../l10n/app_localizations.dart';
 import '../landmarks/map_data/landmark_features.dart';
 import '../landmarks/models/landmark_file.dart';
+import '../settings/settings_model.dart';
 import '../waypoints/waypoint_types.dart';
+import 'geo_utils.dart';
 
 /// Значок метки для карты: файл из библиотеки и цвет → имя картинки,
 /// уже добавленной в стиль; null — файла нет, точка рисуется кружком.
@@ -27,6 +31,9 @@ class LandmarkLayer {
   /// Растёт с каждой новой загрузкой стиля ([detach]): подключение,
   /// начатое на прежнем стиле, не считается подключением к новому.
   int _style = 0;
+  final _registeredMediaIcons = <String, (int, int)>{};
+  static const _mediaIcons = {'waypoint_photo': 'camera', 'waypoint_audio': 'microphone'};
+  (MarkerSize, bool, bool)? _appliedAppearance;
 
   /// Пути меток по id объектов из последнего [update].
   List<String> _paths = const [];
@@ -35,6 +42,8 @@ class LandmarkLayer {
   static const String fillLayerId = 'landmarks-fill';
   static const String outlineLayerId = 'landmarks-outline';
   static const String lineLayerId = 'landmarks-line';
+  static const String lineOutlineLayerId = 'landmarks-line-outline';
+  static const String lineShadowLayerId = 'landmarks-line-shadow';
   static const String haloLayerId = 'landmarks-halo';
   static const String dotLayerId = 'landmarks-dot';
 
@@ -43,6 +52,15 @@ class LandmarkLayer {
   static const String hitLayerId = 'landmarks-hit';
   static const String iconLayerId = 'landmarks-icon';
   static const String labelLayerId = 'landmarks-label';
+
+  static const trackTimeDotLayerId = 'landmarks-track-time-dot';
+  static const trackTimeLabelLayerId = 'landmarks-track-time-label';
+  static const trackEventShadowLayerId = 'landmarks-track-event-shadow';
+  static const trackEventDotLayerId = 'landmarks-track-event-dot';
+  static const trackEventLabelLayerId = 'landmarks-track-event-label';
+
+  // Подписи статистики появляются только при детальном просмотре.
+  static const double trackEventMinZoom = 17;
 
   /// Рисуемый сейчас маршрут или область ([updateDraft]) — свой источник
   /// поверх всех меток.
@@ -64,7 +82,7 @@ class LandmarkLayer {
     labelLayerId,
   };
 
-  /// Диаметр кружка точки вместе с белой обводкой, dp.
+  /// Диаметр кружка точки с обводкой, dp.
   static const double dotDiameter = 10;
 
   /// Диаметр точки маршрута или пути (она на линии — мельче), dp.
@@ -74,14 +92,157 @@ class LandmarkLayer {
   static const List<Object> _onLine = [
     'in',
     ['get', 'type'],
-    ['literal', ['route', 'track']],
+    [
+      'literal',
+      ['route', 'track'],
+    ],
+  ];
+
+  static double sizeScale(MarkerSize size) => switch (size) {
+    MarkerSize.verySmall => 0.6,
+    MarkerSize.small => 0.8,
+    MarkerSize.medium => 1,
+    MarkerSize.large => 1.2,
+    MarkerSize.veryLarge => 1.6,
+  };
+
+  static const _color = ['get', 'paint_color'];
+  static const _opacity = ['get', 'paint_opacity'];
+
+  static Map<String, LayerProperties> styleProperties(MarkerSize size, {bool outlines = true, bool shadows = true}) {
+    final scale = sizeScale(size);
+    CircleLayerProperties pointShadow(Object radius) => CircleLayerProperties(
+      circleRadius: radius,
+      circleColor: '#FFFFFF',
+      circleOpacity: shadows ? const ['*', 0.55, _opacity] : 0,
+      circleBlur: 0.7,
+    );
+    CircleLayerProperties trackDot(Object color) => CircleLayerProperties(
+      circleRadius: 3.5 * scale,
+      circleColor: color,
+      circleStrokeColor: '#212121',
+      circleStrokeWidth: outlines ? 1.25 * scale : 0,
+    );
+    SymbolLayerProperties trackLabel({required bool event}) => SymbolLayerProperties(
+      textField: const ['get', 'text'],
+      textFont: labelFont,
+      textSize: 11 * scale,
+      textAnchor: event ? 'bottom-left' : 'top',
+      textOffset: event ? const [0.45, -0.35] : const [0, 0.5],
+      textColor: defaultLabelColor,
+      textHaloColor: '#FFFFFF',
+      textHaloWidth: 1.5 * scale,
+    );
+    return {
+      trackTimeDotLayerId: trackDot(_color),
+      trackTimeLabelLayerId: trackLabel(event: false),
+      trackEventShadowLayerId: pointShadow(6 * scale),
+      trackEventDotLayerId: trackDot(defaultLabelColor),
+      trackEventLabelLayerId: trackLabel(event: true),
+      outlineLayerId: LineLayerProperties(
+        lineColor: _color,
+        lineOpacity: _opacity,
+        lineWidth: 2 * scale,
+        lineJoin: 'round',
+      ),
+      lineLayerId: LineLayerProperties(
+        lineColor: _color,
+        lineOpacity: _opacity,
+        lineWidth: 3 * scale,
+        lineCap: 'round',
+        lineJoin: 'round',
+      ),
+      lineShadowLayerId: LineLayerProperties(
+        lineColor: '#000000',
+        lineOpacity: shadows ? const ['*', 0.42, _opacity] : 0,
+        lineWidth: 3 * scale,
+        lineTranslate: [1.2 * scale, 1.6 * scale],
+        lineTranslateAnchor: 'viewport',
+        lineBlur: 0.9 * scale,
+        lineJoin: 'round',
+        lineCap: 'round',
+      ),
+      lineOutlineLayerId: LineLayerProperties(
+        lineColor: '#212121',
+        lineOpacity: outlines ? const ['*', 0.85, _opacity] : 0,
+        lineWidth: 4.5 * scale,
+        lineJoin: 'round',
+        lineCap: 'round',
+      ),
+      haloLayerId: pointShadow(['case', _role(FeatureRole.trackTime), 6 * scale, _onLine, 5 * scale, 9 * scale]),
+      dotLayerId: CircleLayerProperties(
+        circleRadius: ['case', _onLine, 2.5 * scale, 4.5 * scale],
+        circleColor: _color,
+        circleOpacity: _opacity,
+        circleStrokeOpacity: _opacity,
+        circleStrokeColor: '#212121',
+        circleStrokeWidth: outlines ? 0.5 * scale : 0,
+      ),
+      // Мелкие метки сохраняют ту же область нажатия.
+      hitLayerId: CircleLayerProperties(
+        circleRadius: scale > 1 ? 12 * scale : 12,
+        circleColor: '#000000',
+        circleOpacity: 0,
+      ),
+      iconLayerId: SymbolLayerProperties(
+        iconImage: const ['get', 'icon_image'],
+        iconSize: scale,
+        iconOpacity: _opacity,
+        iconAllowOverlap: true,
+        iconIgnorePlacement: true,
+      ),
+      labelLayerId: SymbolLayerProperties(
+        textField: const ['get', 'text'],
+        textFont: labelFont,
+        textSize: [
+          '*',
+          [
+            'coalesce',
+            ['get', 'text_size'],
+            14,
+          ],
+          scale,
+        ],
+        textRotate: const [
+          'coalesce',
+          ['get', 'rotation'],
+          0,
+        ],
+        textRotationAlignment: 'map',
+        textColor: _color,
+        textHaloColor: '#FFFFFF',
+        textHaloWidth: 1.5 * scale,
+        textAllowOverlap: true,
+        textIgnorePlacement: true,
+      ),
+    };
+  }
+
+  static (MarkerSize, bool, bool) _appearance(DisplaySettings display) =>
+      (display.markerSize, display.markerOutlines, display.markerShadows);
+
+  /// Обновляет оформление слоёв, сохраняя геометрию меток.
+  Future<void> applyAppearance(DisplaySettings display) async {
+    final appearance = _appearance(display);
+    if (!_attached || _appliedAppearance == appearance) return;
+    final version = _style;
+    _appliedAppearance = null;
+    final (size, outlines, shadows) = appearance;
+    for (final entry in styleProperties(size, outlines: outlines, shadows: shadows).entries) {
+      if (version != _style) return;
+      await _controller.setLayerProperties(entry.key, entry.value);
+    }
+    if (version == _style) _appliedAppearance = appearance;
+  }
+
+  static List<Object> _role(FeatureRole role) => [
+    '==',
+    ['get', 'role'],
+    role.name,
   ];
 
   /// Шрифт надписей: есть на сервере глифов ([LayerManager.glyphsUrl]).
   static const List<String> labelFont = ['Noto Sans Regular'];
-
-  /// Цвет линий и заливок без своего цвета.
-  static const String defaultShapeColor = '#1976D2';
 
   /// Цвет надписи без своего цвета.
   static const String defaultLabelColor = '#212121';
@@ -91,6 +252,8 @@ class LandmarkLayer {
   /// Все слои снизу вверх.
   static const List<String> layerIds = [
     fillLayerId,
+    lineShadowLayerId,
+    lineOutlineLayerId,
     outlineLayerId,
     lineLayerId,
     haloLayerId,
@@ -98,6 +261,11 @@ class LandmarkLayer {
     hitLayerId,
     iconLayerId,
     labelLayerId,
+    trackTimeDotLayerId,
+    trackTimeLabelLayerId,
+    trackEventShadowLayerId,
+    trackEventDotLayerId,
+    trackEventLabelLayerId,
     draftFillLayerId,
     draftLineLayerId,
     draftVertexLayerId,
@@ -109,17 +277,17 @@ class LandmarkLayer {
   /// Decision: прежние слои и источник сначала снимаются. Стиль может
   /// сообщить о загрузке дважды, а уже добавленный слой MapLibre второй
   /// раз не принимает — без этого метки пропадали до перезапуска.
-  Future<void> attach() {
+  Future<void> attach({DisplaySettings display = const DisplaySettings()}) {
     if (_attached) return Future.value();
     final previous = _attaching ?? Future.value();
-    final next = previous.catchError((Object _) {}).then((_) => _attached ? null : _attach(_style));
+    final next = previous.catchError((Object _) {}).then((_) => _attached ? null : _attach(_style, display));
     _attaching = next;
     return next.whenComplete(() {
       if (identical(_attaching, next)) _attaching = null;
     });
   }
 
-  Future<void> _attach(int style) async {
+  Future<void> _attach(int style, DisplaySettings display) async {
     final existing = await _controller.getLayerIds();
     for (final id in layerIds.reversed) {
       if (existing.contains(id)) await _controller.removeLayer(id);
@@ -130,98 +298,62 @@ class LandmarkLayer {
     }
     await _controller.addGeoJsonSource(sourceId, LandmarkFeatures.collection(const []));
     await _controller.addGeoJsonSource(draftSourceId, LandmarkFeatures.collection(const []));
-    List<Object> role(FeatureRole r) => ['==', ['get', 'role'], r.name];
     const hasIcon = ['has', 'icon_image'];
-    final dot = ['all', role(FeatureRole.point), ['!', hasIcon]];
-    const color = ['get', 'paint_color'];
+    final dot = [
+      'all',
+      _role(FeatureRole.point),
+      ['!', hasIcon],
+    ];
+    final trackOrRouteLine = ['all', _role(FeatureRole.line), _onLine];
+    final (size, outlines, shadows) = _appearance(display);
+    final paint = styleProperties(size, outlines: outlines, shadows: shadows);
 
     await _controller.addFillLayer(
       sourceId,
       fillLayerId,
-      const FillLayerProperties(fillColor: color, fillOpacity: 0.2),
-      filter: role(FeatureRole.fill),
+      const FillLayerProperties(fillColor: _color, fillOpacity: ['*', 0.2, _opacity]),
+      filter: _role(FeatureRole.fill),
     );
-    await _controller.addLineLayer(
-      sourceId,
-      outlineLayerId,
-      const LineLayerProperties(lineColor: color, lineWidth: 2, lineJoin: 'round'),
-      filter: role(FeatureRole.fill),
-      enableInteraction: false,
-    );
-    await _controller.addLineLayer(
-      sourceId,
-      lineLayerId,
-      const LineLayerProperties(lineColor: color, lineWidth: 3, lineCap: 'round', lineJoin: 'round'),
-      filter: role(FeatureRole.line),
-    );
-    // Белое свечение под кружком: точка видна и на тёмной, и на пёстрой карте.
-    await _controller.addCircleLayer(
-      sourceId,
-      haloLayerId,
-      const CircleLayerProperties(
-        circleRadius: ['case', _onLine, 5, 9],
-        circleColor: '#FFFFFF',
-        circleOpacity: 0.55,
-        circleBlur: 0.7,
-      ),
-      filter: dot,
-      enableInteraction: false,
-    );
-    await _controller.addCircleLayer(
-      sourceId,
-      dotLayerId,
-      // Радиус 4.5 и обводка 0.5 — вместе [dotDiameter]; точки на линии
-      // маршрута или пути — [lineDotDiameter].
-      const CircleLayerProperties(
-        circleRadius: ['case', _onLine, 2.5, 4.5],
-        circleColor: color,
-        circleStrokeColor: '#FFFFFF',
-        circleStrokeWidth: 0.5,
-      ),
-      filter: dot,
-    );
-    await _controller.addCircleLayer(
-      sourceId,
-      hitLayerId,
-      const CircleLayerProperties(circleRadius: 12, circleColor: '#000000', circleOpacity: 0),
-      filter: role(FeatureRole.point),
-    );
-    // Все картинки значков одного размера (kIconLogicalSize в пикселях
-    // экрана) — масштаб один на всех. Значки не прячутся друг за другом и
-    // за подписями карты.
-    await _controller.addSymbolLayer(
-      sourceId,
-      iconLayerId,
-      const SymbolLayerProperties(
-        iconImage: ['get', 'icon_image'],
-        iconSize: 1,
-        iconAllowOverlap: true,
-        iconIgnorePlacement: true,
-      ),
-      filter: ['all', role(FeatureRole.point), hasIcon],
-    );
-    await _controller.addSymbolLayer(
-      sourceId,
-      labelLayerId,
-      const SymbolLayerProperties(
-        textField: ['get', 'text'],
-        textFont: labelFont,
-        textSize: ['coalesce', ['get', 'text_size'], 14],
-        textRotate: ['coalesce', ['get', 'rotation'], 0],
-        textRotationAlignment: 'map',
-        textColor: color,
-        textHaloColor: '#FFFFFF',
-        textHaloWidth: 1.5,
-        textAllowOverlap: true,
-        textIgnorePlacement: true,
-      ),
-      filter: role(FeatureRole.label),
-    );
+    for (final (id, filter) in [
+      (lineShadowLayerId, trackOrRouteLine),
+      (lineOutlineLayerId, trackOrRouteLine),
+      (outlineLayerId, _role(FeatureRole.fill)),
+      (lineLayerId, _role(FeatureRole.line)),
+      (haloLayerId, ['any', dot, _role(FeatureRole.trackTime)]),
+      (dotLayerId, dot),
+      (hitLayerId, _role(FeatureRole.point)),
+      (iconLayerId, ['all', _role(FeatureRole.point), hasIcon]),
+      (labelLayerId, _role(FeatureRole.label)),
+    ]) {
+      await _controller.addLayer(
+        sourceId,
+        id,
+        paint[id]!,
+        filter: filter,
+        enableInteraction: tappableLayerIds.contains(id),
+      );
+    }
+    for (final (id, annotation) in [
+      (trackTimeDotLayerId, FeatureRole.trackTime),
+      (trackTimeLabelLayerId, FeatureRole.trackTime),
+      (trackEventShadowLayerId, FeatureRole.trackEvent),
+      (trackEventDotLayerId, FeatureRole.trackEvent),
+      (trackEventLabelLayerId, FeatureRole.trackEvent),
+    ]) {
+      await _controller.addLayer(
+        sourceId,
+        id,
+        paint[id]!,
+        filter: _role(annotation),
+        minzoom: annotation == FeatureRole.trackEvent ? trackEventMinZoom : null,
+        enableInteraction: false,
+      );
+    }
     await _controller.addFillLayer(
       draftSourceId,
       draftFillLayerId,
       const FillLayerProperties(fillColor: draftColor, fillOpacity: 0.2),
-      filter: role(FeatureRole.fill),
+      filter: _role(FeatureRole.fill),
       enableInteraction: false,
     );
     await _controller.addLineLayer(
@@ -234,7 +366,7 @@ class LandmarkLayer {
         lineJoin: 'round',
         lineDasharray: [2, 1],
       ),
-      filter: role(FeatureRole.line),
+      filter: _role(FeatureRole.line),
       enableInteraction: false,
     );
     // Последняя точка крупнее: от неё пойдёт следующий отрезок.
@@ -242,37 +374,78 @@ class LandmarkLayer {
       draftSourceId,
       draftVertexLayerId,
       const CircleLayerProperties(
-        circleRadius: ['case', ['get', 'last'], 4, 3],
+        circleRadius: [
+          'case',
+          ['get', 'last'],
+          4,
+          3,
+        ],
         circleColor: '#FFFFFF',
         circleStrokeColor: draftColor,
         circleStrokeWidth: 1,
       ),
-      filter: role(FeatureRole.point),
+      filter: _role(FeatureRole.point),
       enableInteraction: false,
     );
     _attached = style == _style;
+    if (_attached) _appliedAppearance = (size, outlines, shadows);
   }
 
   /// Стиль загружен заново: прежних источника и слоёв в нём больше нет.
   void detach() {
     _style++;
     _attached = false;
+    _appliedAppearance = null;
     _paths = const [];
   }
 
   /// Ставит на карту объекты [features] ([LandmarkFeatures.of]);
   /// [iconImage] даёт картинку значка точке со своим значком.
-  Future<void> update(List<Map<String, dynamic>> features, LandmarkIconImage iconImage) async {
+  Future<void> update(
+    List<Map<String, dynamic>> features,
+    LandmarkIconImage iconImage, {
+    required DisplaySettings display,
+    required UnitSettings units,
+    required AppLocalizations labels,
+    required double devicePixelRatio,
+  }) async {
     if (!_attached) return;
+    final style = _style;
+    final mediaImages = <String, String>{};
+    final pixels = (22 * devicePixelRatio).round().clamp(22, 128);
+    for (final entry in _mediaIcons.entries) {
+      if (!features.any((feature) => (feature['properties'] as Map)[entry.key] == true)) continue;
+      final asset = entry.value;
+      final sprite = 'landmark-media-$asset';
+      if (_registeredMediaIcons[asset] != (style, pixels)) {
+        final png = await renderMediaMarkerBytes(asset, pixels);
+        if (style != _style) return;
+        await _controller.addImage(sprite, png);
+        _registeredMediaIcons[asset] = (style, pixels);
+      }
+      mediaImages[entry.key] = sprite;
+    }
     final images = <String, String?>{};
     for (final f in features) {
       final props = f['properties'] as Map<String, dynamic>;
       final icon = props['user_icon'] as String?;
       if (icon == null || props['role'] != FeatureRole.point.name) continue;
-      final key = '$icon|${paintColor(props)}';
-      if (!images.containsKey(key)) images[key] = await iconImage(icon, paintColor(props));
+      final (color, _) = paintStyle(props, display.markerColorArgb);
+      final key = '$icon|$color';
+      if (!images.containsKey(key)) images[key] = await iconImage(icon, color);
     }
-    final prepared = prepare(features, (icon, color) => images['$icon|$color']);
+    if (style != _style) return;
+    final prepared = prepare(
+      features,
+      (icon, color) => images['$icon|$color'],
+      photoIconImage: mediaImages['waypoint_photo'],
+      audioIconImage: mediaImages['waypoint_audio'],
+      markerColorArgb: display.markerColorArgb,
+      trackTimeBounds: display.trackTimeBounds,
+      trackEvents: display.trackEvents,
+      units: units,
+      labels: labels,
+    );
     await _controller.setGeoJsonSource(sourceId, LandmarkFeatures.collection(prepared.features));
     _paths = prepared.paths;
   }
@@ -298,29 +471,54 @@ class LandmarkLayer {
     if (object case CircleObject(:final center, :final radiusMeters)) {
       return draftFeatures(
         AreaObject(polygons: [AreaPolygon(outline: LandmarkFeatures.circleOutline(center, radiusMeters))]),
-      ).where((f) => (f['properties'] as Map)['role'] != FeatureRole.point.name).toList()
-        ..add({
-          'type': 'Feature',
-          'geometry': {'type': 'Point', 'coordinates': [center.longitude, center.latitude]},
-          'properties': {'role': FeatureRole.point.name, 'last': true},
-        });
+      ).where((f) => (f['properties'] as Map)['role'] != FeatureRole.point.name).toList()..add({
+        'type': 'Feature',
+        'geometry': {
+          'type': 'Point',
+          'coordinates': [center.longitude, center.latitude],
+        },
+        'properties': {'role': FeatureRole.point.name, 'last': true},
+      });
     }
     final points = drawnPoints(object);
     final closed = object is AreaObject && points.length >= 3;
-    final ring = [for (final l in points) [l.longitude, l.latitude]];
-    Map<String, dynamic> feature(Map<String, dynamic> geometry, FeatureRole role, [Map<String, dynamic> extra = const {}]) =>
-        {'type': 'Feature', 'geometry': geometry, 'properties': {'role': role.name, ...extra}};
+    final ring = [
+      for (final l in points) [l.longitude, l.latitude],
+    ];
+    Map<String, dynamic> feature(
+      Map<String, dynamic> geometry,
+      FeatureRole role, [
+      Map<String, dynamic> extra = const {},
+    ]) => {
+      'type': 'Feature',
+      'geometry': geometry,
+      'properties': {'role': role.name, ...extra},
+    };
     return [
-      if (closed) feature({'type': 'Polygon', 'coordinates': [[...ring, ring.first]]}, FeatureRole.fill),
+      if (closed)
+        feature({
+          'type': 'Polygon',
+          'coordinates': [
+            [...ring, ring.first],
+          ],
+        }, FeatureRole.fill),
       if (points.length >= 2 && object is! SetObject)
-        feature({'type': 'LineString', 'coordinates': [...ring, if (closed) ring.first]}, FeatureRole.line),
+        feature({
+          'type': 'LineString',
+          'coordinates': [...ring, if (closed) ring.first],
+        }, FeatureRole.line),
       // У пути точек линии сотни (она чертится за прицелом) — кружками
       // только его путевые точки.
       if (object case TrackObject(:final waypoints))
         for (final w in waypoints)
-          feature({'type': 'Point', 'coordinates': [w.location.longitude, w.location.latitude]}, FeatureRole.point, {
-            'last': true,
-          })
+          feature(
+            {
+              'type': 'Point',
+              'coordinates': [w.location.longitude, w.location.latitude],
+            },
+            FeatureRole.point,
+            {'last': true},
+          )
       else
         for (final (i, c) in ring.indexed)
           feature({'type': 'Point', 'coordinates': c}, FeatureRole.point, {'last': i == ring.length - 1}),
@@ -336,39 +534,68 @@ class LandmarkLayer {
   }
 
   /// Объекты для источника: у каждого id — номер в списке путей, цвет
-  /// `paint_color`, у точки со значком — `icon_image`.
+  /// и непрозрачность, у точки со значком — `icon_image`.
   static ({List<Map<String, dynamic>> features, List<String> paths}) prepare(
     List<Map<String, dynamic>> features,
-    String? Function(String fileName, String colorHex) iconImage,
-  ) {
+    String? Function(String fileName, String colorHex) iconImage, {
+    String? photoIconImage,
+    String? audioIconImage,
+    int markerColorArgb = DisplaySettings.defaultMarkerColorArgb,
+    bool trackTimeBounds = true,
+    bool trackEvents = true,
+    UnitSettings units = const UnitSettings(),
+    AppLocalizations? labels,
+  }) {
     final paths = <String>[];
     final out = <Map<String, dynamic>>[];
     for (final f in features) {
       final props = f['properties'] as Map<String, dynamic>;
-      final color = paintColor(props);
+      final role = props['role'];
+      if (role == FeatureRole.trackTime.name && !trackTimeBounds) continue;
+      if (role == FeatureRole.trackEvent.name && !trackEvents) continue;
+      final (color, opacity) = paintStyle(props, markerColorArgb);
+      final text = _trackAnnotationText(props, units, labels);
       final icon = props['user_icon'] as String?;
-      final image = icon != null && props['role'] == FeatureRole.point.name ? iconImage(icon, color) : null;
+      final customImage = icon != null && role == FeatureRole.point.name ? iconImage(icon, color) : null;
+      final image =
+          customImage ??
+          (props['waypoint_photo'] == true ? photoIconImage : null) ??
+          (props['waypoint_audio'] == true ? audioIconImage : null);
       out.add({
         ...f,
         'id': '${paths.length}',
-        'properties': {...props, 'paint_color': color, 'icon_image': ?image},
+        'properties': {...props, 'paint_color': color, 'paint_opacity': opacity, 'icon_image': ?image, 'text': ?text},
       });
       paths.add(props['path'] as String);
     }
     return (features: out, paths: paths);
   }
 
-  /// Цвет объекта: свой; у путевой точки (и точки со стилем) — цвет её
-  /// типа метки; у остального — по умолчанию для линий и надписей.
-  static String paintColor(Map<String, dynamic> props) {
-    if (props['color'] case final String color) return color;
-    return switch (props['role']) {
-      // Точки набора с заданным стилем — цвета этого стиля, как путевые.
-      'point' when props['type'] == LandmarkType.waypoint.name || props['kind'] != null =>
-        waypointTypeColors[props['kind']] ?? waypointTypeColors[defaultWaypointType]!,
-      'point' => defaultShapeColor,
-      'label' => defaultLabelColor,
-      _ => defaultShapeColor,
+  static String? _trackAnnotationText(Map<String, dynamic> props, UnitSettings units, AppLocalizations? labels) {
+    if (props['role'] == FeatureRole.trackTime.name) {
+      final time = DateTime.fromMillisecondsSinceEpoch(props['time'] as int);
+      return '${time.hour.toString().padLeft(2, '0')}:${time.minute.toString().padLeft(2, '0')}';
+    }
+    if (props['role'] != FeatureRole.trackEvent.name || labels == null) return null;
+    final value = props['value'] as num;
+    final kind = TrackMapEvent.values.byName(props['event'] as String);
+    return switch (kind) {
+      TrackMapEvent.minimumElevation || TrackMapEvent.maximumElevation =>
+        '${formatElevation(value.toDouble(), units, languageCode: labels.localeName)} '
+            '(${kind == TrackMapEvent.minimumElevation ? labels.trackMinimum : labels.trackMaximum})',
+      TrackMapEvent.maximumSpeed => '${(value * 3.6).round()} ${labels.tripSpeedUnit} (${labels.trackMaximum})',
+      TrackMapEvent.pause => labels.trackPause(Duration(milliseconds: value.toInt()).inMinutes),
     };
+  }
+
+  /// Цвет объекта с учётом индивидуального цвета, категории и общей настройки.
+  static (String, double) paintStyle(Map<String, dynamic> props, int markerColorArgb) {
+    if (props['color'] case final String color) return (color, 1);
+    if (props['role'] == FeatureRole.label.name) return (defaultLabelColor, 1);
+    if (props['role'] == FeatureRole.point.name) {
+      if (waypointCategoryColor(props['kind'] as String?) case final color?) return (color, 1);
+    }
+    final rgb = (markerColorArgb & 0xFFFFFF).toRadixString(16).padLeft(6, '0').toUpperCase();
+    return ('#$rgb', (markerColorArgb >>> 24) / 255);
   }
 }

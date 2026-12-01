@@ -9,13 +9,19 @@ import 'explorer/local_landmarks_screen.dart';
 import 'icons/icon_metadata_migration.dart';
 import 'icons/waypoint_icon_store.dart';
 import 'home/home_shell.dart';
+import 'l10n/app_localizations.dart';
+import 'settings/settings_service.dart';
 import 'landmarks/services/landmark_services.dart';
 import 'licenses.dart';
 import 'mediafile/seed_files.dart';
 import 'map/transfer/workspace_orthophoto_import.dart';
 import 'net/trusted_certificates.dart';
+import 'share/landmark_documents.dart';
+import 'storage/storage_paths.dart';
+import 'storage/workspace_cutover.dart';
 import 'system_ui.dart';
 import 'theme/app_theme.dart';
+import 'theme/app_text_scaler.dart';
 
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
@@ -26,7 +32,8 @@ Future<void> main() async {
   await configureSystemUi();
   await installTrustedCertificates();
   registerThirdPartyLicenses();
-  await installSeedFiles();
+  await WorkspaceCutover.activateOnAndroid();
+  await installSeedFiles(workspace: StoragePaths.workspaceActive);
   if (Platform.isAndroid) {
     try {
       await WorkspaceOrthophotoImport().recoverCompleted();
@@ -34,7 +41,7 @@ Future<void> main() async {
       debugPrint('Не удалось проверить прерванные импорты карт: $error');
     }
   }
-  final services = await LandmarkServices.bootstrap();
+  final services = await LandmarkServices.bootstrap(shareService: const LandmarkDocuments());
   // Значки из библиотеки — из защищённого хранилища в файлы точек (один раз).
   await IconMetadataMigration.run(services, SecureWaypointIconStore());
   runApp(
@@ -43,7 +50,8 @@ Future<void> main() async {
         landmarkServicesProvider.overrideWithValue(services),
         onScreenRegistryProvider.overrideWithValue(services.onScreen),
         allMarkersOpenerProvider.overrideWithValue(
-          (context) => Navigator.of(context).push(MaterialPageRoute<void>(builder: (_) => const LocalLandmarksScreen())),
+          (context) =>
+              Navigator.of(context).push(MaterialPageRoute<void>(builder: (_) => const LocalLandmarksScreen())),
         ),
         markerGroupFoldersProvider.overrideWithValue(
           MarkerGroupFolders(
@@ -58,20 +66,31 @@ Future<void> main() async {
   );
 }
 
-class SabyrMapApp extends StatelessWidget {
+class SabyrMapApp extends ConsumerWidget {
   const SabyrMapApp({super.key});
 
   @override
-  Widget build(BuildContext context) {
-    return MaterialApp(
-      title: 'SabyrMap',
-      debugShowCheckedModeBanner: false,
-      theme: AppTheme.light,
-      darkTheme: AppTheme.dark,
-      // Always light, independent of the Android system theme; the dark
-      // theme is kept for a future in-app night mode.
-      themeMode: ThemeMode.light,
-      home: const HomeShell(),
+  Widget build(BuildContext context, WidgetRef ref) {
+    final settings = ref.watch(settingsServiceProvider);
+    return ListenableBuilder(
+      listenable: settings.nightMode,
+      builder: (context, _) => MaterialApp(
+        title: 'SabyrMap',
+        builder: (context, child) {
+          final media = MediaQuery.of(context);
+          return MediaQuery(
+            data: media.copyWith(textScaler: AppTextScaler(media.textScaler)),
+            child: child!,
+          );
+        },
+        localizationsDelegates: AppLocalizations.localizationsDelegates,
+        supportedLocales: AppLocalizations.supportedLocales,
+        debugShowCheckedModeBanner: false,
+        theme: AppTheme.light,
+        darkTheme: AppTheme.dark,
+        themeMode: settings.nightMode.value ? ThemeMode.dark : ThemeMode.light,
+        home: const HomeShell(),
+      ),
     );
   }
 }

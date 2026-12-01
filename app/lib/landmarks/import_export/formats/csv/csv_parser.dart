@@ -24,12 +24,18 @@ class CsvParser {
 
   /// Опция: порядок колонок, если заголовков нет.
   static const String columns = 'columns';
+  static const String columnMapping = 'columnMapping';
 
   /// Опция: что создавать — `auto`, `waypoints`, `track`.
   static const String importAs = 'importAs';
 
   /// Колонки по умолчанию для файла без заголовков.
   static const List<String> defaultColumns = ['latitude', 'longitude', 'elevation', 'time', 'name', 'comment'];
+
+  static String columnRole(String header) {
+    final key = header.trim().toLowerCase();
+    return _aliases[key] ?? key;
+  }
 
   static const Map<String, String> _aliases = {
     'lat': 'latitude',
@@ -79,9 +85,11 @@ class CsvParser {
     if (rows.isEmpty) return const [];
 
     final hasHeaders = options.extra(headersInFirstRow, true);
-    final names = hasHeaders
-        ? [for (final h in rows.first) _aliases[h.toString().trim().toLowerCase()] ?? h.toString().trim().toLowerCase()]
-        : options.extra<List<Object?>>(columns, defaultColumns).map((c) => '$c'.toLowerCase()).toList();
+    final names =
+        options.extra<List<String>?>(columnMapping, null) ??
+        (hasHeaders
+            ? [for (final h in rows.first) columnRole(h.toString())]
+            : options.extra<List<Object?>>(columns, defaultColumns).map((c) => '$c'.toLowerCase()).toList());
     final hasPair = names.contains('latitude') && names.contains('longitude');
     if (!hasPair && !names.contains('coordinates')) {
       throw const FormatException('CSV needs a coordinates column or latitude and longitude columns');
@@ -90,7 +98,8 @@ class CsvParser {
     final mode = options.extra<String>(importAs, 'auto');
     final asTrack = mode == 'track' || (mode == 'auto' && !names.contains('name'));
     final waypoints = <WaypointObject>[];
-    final locations = <LandmarkLocation>[];
+    final segments = <List<LandmarkLocation>>[];
+    String? previousSegment;
     final dataRows = hasHeaders ? rows.skip(1) : rows;
     for (final (i, row) in dataRows.indexed) {
       final line = i + (hasHeaders ? 2 : 1);
@@ -102,10 +111,11 @@ class CsvParser {
       }
 
       try {
+        String coordinate(String column) => (cell(column) ?? '').replaceAll(',', '.');
         final (lat, lon) = hasPair
             ? (
-                CoordParser.parseValue(cell('latitude') ?? '', isLatitude: true),
-                CoordParser.parseValue(cell('longitude') ?? '', isLatitude: false),
+                CoordParser.parseValue(coordinate('latitude'), isLatitude: true),
+                CoordParser.parseValue(coordinate('longitude'), isLatitude: false),
               )
             : CoordParser.parse(cell('coordinates') ?? '');
         final location = FormatSupport.location(
@@ -117,7 +127,10 @@ class CsvParser {
           options: options,
         );
         if (asTrack) {
-          locations.add(location);
+          final segment = cell('segment');
+          if (segments.isEmpty || segment != previousSegment) segments.add([]);
+          segments.last.add(location);
+          previousSegment = segment;
         } else {
           waypoints.add(
             WaypointObject(
@@ -133,9 +146,32 @@ class CsvParser {
       }
     }
     if (asTrack) {
-      return locations.isEmpty ? const [] : [TrackObject(segments: [TrackSegment(locations: locations)])];
+      return segments.isEmpty
+          ? const []
+          : [
+              TrackObject(segments: [for (final segment in segments) TrackSegment(locations: segment)]),
+            ];
     }
-    return waypoints;
+    if (waypoints.isEmpty) return const [];
+    return switch (mode) {
+      'set' => [SetObject(waypoints: waypoints)],
+      'route' => [RouteObject(waypoints: waypoints)],
+      'area' when waypoints.length >= 3 => [
+        AreaObject(polygons: [AreaPolygon(outline: FormatSupport.openRing(waypoints.map((w) => w.location).toList()))]),
+      ],
+      'area' => throw const FormatException('Для области нужны как минимум три точки'),
+      _ => waypoints,
+    };
+  }
+
+  static List<List<String>> preview(Uint8List bytes, {required String charset, required String delimiter}) {
+    final limit = bytes.length > 65536 ? 65536 : bytes.length;
+    final text = CharsetDetector.decode(Uint8List.sublistView(bytes, 0, limit), charset: charset);
+    final sep = _separator(delimiter, text);
+    final rows = Csv(fieldDelimiter: sep, autoDetect: false, lineDelimiter: '\n').decode(text);
+    return [
+      for (final row in rows.take(2)) [for (final cell in row) cell.toString().trim()],
+    ];
   }
 
   /// `auto`: табуляция, если она есть в первой строке; иначе `;`, если их

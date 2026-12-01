@@ -50,6 +50,7 @@ class LocalLandmarksDrawer extends StatelessWidget {
     PlaceRootKind.landmarks => Icons.folder_special_outlined,
     PlaceRootKind.downloads => Icons.download_outlined,
     PlaceRootKind.deviceFolder => Icons.smartphone_outlined,
+    PlaceRootKind.mediaFiles => Icons.folder_copy_outlined,
     PlaceRootKind.custom => Icons.folder_outlined,
   };
 

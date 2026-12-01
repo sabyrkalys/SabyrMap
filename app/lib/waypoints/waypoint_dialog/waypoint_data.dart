@@ -1,3 +1,5 @@
+import 'dart:typed_data';
+
 import 'package:flutter/painting.dart';
 import 'package:maplibre_gl/maplibre_gl.dart' show LatLng;
 
@@ -20,6 +22,9 @@ class WaypointData {
     this.comment,
     this.website,
     this.keywords,
+    this.photo,
+    this.audio,
+    this.course,
   });
 
   /// «Несортированные метки», where waypoints go by default.
@@ -56,6 +61,10 @@ class WaypointData {
   /// «Сайт» и «Ключевые слова» из «Ещё...»; null — поле не открывали.
   final String? website;
   final String? keywords;
+
+  final Uint8List? photo;
+  final Uint8List? audio;
+  final double? course;
 
   /// [colorValue] as the API's `#RRGGBB`.
   String? get colorHex => colorValue == null ? null : colorToHex(Color(colorValue!));

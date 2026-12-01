@@ -3,6 +3,7 @@ import 'package:flutter/material.dart';
 
 import '../icons/icon_library_scanner.dart';
 import '../icons/icon_picker_sheet.dart';
+import '../settings/settings_model.dart';
 import 'waypoint_color.dart';
 import 'waypoint_color_picker.dart';
 import 'waypoint_types.dart';
@@ -27,6 +28,7 @@ Future<WaypointFormResult?> showWaypointFormSheet(
   BuildContext context, {
   LandmarkItem? existing,
   IconLibraryScanner? iconScanner,
+  int markerColorArgb = DisplaySettings.defaultMarkerColorArgb,
 }) {
   return showModalBottomSheet<WaypointFormResult>(
     context: context,
@@ -34,16 +36,23 @@ Future<WaypointFormResult?> showWaypointFormSheet(
     builder: (context) => WaypointFormSheet(
       existing: existing,
       iconScanner: iconScanner,
+      markerColorArgb: markerColorArgb,
     ),
   );
 }
 
 class WaypointFormSheet extends StatefulWidget {
-  const WaypointFormSheet({super.key, this.existing, this.iconScanner});
+  const WaypointFormSheet({
+    super.key,
+    this.existing,
+    this.iconScanner,
+    this.markerColorArgb = DisplaySettings.defaultMarkerColorArgb,
+  });
 
   /// Точка из индекса меток; null — новая.
   final LandmarkItem? existing;
   final IconLibraryScanner? iconScanner;
+  final int markerColorArgb;
 
   @override
   State<WaypointFormSheet> createState() => _WaypointFormSheetState();
@@ -73,13 +82,15 @@ class _WaypointFormSheetState extends State<WaypointFormSheet> {
     super.dispose();
   }
 
-  String get _effectiveColorHex =>
-      _selectedColor ?? waypointTypeColors[_selectedType] ?? waypointTypeColors[defaultWaypointType]!;
+  Color get _effectiveColor {
+    final hex = _selectedColor ?? waypointCategoryColor(_selectedType);
+    return hex == null ? Color(widget.markerColorArgb) : colorFromHex(hex);
+  }
 
   bool get _colorPickerVisible => _selectedIconFileName == null || _selectedIconFileName!.toLowerCase().endsWith('.svg');
 
   Future<void> _openColorPicker() async {
-    final pick = await showWaypointColorPicker(context, colorFromHex(_effectiveColorHex));
+    final pick = await showWaypointColorPicker(context, _effectiveColor);
     if (pick == null) return;
     setState(() => _selectedColor = pick.reset ? null : colorToHex(pick.color));
   }
@@ -151,7 +162,7 @@ class _WaypointFormSheetState extends State<WaypointFormSheet> {
                     height: 32,
                     decoration: BoxDecoration(
                       shape: BoxShape.circle,
-                      color: colorFromHex(_effectiveColorHex),
+                      color: _effectiveColor,
                       border: Border.all(color: Theme.of(context).dividerColor),
                     ),
                   ),

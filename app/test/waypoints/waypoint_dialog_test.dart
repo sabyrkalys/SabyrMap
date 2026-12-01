@@ -232,7 +232,7 @@ void main() {
   String hexText(WidgetTester tester) => tester.widget<TextField>(hexField).controller!.text;
   Color? swatchColor(WidgetTester tester) => (tester.widget<Container>(swatch).decoration! as BoxDecoration).color;
 
-  /// Picks the colour the picker opens on (the type's, #607D8B).
+  /// Picks the colour the picker opens on (the default, #9145E7).
   Future<void> pickColor(WidgetTester tester, Finder button) async {
     await tester.tap(button);
     await tester.pumpAndSettle();
@@ -245,16 +245,16 @@ void main() {
     expect(hexField, findsNothing);
     await pickColor(tester, paletteButton);
 
-    expect(hexText(tester), '#FF607D8B');
-    expect(swatchColor(tester), const Color(0xFF607D8B));
+    expect(hexText(tester), '#FF9145E7');
+    expect(swatchColor(tester), const Color(0xFF9145E7));
     expect(tester.getSize(swatch), const Size(24, 24));
     expect(paletteButton, findsNothing);
     expect(flag, findsOneWidget);
     expect(tester.getBottomLeft(hexField).dy, lessThan(tester.getTopLeft(flag).dy));
 
     await ok(tester);
-    expect(results.single!.colorValue, 0xFF607D8B);
-    expect(results.single!.colorHex, '#607D8B');
+    expect(results.single!.colorValue, 0xFF9145E7);
+    expect(results.single!.colorHex, '#9145E7');
   });
 
   testWidgets('icon and colour together: both rows, icon first, only the pencil and ЕЩЁ... below', (tester) async {

@@ -82,6 +82,11 @@ abstract final class SettingsKeys {
   /// Калибровки изображений: путь → точки, JSON.
   static const String mapsCalibrations = 'maps.calibrations';
 
+  static const String myMapsSortPrefix = 'maps.mine.sort.';
+  static const String mediaFastScroll = 'maps.media.fast_scroll';
+  static const String mediaPictureSort = 'maps.media.picture_sort';
+  static const String mediaCollapsibleSections = 'maps.media.collapsible_sections';
+
   /// Закладки проводника: JSON-список путей папок.
   static const String explorerBookmarks = 'explorer.bookmarks';
 }

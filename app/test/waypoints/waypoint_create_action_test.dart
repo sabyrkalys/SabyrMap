@@ -1,7 +1,11 @@
 import 'dart:async';
+import 'dart:io';
+import 'dart:typed_data';
 
 import 'package:app/map/map_crosshair.dart';
 import 'package:app/app/landmark_services_provider.dart';
+import 'package:app/landmarks/models/landmark_file.dart';
+import 'package:app/waypoints/waypoint_dialog/waypoint_data.dart';
 import 'package:app/waypoints/waypoint_create_action.dart';
 import 'package:app/waypoints/waypoint_edits.dart';
 import 'package:flutter/material.dart';
@@ -57,16 +61,81 @@ void main() {
         child: MaterialApp(
           home: Scaffold(
             body: Consumer(
-              builder: (context, ref, _) => TextButton(
-                onPressed: () => createWaypointAtCrosshair(context, ref),
-                child: const Text('go'),
-              ),
+              builder: (context, ref, _) =>
+                  TextButton(onPressed: () => createWaypointAtCrosshair(context, ref), child: const Text('go')),
             ),
           ),
         ),
       ),
     );
     return container;
+  }
+
+  testWidgets('waypoint attachments stay embedded and are saved to pictures and audio', (tester) async {
+    final container = ProviderContainer(overrides: [landmarkServicesProvider.overrideWithValue(f.services)]);
+    addTearDown(container.dispose);
+    final messenger = GlobalKey<ScaffoldMessengerState>();
+    await tester.pumpWidget(MaterialApp(scaffoldMessengerKey: messenger, home: const Scaffold()));
+    final photo = Uint8List.fromList([255, 216, 255, 217]);
+    final audio = Uint8List.fromList([0, 0, 0, 8, 102, 116, 121, 112]);
+    expect(await tester.runAsync(() => Directory(f.paths.audio).exists()), isFalse);
+    await tester.runAsync(
+      () => saveWaypoint(
+        container,
+        messenger.currentState!,
+        const WaypointData(name: 'Проверка вложений'),
+        const LatLng(48, 37.8),
+        folder: f.paths.landmarks,
+        extraMetadata: {LandmarkMetadata.waypointPhotoKey: photo, LandmarkMetadata.waypointAudioKey: audio},
+      ),
+    );
+
+    final path = f.services.index.byType(LandmarkType.waypoint).single.path;
+    final waypoint = await tester.runAsync(() => f.services.waypoints.load(path));
+    expect(waypoint?.userMetadata.waypointPhoto, photo);
+    expect(waypoint?.userMetadata.waypointAudio, audio);
+    final pictures = await tester.runAsync(() => Directory(f.paths.pictures).list().toList());
+    final image = pictures!.single as File;
+    expect(image.path, endsWith('.jpg'));
+    expect(await tester.runAsync(image.readAsBytes), photo);
+
+    final recordings = await tester.runAsync(() => Directory(f.paths.audio).list().toList());
+    final recording = recordings!.single as File;
+    expect(recording.path, endsWith('.m4a'));
+    expect(await tester.runAsync(recording.readAsBytes), audio);
+  });
+
+  for (final (filename, key, label, bytes, error) in [
+    ('pictures', LandmarkMetadata.waypointPhotoKey, 'Фото', [255, 216, 255, 217], 'JPEG'),
+    ('audio', LandmarkMetadata.waypointAudioKey, 'Аудио', [0, 0, 0, 8, 102, 116, 121, 112], 'M4A'),
+  ]) {
+    testWidgets('a failed $error write leaves the attachment inside the saved waypoint', (tester) async {
+      final container = ProviderContainer(overrides: [landmarkServicesProvider.overrideWithValue(f.services)]);
+      addTearDown(container.dispose);
+      final messenger = GlobalKey<ScaffoldMessengerState>();
+      await tester.pumpWidget(MaterialApp(scaffoldMessengerKey: messenger, home: const Scaffold()));
+      final attachment = Uint8List.fromList(bytes);
+
+      await tester.runAsync(() async {
+        final folder = Directory('${f.paths.appRoot}/$filename');
+        if (await folder.exists()) await folder.delete();
+        await File(folder.path).writeAsString('path unavailable');
+        await saveWaypoint(
+          container,
+          messenger.currentState!,
+          WaypointData(name: label),
+          const LatLng(48, 37.8),
+          folder: f.paths.landmarks,
+          extraMetadata: {key: attachment},
+        );
+      });
+      await tester.pump();
+
+      final path = f.services.index.byType(LandmarkType.waypoint).single.path;
+      final waypoint = await tester.runAsync(() => f.services.waypoints.load(path));
+      expect(waypoint?.userMetadata.entries[key], attachment);
+      expect(find.textContaining('Не удалось записать отдельный $error'), findsOneWidget);
+    });
   }
 
   testWidgets('before the map has settled it reports the map is not ready', (tester) async {
@@ -155,10 +224,8 @@ void main() {
                 setHostState = setState;
                 if (!showButton) return const SizedBox.shrink();
                 return Consumer(
-                  builder: (context, ref, _) => TextButton(
-                    onPressed: () => createWaypointAtCrosshair(context, ref),
-                    child: const Text('go'),
-                  ),
+                  builder: (context, ref, _) =>
+                      TextButton(onPressed: () => createWaypointAtCrosshair(context, ref), child: const Text('go')),
                 );
               },
             ),
@@ -200,10 +267,8 @@ void main() {
         child: MaterialApp(
           home: Scaffold(
             body: Consumer(
-              builder: (context, ref, _) => TextButton(
-                onPressed: () => createWaypointAtCrosshair(context, ref),
-                child: const Text('go'),
-              ),
+              builder: (context, ref, _) =>
+                  TextButton(onPressed: () => createWaypointAtCrosshair(context, ref), child: const Text('go')),
             ),
           ),
         ),

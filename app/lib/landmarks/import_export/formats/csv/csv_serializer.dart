@@ -7,9 +7,7 @@ import 'package:app/landmarks/import_export/utils/charset_detector.dart';
 import 'package:app/landmarks/models/landmark_file.dart';
 import 'package:csv/csv.dart';
 
-/// Запись CSV/TSV: путевая точка — строка, трек — по строке на точку
-/// (name — имя трека, segment — номер сегмента). Остальные типы
-/// пропускаются с предупреждением.
+/// Запись CSV/TSV: одна строка на координату.
 class CsvSerializer {
   const CsvSerializer();
 
@@ -70,22 +68,39 @@ class CsvSerializer {
       return '';
     }
 
-    final rows = <List<String>>[
-      if (options.extra(headersInFirstRow, true)) cols,
-    ];
+    final rows = <List<String>>[if (options.extra(headersInFirstRow, true)) cols];
+    void add(LandmarkLocation location, LandmarkMetadata metadata, [int? segment]) {
+      rows.add([for (final c in cols) value(c, location, metadata, segment)]);
+    }
+
     for (final o in objects) {
       switch (o) {
         case WaypointObject():
-          rows.add([for (final c in cols) value(c, o.location, o.userMetadata, null)]);
+          add(o.location, o.userMetadata);
+        case SetObject(:final waypoints) || RouteObject(:final waypoints):
+          for (final waypoint in waypoints) {
+            add(waypoint.location, waypoint.userMetadata);
+          }
         case TrackObject():
           for (final (s, segment) in o.segments.indexed) {
             for (final l in segment.locations) {
-              rows.add([for (final c in cols) value(c, l, o.userMetadata, options.includeSegments ? s : 0)]);
+              add(l, o.userMetadata, options.includeSegments ? s : 0);
             }
           }
           if (options.includeWaypoints) {
             for (final w in o.waypoints) {
-              rows.add([for (final c in cols) value(c, w.location, w.userMetadata, null)]);
+              add(w.location, w.userMetadata);
+            }
+          }
+        case AreaObject(:final polygons):
+          var segment = 0;
+          for (final polygon in polygons) {
+            for (final ring in [polygon.outline, ...polygon.holes]) {
+              if (ring.isEmpty) continue;
+              for (final location in [...ring, if (ring.first != ring.last) ring.first]) {
+                add(location, o.userMetadata, segment);
+              }
+              segment++;
             }
           }
         default:

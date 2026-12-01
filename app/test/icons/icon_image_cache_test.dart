@@ -26,7 +26,7 @@ void main() {
       var renderCalls = 0;
       final cache = IconImageCache(
         addImage: (name, bytes) async => addImageCalls.add((name, bytes)),
-        render: (icon, colorHex) async {
+        render: (icon, colorHex, {effects}) async {
           renderCalls++;
           return Uint8List.fromList([1, 2, 3]);
         },
@@ -44,7 +44,7 @@ void main() {
       var renderCalls = 0;
       final cache = IconImageCache(
         addImage: (_, __) async {},
-        render: (icon, colorHex) async {
+        render: (icon, colorHex, {effects}) async {
           renderCalls++;
           return Uint8List.fromList([1]);
         },
@@ -58,7 +58,7 @@ void main() {
 
     test('a different color for the same svg is a cache miss', () async {
       var renderCalls = 0;
-      final cache = IconImageCache(addImage: (_, __) async {}, render: (icon, colorHex) async {
+      final cache = IconImageCache(addImage: (_, __) async {}, render: (icon, colorHex, {effects}) async {
         renderCalls++;
         return Uint8List.fromList([1]);
       });
@@ -69,9 +69,26 @@ void main() {
       expect(renderCalls, 2);
     });
 
+    test('replacing effects updates the same style image, including a previous combination', () async {
+      final registered = <(String, int)>[];
+      final cache = IconImageCache(
+        addImage: (name, bytes) async => registered.add((name, bytes.single)),
+        render: (icon, colorHex, {effects}) async =>
+            Uint8List.fromList([if (effects!.outline) 1 else 0]),
+      );
+
+      const withEffects = (outline: true, shadow: true);
+      const plain = (outline: false, shadow: false);
+      final name = await cache.resolve(rasterIcon, '#FF0000', effects: withEffects);
+      expect(await cache.resolve(rasterIcon, '#0000FF', effects: plain), name);
+      expect(await cache.resolve(rasterIcon, '#FF0000', effects: withEffects), name);
+      expect(await cache.resolve(rasterIcon, '#0000FF', effects: withEffects), name);
+      expect(registered, [(name, 1), (name, 0), (name, 1)]);
+    });
+
     test('clear() forgets registrations, forcing a re-render on next resolve', () async {
       var renderCalls = 0;
-      final cache = IconImageCache(addImage: (_, __) async {}, render: (icon, colorHex) async {
+      final cache = IconImageCache(addImage: (_, __) async {}, render: (icon, colorHex, {effects}) async {
         renderCalls++;
         return Uint8List.fromList([1]);
       });

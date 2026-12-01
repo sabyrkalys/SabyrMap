@@ -1,3 +1,4 @@
+import 'dart:math' as math;
 import 'dart:ui';
 
 import 'package:flutter/material.dart';
@@ -7,11 +8,8 @@ import '../menu/menu_widgets.dart';
 import '../theme/app_text_styles.dart';
 import '../widgets/app_icon.dart';
 
-/// Context card opened by tapping the map crosshair. The pin / camera /
-/// info / share icons are a separate function from the items, so they sit
-/// in their own row above a divider. Tools are placeholders for now. With
-/// a target ([hasTarget]) it is a different card: «Убрать цель» and
-/// «Путевая точка» (a waypoint at the target) only.
+/// Context card opened by tapping the map crosshair, with shortcuts beside
+/// the main actions. An existing target has its own two actions.
 class CrosshairMenu extends StatefulWidget {
   const CrosshairMenu({
     super.key,
@@ -21,11 +19,40 @@ class CrosshairMenu extends StatefulWidget {
     required this.onNewWaypoint,
     required this.onTargetWaypoint,
     required this.onInfo,
+    this.landmarkShortcut,
+    this.triangleAlignment = 0,
+    this.triangleOnTop = false,
   });
 
-  static const double triangleWidth = 16;
-  static const double triangleHeight = 8;
-  static const double maxWidth = 320;
+  static const _newMarkerLabel = 'Новая метка...';
+  static const _toolsLabel = 'Инструменты...';
+  static const _actionPadding = .22;
+  static const _actionIcon = .48;
+  static const _shortcutWidth = .91;
+
+  static double rowHeightOf(BuildContext context) =>
+      math.max(kMinInteractiveDimension * .96, MediaQuery.textScalerOf(context).scale(16) * 1.6);
+
+  static double triangleWidthOf(BuildContext context) => rowHeightOf(context) * .43;
+
+  static double preferredWidth(BuildContext context, Size viewport) {
+    final style = AppTextStyles.menuItem(context);
+    final painter = TextPainter(
+      textDirection: Directionality.of(context),
+      textScaler: MediaQuery.textScalerOf(context),
+      maxLines: 1,
+    );
+    var labelWidth = 0.0;
+    for (final label in [_newMarkerLabel, _toolsLabel]) {
+      painter.text = TextSpan(text: label, style: style);
+      painter.layout();
+      labelWidth = math.max(labelWidth, painter.width);
+    }
+    painter.dispose();
+    final rowHeight = rowHeightOf(context);
+    final actionWidth = labelWidth + rowHeight * (3 * _actionPadding + _actionIcon + 2 * _shortcutWidth) + 2;
+    return math.max(viewport.shortestSide * .444, actionWidth);
+  }
 
   static const tools = [
     'Поиск на карте (по имени)',
@@ -43,6 +70,9 @@ class CrosshairMenu extends StatefulWidget {
   final VoidCallback onNewWaypoint;
   final VoidCallback onTargetWaypoint;
   final VoidCallback onInfo;
+  final Widget? landmarkShortcut;
+  final double triangleAlignment;
+  final bool triangleOnTop;
 
   @override
   State<CrosshairMenu> createState() => _CrosshairMenuState();
@@ -54,10 +84,11 @@ class _CrosshairMenuState extends State<CrosshairMenu> {
   @override
   Widget build(BuildContext context) {
     return ConstrainedBox(
-      constraints: const BoxConstraints(maxWidth: CrosshairMenu.maxWidth),
+      constraints: BoxConstraints(maxWidth: CrosshairMenu.preferredWidth(context, MediaQuery.sizeOf(context))),
       child: Column(
         mainAxisSize: MainAxisSize.min,
         children: [
+          if (widget.triangleOnTop) _triangle(context),
           Flexible(
             child: ClipRRect(
               key: const Key('crosshair_menu'),
@@ -70,57 +101,97 @@ class _CrosshairMenuState extends State<CrosshairMenu> {
                     child: AnimatedSize(
                       duration: const Duration(milliseconds: 200),
                       curve: Curves.easeOut,
-                      child: widget.hasTarget
-                          ? _buildTarget()
-                          : _showTools
-                          ? _buildTools(context)
-                          : _buildMain(context),
+                      child: Column(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          if (widget.hasTarget)
+                            _buildTarget()
+                          else if (_showTools)
+                            _buildTools(context)
+                          else
+                            _buildMain(context),
+                          if (widget.hasTarget || !_showTools)
+                            if (widget.landmarkShortcut case final shortcut?) ...[const Divider(height: 1), shortcut],
+                        ],
+                      ),
                     ),
                   ),
                 ),
               ),
             ),
           ),
-          CustomPaint(
-            key: const Key('crosshair_menu_triangle'),
-            size: const Size(CrosshairMenu.triangleWidth, CrosshairMenu.triangleHeight),
-            painter: _TrianglePainter(MenuPanel.background),
-          ),
+          if (!widget.triangleOnTop) _triangle(context),
         ],
       ),
     );
   }
 
+  Widget _triangle(BuildContext context) => SizedBox(
+    width: double.infinity,
+    child: Align(
+      alignment: Alignment(widget.triangleAlignment, 0),
+      child: CustomPaint(
+        key: const Key('crosshair_menu_triangle'),
+        size: Size(CrosshairMenu.triangleWidthOf(context), CrosshairMenu.rowHeightOf(context) * .35),
+        painter: _TrianglePainter(MenuPanel.background, pointUp: widget.triangleOnTop),
+      ),
+    ),
+  );
+
   Widget _buildMain(BuildContext context) {
+    final rowHeight = CrosshairMenu.rowHeightOf(context);
+    final sidePadding = rowHeight * CrosshairMenu._actionPadding;
+    final style = AppTextStyles.menuItem(context);
     final disabled = AppTextStyles.menuItemDisabled(context).color;
-    Widget placeholderIcon(String key, String icon) => IconButton(
-      key: Key(key),
-      onPressed: null,
-      icon: AppIcon(icon, size: 24, color: disabled),
+    Widget action(String icon, String label, VoidCallback onTap) => InkWell(
+      onTap: onTap,
+      child: Padding(
+        padding: EdgeInsets.symmetric(horizontal: sidePadding),
+        child: Row(
+          children: [
+            AppIcon(icon, size: rowHeight * CrosshairMenu._actionIcon, color: style.color),
+            SizedBox(width: sidePadding),
+            Expanded(
+              child: Text(label, style: style, maxLines: 1, overflow: TextOverflow.ellipsis),
+            ),
+          ],
+        ),
+      ),
+    );
+    Widget shortcut(String key, String icon, [VoidCallback? onTap]) => SizedBox(
+      width: rowHeight * CrosshairMenu._shortcutWidth,
+      child: IconButton(
+        key: Key(key),
+        padding: EdgeInsets.zero,
+        onPressed: onTap,
+        icon: AppIcon(icon, size: rowHeight * .39, color: onTap == null ? disabled : style.color),
+      ),
+    );
+    Widget row(Widget action, [List<Widget> shortcuts = const []]) => SizedBox(
+      height: rowHeight,
+      child: Row(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Expanded(child: action),
+          for (final shortcut in shortcuts) ...[
+            VerticalDivider(width: 1, indent: 8, endIndent: 8, color: Theme.of(context).colorScheme.outlineVariant),
+            shortcut,
+          ],
+        ],
+      ),
     );
     return Column(
       mainAxisSize: MainAxisSize.min,
       children: [
-        Padding(
-          padding: const EdgeInsets.symmetric(horizontal: 4),
-          child: Row(
-            mainAxisAlignment: MainAxisAlignment.end,
-            children: [
-              placeholderIcon('crosshair_menu_pin', AppIcons.pinPlus),
-              placeholderIcon('crosshair_menu_camera', AppIcons.camera),
-              IconButton(
-                key: const Key('crosshair_menu_info'),
-                onPressed: widget.onInfo,
-                icon: AppIcon(AppIcons.info, size: 24, color: AppTextStyles.menuItem(context).color),
-              ),
-              placeholderIcon('crosshair_menu_share', AppIcons.export),
-            ],
-          ),
-        ),
-        const Divider(height: 1, thickness: 0.5, color: Color(0xFFDADCE0)),
-        MenuListItem(icon: AppIcons.arrowRight, label: 'Задать цель', onTap: widget.onSetTarget),
-        MenuListItem(icon: AppIcons.flagPlus, label: 'Новая метка...', onTap: widget.onNewWaypoint),
-        MenuListItem(icon: AppIcons.wrench, label: 'Инструменты...', onTap: () => setState(() => _showTools = true)),
+        row(action(AppIcons.arrowRight, 'Задать цель', widget.onSetTarget)),
+        row(action(AppIcons.flagPlus, CrosshairMenu._newMarkerLabel, widget.onNewWaypoint), [
+          shortcut('crosshair_menu_pin', AppIcons.pinPlus),
+          shortcut('crosshair_menu_camera', AppIcons.camera),
+        ]),
+        row(action(AppIcons.wrench, CrosshairMenu._toolsLabel, () => setState(() => _showTools = true)), [
+          shortcut('crosshair_menu_info', AppIcons.info, widget.onInfo),
+          shortcut('crosshair_menu_share', AppIcons.export),
+        ]),
       ],
     );
   }
@@ -165,20 +236,21 @@ class _CrosshairMenuState extends State<CrosshairMenu> {
 }
 
 class _TrianglePainter extends CustomPainter {
-  const _TrianglePainter(this.color);
+  const _TrianglePainter(this.color, {required this.pointUp});
 
   final Color color;
+  final bool pointUp;
 
   @override
   void paint(Canvas canvas, Size size) {
     final path = Path()
-      ..moveTo(0, 0)
-      ..lineTo(size.width, 0)
-      ..lineTo(size.width / 2, size.height)
+      ..moveTo(0, pointUp ? size.height : 0)
+      ..lineTo(size.width, pointUp ? size.height : 0)
+      ..lineTo(size.width / 2, pointUp ? 0 : size.height)
       ..close();
     canvas.drawPath(path, Paint()..color = color);
   }
 
   @override
-  bool shouldRepaint(_TrianglePainter oldDelegate) => oldDelegate.color != color;
+  bool shouldRepaint(_TrianglePainter oldDelegate) => oldDelegate.color != color || oldDelegate.pointUp != pointUp;
 }

@@ -1,6 +1,7 @@
 import 'dart:math' as math;
 
 import 'package:app/map/map_scale.dart';
+import 'package:app/settings/settings_model.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 void main() {
@@ -50,17 +51,30 @@ void main() {
     expect(m.label, endsWith(' м'));
   });
 
+  test('scale bar uses round divisions in the selected system', () {
+    for (final unit in [DistanceUnit.imperial, DistanceUnit.nautical]) {
+      final bar = scaleBar(12, 48, units: UnitSettings(distance: unit));
+      expect(bar.widthDp, lessThanOrEqualTo(100));
+      final base = unit == DistanceUnit.imperial
+          ? (bar.label.endsWith('mi') ? 1609.344 : .3048)
+          : (bar.label.endsWith('NM') ? 1852.0 : 1.0);
+      final value = bar.meters / base;
+      final magnitude = math.pow(10, (math.log(value) / math.ln10).floor());
+      expect([1, 2, 5], contains((value / magnitude).round()));
+    }
+  });
+
   test('formatTargetDistance', () {
-    expect(formatTargetDistance(36640), '36,64 км');
-    expect(formatTargetDistance(349.6), '349,6 м');
-    expect(formatTargetDistance(999.96), '1,00 км');
+    expect(formatTargetDistance(36640), '36,6 км');
+    expect(formatTargetDistance(349.6), '350 м');
+    expect(formatTargetDistance(999.96), '1000 м');
   });
 
   test('targetText', () {
-    expect(targetText(232030, 348.63), '→ 232,03 км 348.6°');
-    expect(targetText(349.6, 12.04), '→ 349,6 м 12.0°');
-    expect(targetText(1.26, 90), '→ 1,3 м 90.0°');
-    expect(targetText(0, 0), '→ 0,0 м 0.0°');
+    expect(targetText(232030, 348.63), '→ 232 км 348.6°');
+    expect(targetText(349.6, 12.04), '→ 350 м 12.0°');
+    expect(targetText(1.26, 90), '→ 1 м 90.0°');
+    expect(targetText(0, 0), '→ 0 м 0.0°');
     expect(targetText(1000, 359.96), '→ 1,00 км 360.0°');
   });
 

@@ -8,6 +8,7 @@ class KmlOverlayDescriptor {
     required this.bounds,
     this.rotation = 0,
     this.drawOrder,
+    this.corners,
   });
 
   final String name;
@@ -19,4 +20,7 @@ class KmlOverlayDescriptor {
   /// Поворот, градусы против часовой.
   final double rotation;
   final int? drawOrder;
+
+  /// Optional rotated quadrilateral in clockwise [longitude, latitude] order.
+  final List<List<double>>? corners;
 }

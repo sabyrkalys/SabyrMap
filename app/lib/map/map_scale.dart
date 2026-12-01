@@ -1,5 +1,8 @@
 import 'dart:math' as math;
 
+import '../settings/settings_model.dart';
+import 'geo_utils.dart';
+
 /// The map never zooms past this; also the denominator of «6/22». 22 is
 /// deep enough for a 1 m scale bar at any latitude.
 const double mapMaxZoom = 22;
@@ -40,25 +43,32 @@ String zoomText(double zoom) {
 }
 
 /// The largest 1/2/5·10ⁿ-metre distance that fits in [maxWidthDp].
-({double meters, double widthDp, String label}) scaleBar(double zoom, double lat, {double maxWidthDp = 100}) {
+({double meters, double widthDp, String label}) scaleBar(double zoom, double lat, {double maxWidthDp = 100, UnitSettings units = const UnitSettings(), String languageCode = 'ru'}) {
   final perDp = metersPerDp(zoom, lat);
   final maxMeters = perDp * maxWidthDp;
-  final power = math.pow(10, (math.log(maxMeters) / math.ln10).floor()).toDouble();
-  var meters = power;
+  final base = switch (units.distance) {
+    DistanceUnit.imperial => maxMeters >= 160.9344 ? 1609.344 : 0.3048,
+    DistanceUnit.nautical => maxMeters >= 185.2 ? 1852.0 : 1.0,
+    _ => 1.0,
+  };
+  final maxUnits = maxMeters / base;
+  final power = math.pow(10, (math.log(maxUnits) / math.ln10).floor()).toDouble();
+  var meters = power * base;
   for (final step in const [5, 2, 1]) {
-    if (step * power <= maxMeters) {
-      meters = step * power;
+    if (step * power <= maxUnits) {
+      meters = step * power * base;
       break;
     }
   }
-  final label = meters >= 1000 ? '${(meters / 1000).round()} км' : '${meters.round()} м';
+  final label = units.distance == DistanceUnit.metricAuto && languageCode == 'ru'
+      ? (meters >= 1000 ? '${(meters / 1000).round()} км' : '${meters.round()} м')
+      : formatDistance(meters, units, languageCode: languageCode);
   return (meters: meters, widthDp: meters / perDp, label: label);
 }
 
 /// «232,03 км»; under a kilometre, to 0.1 m: «349,6 м».
-String formatTargetDistance(double meters) => meters < 999.95
-    ? '${meters.toStringAsFixed(1).replaceAll('.', ',')} м'
-    : '${(meters / 1000).toStringAsFixed(2).replaceAll('.', ',')} км';
+String formatTargetDistance(double meters) => formatDistance(meters, const UnitSettings());
 
-/// «→ 232,03 км 348.6°»; under a kilometre, to 0.1 m: «→ 349,6 м 12.0°».
-String targetText(double meters, double azimuth) => '→ ${formatTargetDistance(meters)} ${azimuth.toStringAsFixed(1)}°';
+/// «→ 232,03 км 348.6°».
+String targetText(double meters, double azimuth) =>
+    '→ ${formatTargetDistance(meters)} ${azimuth.toStringAsFixed(1)}°';

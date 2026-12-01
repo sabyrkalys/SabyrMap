@@ -1,3 +1,4 @@
+import 'package:app/theme/app_theme.dart';
 import 'package:app/waypoints/new_marker/marker_type.dart';
 import 'package:app/waypoints/new_marker/marker_type_item.dart';
 import 'package:app/waypoints/new_marker/new_marker_sheet.dart';
@@ -6,10 +7,11 @@ import 'package:flutter_test/flutter_test.dart';
 
 void main() {
   /// Opens the sheet from a button and records what it completes with.
-  Future<List<MarkerType?>> open(WidgetTester tester) async {
+  Future<List<MarkerType?>> open(WidgetTester tester, {bool settle = true}) async {
     final results = <MarkerType?>[];
     await tester.pumpWidget(
       MaterialApp(
+        theme: AppTheme.light,
         home: Builder(
           builder: (context) => Scaffold(
             body: TextButton(
@@ -21,7 +23,11 @@ void main() {
       ),
     );
     await tester.tap(find.text('open'));
-    await tester.pumpAndSettle();
+    if (settle) {
+      await tester.pumpAndSettle();
+    } else {
+      await tester.pump();
+    }
     return results;
   }
 
@@ -30,6 +36,31 @@ void main() {
     200,
     scrollable: find.descendant(of: find.byKey(const Key('new_marker_sheet')), matching: find.byType(Scrollable)),
   );
+
+  for (final viewport in [const Size(360, 640), const Size(640, 1024), const Size(1024, 640), const Size(900, 390)]) {
+    testWidgets('picker fades at a fixed center and scales with $viewport', (tester) async {
+      tester.view.physicalSize = viewport;
+      tester.view.devicePixelRatio = 1;
+      addTearDown(tester.view.reset);
+      await open(tester, settle: false);
+      final sheet = find.byKey(const Key('new_marker_sheet'));
+      final startingRect = tester.getRect(sheet);
+      final fade = find.ancestor(of: sheet, matching: find.byType(FadeTransition)).first;
+      double opacity() => tester.widget<FadeTransition>(fade).opacity.value;
+      expect(opacity(), 0);
+      await tester.pump(const Duration(milliseconds: 50));
+      expect(opacity(), inExclusiveRange(0.0, 1.0));
+      expect(tester.getRect(sheet), startingRect);
+      await tester.pumpAndSettle();
+      final rect = tester.getRect(sheet);
+      expect(rect, startingRect);
+      expect(rect.center.dx, closeTo(viewport.width / 2, 0.1));
+      expect(rect.center.dy, closeTo(viewport.height / 2, 0.1));
+      expect(rect.width, closeTo(viewport.shortestSide * .86, 0.1));
+      expect(rect.top, greaterThanOrEqualTo(viewport.shortestSide * .047 - 0.1));
+      expect(find.byKey(const Key('new_marker_cancel')).hitTestable(), findsOneWidget);
+    });
+  }
 
   test('17 types: 9 local marks, then 8 tools', () {
     expect(markerTypes.where((t) => t.category == MarkerCategory.local).map((t) => t.title), [
@@ -83,6 +114,20 @@ void main() {
     )) {
       expect(item.onTap, isNotNull);
     }
+  });
+
+  testWidgets('photo and audio are shown indented under the waypoint', (tester) async {
+    await open(tester);
+    final waypoint = find.text('Путевая точка');
+    final photo = find.text('Фототочка');
+    final audio = find.text('Аудиоточка');
+    final next = find.text('Набор точек');
+    expect(tester.getTopLeft(photo).dy, greaterThan(tester.getTopLeft(waypoint).dy));
+    expect(tester.getTopLeft(audio).dy, greaterThan(tester.getTopLeft(photo).dy));
+    expect(tester.getTopLeft(next).dy, greaterThan(tester.getTopLeft(audio).dy));
+    expect(tester.getTopLeft(photo).dx, greaterThan(tester.getTopLeft(waypoint).dx));
+    expect(tester.getTopLeft(audio).dx, tester.getTopLeft(photo).dx);
+    expect(tester.getTopLeft(next).dx, tester.getTopLeft(waypoint).dx);
   });
 
   testWidgets('a tap on a row closes the sheet with that type', (tester) async {

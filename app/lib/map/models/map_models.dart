@@ -18,6 +18,30 @@ enum TileFormat { vector, raster }
 
 enum MapLayerType { base, overlay }
 
+class MapImage {
+  const MapImage({required this.path, required this.corners});
+
+  final String path;
+  /// Longitude and latitude pairs, clockwise from the top-left corner.
+  final List<List<double>> corners;
+
+  Map<String, dynamic> get styleSource => {'type': 'image', 'url': Uri.file(path).toString(), 'coordinates': corners};
+
+  Map<String, dynamic> toJson() => {'path': path, 'corners': corners};
+
+  factory MapImage.fromJson(Map<String, dynamic> json) => MapImage(
+    path: json['path'] as String,
+    corners: [for (final corner in json['corners'] as List) [for (final n in corner as List) (n as num).toDouble()]],
+  );
+
+  @override
+  bool operator ==(Object other) =>
+      other is MapImage && other.path == path && const DeepCollectionEquality().equals(other.corners, corners);
+
+  @override
+  int get hashCode => Object.hash(path, const DeepCollectionEquality().hash(corners));
+}
+
 T _enumByName<T extends Enum>(List<T> values, Object? name, String field) {
   for (final value in values) {
     if (value.name == name) return value;
@@ -35,6 +59,9 @@ class MapSource {
     required this.name,
     this.styleUrl,
     this.tileUrlTemplate,
+    this.image,
+    this.tileSize = 256,
+    this.tms = false,
     required this.format,
     required this.storageMode,
     this.attribution,
@@ -58,6 +85,9 @@ class MapSource {
   /// Raster sources: a `{z}/{x}/{y}` template. Google builds its URL at run
   /// time from a session, so its template is null.
   final String? tileUrlTemplate;
+  final MapImage? image;
+  final int tileSize;
+  final bool tms;
   final TileFormat format;
   final StorageMode storageMode;
 
@@ -89,6 +119,9 @@ class MapSource {
         name: json['name'] as String,
         styleUrl: json['styleUrl'] as String?,
         tileUrlTemplate: json['tileUrlTemplate'] as String?,
+        image: json['image'] == null ? null : MapImage.fromJson(json['image'] as Map<String, dynamic>),
+        tileSize: (json['tileSize'] as num?)?.toInt() ?? 256,
+        tms: json['tms'] == true,
         format: _enumByName(TileFormat.values, json['format'], 'format'),
         storageMode: _enumByName(StorageMode.values, json['storageMode'], 'storageMode'),
         attribution: json['attribution'] as String?,
@@ -107,6 +140,9 @@ class MapSource {
         'name': name,
         if (styleUrl != null) 'styleUrl': styleUrl,
         if (tileUrlTemplate != null) 'tileUrlTemplate': tileUrlTemplate,
+        if (image != null) 'image': image!.toJson(),
+        if (tileSize != 256) 'tileSize': tileSize,
+        if (tms) 'tms': tms,
         'format': format.name,
         'storageMode': storageMode.name,
         if (attribution != null) 'attribution': attribution,
@@ -127,6 +163,9 @@ class MapSource {
       other.name == name &&
       other.styleUrl == styleUrl &&
       other.tileUrlTemplate == tileUrlTemplate &&
+      other.image == image &&
+      other.tileSize == tileSize &&
+      other.tms == tms &&
       other.format == format &&
       other.storageMode == storageMode &&
       other.attribution == attribution &&

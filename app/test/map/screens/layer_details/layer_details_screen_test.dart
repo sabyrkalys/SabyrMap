@@ -1,4 +1,6 @@
 import 'package:app/map/catalog/catalog_repository.dart';
+import 'package:app/map/orthophoto/orthophoto_extent.dart';
+import 'package:app/map/screens/layer_details/device_map_file_metadata.dart';
 import 'package:app/map/screens/layer_details/layer_details_preview.dart';
 import 'package:app/map/screens/layer_details/layer_details_screen.dart';
 import 'package:app/map/screens/on_screen/layer_context_menu.dart';
@@ -12,26 +14,39 @@ import '../on_screen/harness.dart';
 void main() {
   final h = LayersHarness();
 
-  Future<void> open(WidgetTester tester, String sourceId, {String? layerMenuId}) async {
+  Future<void> open(WidgetTester tester, String sourceId, {String? layerMenuId, bool fromDevice = false}) async {
     await h.pump(
       tester,
       saved: stateWith(const [hybridLayer]),
       overrides: [
-        localMapInfoProvider.overrideWith((ref) async => const {
-              'ortho-Доброполье.mbtiles':
-                  LocalMapInfo(sizeBytes: 3 * 1024 * 1024, path: '/o/Доброполье.mbtiles', files: ['Доброполье.mbtiles']),
-            }),
-        tileCacheStatsProvider.overrideWith((ref) async => const TileCacheStats(
-              templatesBySource: {
-                'yandex-hybrid': {'y'},
-              },
-              bytesByTemplate: {'y': 1024 * 1024},
-            )),
+        deviceMapFileMetadataProvider.overrideWith(
+          (ref, file) async => DeviceMapFileMetadata(
+            modified: DateTime(2026, 11, 22, 11, 45),
+            extent: const MbtilesExtent(minZoom: 12, maxZoom: 17, west: 30, south: 50, east: 31, north: 51),
+          ),
+        ),
+        localMapInfoProvider.overrideWith(
+          (ref) async => const {
+            'ortho-Доброполье.mbtiles': LocalMapInfo(
+              sizeBytes: 3 * 1024 * 1024,
+              path: '/o/Доброполье.mbtiles',
+              files: ['Доброполье.mbtiles'],
+            ),
+          },
+        ),
+        tileCacheStatsProvider.overrideWith(
+          (ref) async => const TileCacheStats(
+            templatesBySource: {
+              'yandex-hybrid': {'y'},
+            },
+            bytesByTemplate: {'y': 1024 * 1024},
+          ),
+        ),
       ],
       child: Builder(
         builder: (context) => TextButton(
           key: const Key('open_details'),
-          onPressed: () => LayerDetailsScreen.show(context, sourceId, layerMenuId: layerMenuId),
+          onPressed: () => LayerDetailsScreen.show(context, sourceId, layerMenuId: layerMenuId, fromDevice: fromDevice),
           child: const Text('open'),
         ),
       ),
@@ -102,6 +117,22 @@ void main() {
     expect(valueOf(tester, 'Файл'), 'Доброполье.mbtiles');
     expect(valueOf(tester, 'Размер'), '3.0 МБ');
     expect(valueOf(tester, 'Добавить как слой'), 'Нет');
+  });
+
+  testWidgets('device MBTiles details use file extent and keep secondary sections collapsed initially', (tester) async {
+    await open(tester, 'ortho-Доброполье.mbtiles', fromDevice: true);
+    expect(valueOf(tester, 'Тип'), 'MBTiles SQLite (растр)');
+    expect(find.text('Геоид'), findsNothing);
+    expect(find.text('Размер'), findsNothing);
+    expect(find.text('ФАЙЛ'), findsOneWidget);
+    await tester.tap(find.byKey(const Key('details_section_Проекция')));
+    await tester.pumpAndSettle();
+    expect(valueOf(tester, 'Id'), 'EPSG:3857');
+    expect(valueOf(tester, 'Масштабы'), '12–17');
+    await tester.ensureVisible(find.byKey(const Key('details_section_Файл')));
+    await tester.tap(find.byKey(const Key('details_section_Файл')));
+    await tester.pumpAndSettle();
+    expect(valueOf(tester, 'Дата изменения'), '22.11.2026 11:45:00');
   });
 
   testWidgets('sections collapse and expand', (tester) async {

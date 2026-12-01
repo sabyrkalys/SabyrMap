@@ -3,6 +3,7 @@ import 'package:flutter/material.dart';
 import '../home/home_nav_scope.dart';
 import 'descriptors/context_menu_action.dart';
 import 'descriptors/context_menu_section.dart';
+import 'landmark_file_dialog.dart';
 import 'sheet_menu.dart';
 
 /// Шторка меню из [ContextMenuSection]: заголовок, секции (пустые не
@@ -38,10 +39,26 @@ class ContextMenuSheet extends StatefulWidget {
     required Object env,
     required String keyPrefix,
     Key? key,
-  }) => HomeNavScope.showSheet(
-    context,
-    (_) => ContextMenuSheet(key: key, title: title, sections: sections, env: env, origin: context, keyPrefix: keyPrefix),
-  );
+    bool centered = false,
+  }) {
+    Widget menu(BuildContext _) =>
+        ContextMenuSheet(key: key, title: title, sections: sections, env: env, origin: context, keyPrefix: keyPrefix);
+    if (!centered) return HomeNavScope.showSheet(context, menu);
+    return showLandmarkFileDialog<void>(
+      context,
+      (dialogContext) => SafeArea(
+        child: Center(
+          child: SizedBox(
+            width: MediaQuery.sizeOf(dialogContext).shortestSide * .82,
+            child: Padding(
+              padding: const EdgeInsets.symmetric(vertical: 12),
+              child: ClipRRect(borderRadius: BorderRadius.circular(16), child: menu(dialogContext)),
+            ),
+          ),
+        ),
+      ),
+    );
+  }
 
   @override
   State<ContextMenuSheet> createState() => _ContextMenuSheetState();

@@ -3,6 +3,7 @@ import 'package:app/landmarks/models/landmark_type.dart';
 import 'package:flutter/material.dart';
 
 import '../format_bytes.dart';
+import '../settings/settings_model.dart';
 import 'descriptors/landmark_type_descriptor.dart';
 import 'item_row.dart';
 import 'landmark_item_card.dart';
@@ -21,6 +22,7 @@ class LandmarkTypeSection extends StatelessWidget {
     required this.onLongPress,
     required this.onSectionMenu,
     this.dense = false,
+    this.units = const UnitSettings(),
     this.selecting = false,
     this.isSelected,
   });
@@ -40,13 +42,14 @@ class LandmarkTypeSection extends StatelessWidget {
   final VoidCallback onSectionMenu;
 
   /// Компактные строки (общий вид списка).
+  final UnitSettings units;
   final bool dense;
   final bool selecting;
   final bool Function(String path)? isSelected;
 
   String _cardSubtitle(LandmarkItem item) => item.type == LandmarkType.ldkFile
       ? '$groupName · ${formatBytes(item.fileSizeBytes)}'
-      : ItemRow.subtitleFor(item);
+      : ItemRow.subtitleFor(item, units: units);
 
   @override
   Widget build(BuildContext context) {
@@ -88,6 +91,7 @@ class LandmarkTypeSection extends StatelessWidget {
             LandmarkItemCard(
               path: item.path,
               icon: ItemRow.iconFor(item.type),
+              userIcon: item.userIcon,
               iconColor: item.type == LandmarkType.ldkFile
                   ? Color(descriptor.iconColor)
                   : Color(item.displayColor | 0xFF000000),
@@ -102,6 +106,7 @@ class LandmarkTypeSection extends StatelessWidget {
           else
             ItemRow(
               item: item,
+              units: units,
               dense: dense,
               selecting: selecting,
               selected: isSelected?.call(item.path) ?? false,

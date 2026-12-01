@@ -28,6 +28,11 @@ class ExportService {
   /// Имя файла, если объектов несколько и имя не задано.
   static const String multiObjectBaseName = 'landmarks';
 
+  static List<LandmarkObject> objectsOf(LandmarkFile file) => switch (file.content) {
+    LdkFileObject(:final objects) => objects,
+    final object => [object],
+  };
+
   /// Все подходящие объекты — в один файл в [ExportRequest.targetFolder];
   /// занятое имя получает `_1`, `_2`. Объекты типов, которые формат не
   /// умеет, пропускаются с предупреждением.
@@ -64,9 +69,18 @@ class ExportService {
     final name = _filename(request.preferredFilename, objects, ext);
     try {
       await Directory(request.targetFolder).create(recursive: true);
-      final path = await FileNaming.resolveCollision(request.targetFolder, name);
-      await _repository.storage.atomicWriteBytes(path, bytes);
-      return ExportResult(success: true, filePath: path, exportedCount: objects.length, warnings: warnings);
+      final path = await FileNaming.writeUnique(
+        request.targetFolder,
+        name,
+        (path) => _repository.storage.atomicWriteBytes(path, bytes),
+      );
+      return ExportResult(
+        success: true,
+        filePath: path,
+        sizeBytes: bytes.length,
+        exportedCount: objects.length,
+        warnings: warnings,
+      );
     } on FileSystemException catch (e) {
       return ExportResult.failure('Cannot create ${request.targetFolder}: ${e.message}', warnings: warnings);
     } on StorageException catch (e) {
@@ -94,7 +108,7 @@ class ExportService {
     final warnings = <String>[];
     for (final path in sourcePaths) {
       try {
-        objects.add((await _repository.load(path)).content);
+        objects.addAll(objectsOf(await _repository.load(path)));
       } on Exception catch (e) {
         warnings.add('${p.basename(path)}: cannot be read ($e), skipped');
       }
@@ -110,6 +124,7 @@ class ExportService {
     return ExportResult(
       success: result.success,
       filePath: result.filePath,
+      sizeBytes: result.sizeBytes,
       exportedCount: result.exportedCount,
       errorMessage: result.errorMessage,
       warnings: [...warnings, ...result.warnings],
@@ -120,10 +135,11 @@ class ExportService {
   /// `<имя объекта>_<время>.<ext>`.
   String _filename(String? preferred, List<LandmarkObject> objects, String ext) {
     if (preferred != null && preferred.trim().isNotEmpty) {
-      final base = p.basename(preferred.trim());
-      return p.extension(base).toLowerCase() == '.$ext' ? base : '$base.$ext';
+      final filename = p.basename(preferred.trim());
+      final base = p.extension(filename).toLowerCase() == '.$ext' ? p.basenameWithoutExtension(filename) : filename;
+      return '${FileNaming.exportBasename(base)}.$ext';
     }
     final name = objects.length == 1 ? objects.single.userMetadata.name ?? '' : multiObjectBaseName;
-    return '${FileNaming.baseFromName(name)}_${_clock().millisecondsSinceEpoch}.$ext';
+    return '${FileNaming.baseFromName(FileNaming.exportBasename(name))}_${_clock().millisecondsSinceEpoch}.$ext';
   }
 }

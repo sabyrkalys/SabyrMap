@@ -35,6 +35,25 @@ void main() {
     expect(find.text('Здесь пока нет файлов'), findsOneWidget);
   });
 
+  testWidgets('cancelled import does not create the destination folder', (tester) async {
+    final fs = MemoryFileSystem();
+    final service = MediaFileFolderService(subfolder: 'maps', fileSystem: fs, baseDirectoryPath: '/workspace/maps');
+    String? requested;
+    await tester.pumpWidget(MaterialApp(home: MediaFileFolderScreen(
+      title: 'Карты',
+      subfolder: 'maps',
+      allowedExtensions: const ['mbtiles'],
+      service: service,
+      readOnly: true,
+      onImport: (_, path) async { requested = path; return false; },
+    )));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const Key('mediafile_import_button')));
+    await tester.pumpAndSettle();
+    expect(requested, '/workspace/maps');
+    expect(fs.directory('/workspace/maps').existsSync(), isFalse);
+  });
+
   testWidgets('lists files by name', (tester) async {
     final service = _serviceWith(MemoryFileSystem(), fileNames: ['marker.svg', 'camp.png']);
 

@@ -1,12 +1,15 @@
 import 'dart:math';
 
+import 'package:app/landmarks/composite/distance/haversine.dart';
 import 'package:app/landmarks/composite/statistics/composite_calculator.dart';
 import 'package:app/landmarks/explorer/listing/landmark_item.dart';
 import 'package:app/landmarks/models/landmark_file.dart';
 
 /// Как объект рисуется на карте: точка (значок или кружок), линия,
 /// заливка с контуром, подпись.
-enum FeatureRole { point, line, fill, label }
+enum FeatureRole { point, line, fill, label, trackTime, trackEvent }
+
+enum TrackMapEvent { minimumElevation, maximumElevation, maximumSpeed, pause }
 
 /// Метки → GeoJSON для карты. Чистые функции: карта отдаёт результат в
 /// источник MapLibre как есть.
@@ -32,12 +35,14 @@ abstract final class LandmarkFeatures {
   /// с путями [LandmarkItem.nestedPath].
   static List<Map<String, dynamic>> of(String path, LandmarkObject object) {
     if (object is LdkFileObject) {
-      return [
-        for (final (i, child) in object.objects.indexed) ...of(LandmarkItem.nestedPath(path, i), child),
-      ];
+      return [for (final (i, child) in object.objects.indexed) ...of(LandmarkItem.nestedPath(path, i), child)];
     }
     final base = _properties(path, object);
-    Map<String, dynamic> feature(Map<String, dynamic> geometry, FeatureRole role, [Map<String, dynamic> extra = const {}]) => {
+    Map<String, dynamic> feature(
+      Map<String, dynamic> geometry,
+      FeatureRole role, [
+      Map<String, dynamic> extra = const {},
+    ]) => {
       'type': 'Feature',
       'geometry': geometry,
       'properties': {...base, 'role': role.name, ...extra},
@@ -60,8 +65,13 @@ abstract final class LandmarkFeatures {
       ],
       TrackObject(:final segments, :final waypoints) => [
         for (final s in segments)
-          if (s.locations.length >= 2) feature(_line(s.locations), FeatureRole.line),
+          if (s.locations.length >= 2)
+            feature(_line(s.locations), FeatureRole.line, {
+              if (s.userMetadata.colorValue case final color?) 'color': _hex(color),
+            }),
         ...points(waypoints),
+        for (final (location, role, properties) in _trackAnnotations(segments))
+          feature(_point(location), role, properties),
       ],
       AreaObject(:final polygons) => [
         for (final polygon in polygons)
@@ -84,6 +94,73 @@ abstract final class LandmarkFeatures {
     };
   }
 
+  static Iterable<(LandmarkLocation, FeatureRole, Map<String, dynamic>)> _trackAnnotations(
+    List<TrackSegment> segments,
+  ) sync* {
+    (LandmarkLocation, int)? start;
+    (LandmarkLocation, int)? end;
+    (LandmarkLocation, int)? low;
+    (LandmarkLocation, int)? high;
+    (LandmarkLocation, double)? fastest;
+
+    (LandmarkLocation, FeatureRole, Map<String, dynamic>) event(
+      LandmarkLocation location,
+      TrackMapEvent kind,
+      num value,
+    ) => (location, FeatureRole.trackEvent, {'event': kind.name, 'value': value});
+
+    for (final segment in segments) {
+      LandmarkLocation? previous;
+      int? previousTime;
+      // Недвижущийся отрезок должен оставаться рядом с первой точкой,
+      // иначе медленное движение по треку выглядело бы как остановка.
+      LandmarkLocation? pauseStart;
+      int? pauseTime;
+      for (final location in segment.locations) {
+        final time = CompositeCalculator.timeOf(location);
+        final hasTime = time != null && time.abs() <= 8640000000000000;
+        if (hasTime) {
+          start ??= (location, time);
+          end = (location, time);
+        }
+        if (location.valueOf(LocationValueType.elevation)?.value case final int elevation) {
+          if (low == null || elevation < low.$2) low = (location, elevation);
+          if (high == null || elevation > high.$2) high = (location, elevation);
+        }
+        if (hasTime && previousTime != null && previous != null && time > previousTime) {
+          final speed = Haversine.distance(previous, location) * 1000 / (time - previousTime);
+          if (speed.isFinite && speed > (fastest?.$2 ?? 0)) fastest = (location, speed);
+          if (Haversine.distance(pauseStart ?? previous, location) > 10) {
+            if (pauseStart != null && pauseTime != null && previousTime - pauseTime >= 60000) {
+              yield event(pauseStart, TrackMapEvent.pause, previousTime - pauseTime);
+            }
+            pauseStart = null;
+            pauseTime = null;
+          } else {
+            pauseStart ??= previous;
+            pauseTime ??= previousTime;
+          }
+        } else {
+          pauseStart = null;
+          pauseTime = null;
+        }
+        previous = location;
+        previousTime = hasTime ? time : null;
+      }
+      if (pauseStart != null && pauseTime != null && previousTime != null && previousTime - pauseTime >= 60000) {
+        yield event(pauseStart, TrackMapEvent.pause, previousTime - pauseTime);
+      }
+    }
+
+    if (start != null) yield (start.$1, FeatureRole.trackTime, {'time': start.$2});
+    if (end != null && end != start) yield (end.$1, FeatureRole.trackTime, {'time': end.$2});
+    if (low != null && high != null && low.$2 != high.$2) {
+      yield event(low.$1, TrackMapEvent.minimumElevation, low.$2 / 1000);
+      yield event(high.$1, TrackMapEvent.maximumElevation, high.$2 / 1000);
+    }
+    if (fastest != null) yield event(fastest.$1, TrackMapEvent.maximumSpeed, fastest.$2);
+  }
+
   /// `FeatureCollection` из объектов [features].
   static Map<String, dynamic> collection(Iterable<Map<String, dynamic>> features) => {
     'type': 'FeatureCollection',
@@ -102,10 +179,7 @@ abstract final class LandmarkFeatures {
           final bearing = 2 * pi * i / circleVertices;
           final lat2 = asin(sin(lat) * cos(d) + cos(lat) * sin(d) * cos(bearing));
           final lon2 = lon + atan2(sin(bearing) * sin(d) * cos(lat), cos(d) - sin(lat) * sin(lat2));
-          return LandmarkLocation(
-            latitude: lat2 * 180 / pi,
-            longitude: ((lon2 * 180 / pi) + 540) % 360 - 180,
-          );
+          return LandmarkLocation(latitude: lat2 * 180 / pi, longitude: ((lon2 * 180 / pi) + 540) % 360 - 180);
         }(),
     ];
   }
@@ -115,6 +189,8 @@ abstract final class LandmarkFeatures {
     return {
       'path': path,
       'type': object.type.name,
+      if (object is WaypointObject && m.waypointPhoto?.isNotEmpty == true) 'waypoint_photo': true,
+      if (object is WaypointObject && m.waypointAudio?.isNotEmpty == true) 'waypoint_audio': true,
       if (m.name case final name?) 'name': name,
       if (m.colorValue case final color?) 'color': _hex(color),
       if (m.iconId case final icon?) 'icon': icon,

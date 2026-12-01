@@ -10,8 +10,8 @@ import 'package:xml/xml.dart';
 
 import 'gpx_parser.dart';
 
-/// Запись GPX 1.1: путевые точки, маршруты, треки. Наборы и области GPX не
-/// умеет — они пропускаются с предупреждением.
+/// Запись GPX 1.1: путевые точки, маршруты и треки. Наборы записываются
+/// как группы путевых точек.
 class GpxSerializer {
   const GpxSerializer();
 
@@ -36,6 +36,11 @@ class GpxSerializer {
         // Схема GPX: сначала все wpt, затем rte, затем trk.
         for (final o in objects) {
           if (o is WaypointObject) _point(b, 'wpt', o.location, o.userMetadata, writeElevation);
+          if (o is SetObject) {
+            for (final w in o.waypoints) {
+              _point(b, 'wpt', w.location, w.userMetadata, writeElevation);
+            }
+          }
           if (o is TrackObject && options.includeWaypoints) {
             for (final w in o.waypoints) {
               _point(b, 'wpt', w.location, w.userMetadata, writeElevation);
@@ -76,7 +81,7 @@ class GpxSerializer {
             },
           );
         }
-        for (final o in objects.where((o) => o is SetObject || o is AreaObject)) {
+        for (final o in objects.whereType<AreaObject>()) {
           onWarning?.call('GPX cannot hold a ${o.type.extension} object; skipped');
         }
       },
@@ -105,10 +110,7 @@ class GpxSerializer {
     if (m.description != null) b.element('desc', nest: m.description);
     if (m.iconId != null) b.element('sym', nest: m.iconId);
     if (m.colorValue != null) {
-      b.element(
-        'extensions',
-        nest: () => b.element('sabyrmap:color', nest: FormatSupport.hexColor(m.colorValue!)),
-      );
+      b.element('extensions', nest: () => b.element('sabyrmap:color', nest: FormatSupport.hexColor(m.colorValue!)));
     }
   }
 

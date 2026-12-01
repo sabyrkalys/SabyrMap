@@ -2,11 +2,12 @@ import 'package:flutter/material.dart';
 import 'package:maplibre_gl/maplibre_gl.dart';
 
 import '../app_icons.dart';
+import '../l10n/app_localizations.dart';
 import '../menu/menu_toggles.dart';
+import '../settings/settings_model.dart';
 import '../widgets/app_icon.dart';
 import 'geo_utils.dart';
 import 'map_scale.dart';
-import 'sk42.dart';
 
 /// Top-left overlay: centre coordinates, telemetry (recording icon, scale,
 /// zoom, scale bar) and, with a «Задать цель» target, its distance and
@@ -16,41 +17,87 @@ class InfoPanel extends StatelessWidget {
     super.key,
     required this.center,
     required this.zoom,
+    this.zoomForLevelIndicator,
     this.target,
     required this.recording,
     required this.toggles,
+    this.units = const UnitSettings(),
+    this.size = StatusPanelSize.medium,
+    this.background = const Color(0xFFFFFFFF),
+    this.earthRadiusMeters = 6371000,
+    this.targetStatus,
+    this.coordinateSystem,
+    this.coordinatePrecision,
+    this.additionalCoordinateSystem = 'none',
+    this.additionalCoordinatesVisible = true,
+    this.onSettings,
+    this.languageCode = 'ru',
   });
 
   final LatLng center;
   final double zoom;
+  final double? zoomForLevelIndicator;
   final LatLng? target;
   final bool recording;
   final Map<MenuToggle, bool> toggles;
+  final UnitSettings units;
+  final StatusPanelSize size;
+  final Color background;
+  final double earthRadiusMeters;
+  final bool? targetStatus;
+  final String? coordinateSystem;
+  final int? coordinatePrecision;
+  final String additionalCoordinateSystem;
+  final bool additionalCoordinatesVisible;
+  final VoidCallback? onSettings;
+  final String languageCode;
 
   bool _on(MenuToggle toggle) => toggles[toggle] ?? toggle.defaultValue;
 
   @override
   Widget build(BuildContext context) {
-    const textColor = Color(0xFF16181A);
-    const style = TextStyle(color: textColor, fontSize: 14, fontWeight: FontWeight.w500);
+    final scale = size.scale;
+    final dark = ThemeData.estimateBrightnessForColor(Color.alphaBlend(background, Colors.white)) == Brightness.dark;
+    final textColor = dark ? Colors.white : const Color(0xFF16181A);
+    final style = TextStyle(color: textColor, fontSize: 14 * scale, fontWeight: FontWeight.w500);
     final lines = <Widget>[];
 
     if (_on(MenuToggle.settingsCenterCoordinates)) {
-      final String text;
-      if (_on(MenuToggle.settingsSk42Grid)) {
-        final p = toSk42(center.latitude, center.longitude);
-        text = 'X = ${p.x.round()} Y = ${p.y.round()}';
-      } else {
-        text = '${center.latitude.toStringAsFixed(5)}, ${center.longitude.toStringAsFixed(5)}';
-      }
-      lines.add(Text(text, key: const Key('info_line_coordinates'), style: style.copyWith(fontWeight: FontWeight.w700)));
+      final text = formatMapCoordinates(
+        center.latitude,
+        center.longitude,
+        coordinateSystem ?? (_on(MenuToggle.settingsSk42Grid) ? 'sk42' : 'wgs84'),
+        precision: coordinatePrecision,
+      );
+      lines.add(
+        Text(
+          text,
+          key: const Key('info_line_coordinates'),
+          style: style.copyWith(fontWeight: FontWeight.w700),
+        ),
+      );
+    }
+    if (additionalCoordinatesVisible && additionalCoordinateSystem != 'none') {
+      final extra = formatMapCoordinates(
+        center.latitude,
+        center.longitude,
+        additionalCoordinateSystem,
+        precision: coordinatePrecision,
+      );
+      lines.add(
+        Text(
+          extra,
+          key: const Key('info_line_additional_coordinates'),
+          style: style.copyWith(color: dark ? const Color(0xFF90CAF9) : const Color(0xFF1976D2)),
+        ),
+      );
     }
 
     final showTrack = recording && _on(MenuToggle.positioningRecordingStatus);
     final showScale = _on(MenuToggle.mapsMapScale);
     final showBar = _on(MenuToggle.mapsScaleBar);
     if (showTrack || showScale || showBar) {
-      final bar = scaleBar(zoom, center.latitude);
+      final bar = scaleBar(zoom, center.latitude, units: units, languageCode: languageCode);
       lines.add(
         // Wrap, not Row: with a large system font the scale, zoom and bar
         // move to the next line instead of overflowing a narrow screen.
@@ -60,10 +107,10 @@ class InfoPanel extends StatelessWidget {
           spacing: 8,
           runSpacing: 4,
           children: [
-            if (showTrack) const Icon(Icons.timeline, key: Key('info_track_icon'), size: 18, color: textColor),
+            if (showTrack) Icon(Icons.timeline, key: const Key('info_track_icon'), size: 18 * scale, color: textColor),
             if (showScale) ...[
               Text(scaleText(zoom, center.latitude), key: const Key('info_scale_text'), style: style),
-              Text(zoomText(zoom), key: const Key('info_zoom_text'), style: style),
+              Text(zoomText(zoomForLevelIndicator ?? zoom), key: const Key('info_zoom_text'), style: style),
             ],
             if (showBar)
               Column(
@@ -71,11 +118,11 @@ class InfoPanel extends StatelessWidget {
                 mainAxisSize: MainAxisSize.min,
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
-                  Text(bar.label, style: style.copyWith(fontSize: 12)),
+                  Text(bar.label, style: style.copyWith(fontSize: 12 * scale)),
                   Container(
                     width: bar.widthDp,
                     height: 4,
-                    decoration: const BoxDecoration(
+                    decoration: BoxDecoration(
                       border: Border(
                         left: BorderSide(color: textColor, width: 1.5),
                         right: BorderSide(color: textColor, width: 1.5),
@@ -91,38 +138,63 @@ class InfoPanel extends StatelessWidget {
     }
 
     final target = this.target;
-    if (target != null && _on(MenuToggle.waypointsTargetStatus)) {
-      final meters = distanceMeters(center.latitude, center.longitude, target.latitude, target.longitude);
+    if (target != null && (targetStatus ?? _on(MenuToggle.waypointsTargetStatus))) {
+      final meters = distanceMeters(
+        center.latitude,
+        center.longitude,
+        target.latitude,
+        target.longitude,
+        earthRadiusMeters: earthRadiusMeters,
+      );
       final azimuth = meters == 0
           ? 0.0
-          : bearingDegrees(target.latitude, target.longitude, center.latitude, center.longitude);
+          : bearingDegrees(center.latitude, center.longitude, target.latitude, target.longitude);
       lines.add(
-        Row(
+        Wrap(
           key: const Key('info_line_target'),
-          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: WrapCrossAlignment.center,
+          spacing: 6,
           children: [
-            const AppIcon(AppIcons.flag, size: 18, color: textColor),
-            const SizedBox(width: 6),
-            Text(targetText(meters, azimuth), style: style),
+            AppIcon(AppIcons.flag, size: 18 * scale, color: textColor),
+            Text(
+              '→ ${formatDistance(meters, units, languageCode: languageCode)} ${formatBearing(bearingFromNorth(azimuth, center.latitude, center.longitude, units.northReference, coordinateSystem: coordinateSystem ?? 'wgs84'), units, languageCode: languageCode)}',
+              style: style,
+            ),
           ],
         ),
       );
     }
 
-    if (lines.isEmpty) return const SizedBox.shrink();
+    if (lines.isEmpty && onSettings == null) return const SizedBox.shrink();
     return Container(
       key: const Key('info_panel'),
-      padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+      padding: EdgeInsets.symmetric(horizontal: 12 * scale, vertical: 8 * scale),
       decoration: BoxDecoration(
-        color: Colors.white.withValues(alpha: 0.85),
+        color: background,
         borderRadius: BorderRadius.circular(12),
         boxShadow: const [BoxShadow(color: Color(0x40000000), blurRadius: 12, offset: Offset(0, 4))],
       ),
-      child: Column(
+      child: Row(
         mainAxisSize: MainAxisSize.min,
-        crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          for (var i = 0; i < lines.length; i++) ...[if (i > 0) const SizedBox(height: 4), lines[i]],
+          Flexible(
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                for (var i = 0; i < lines.length; i++) ...[if (i > 0) const SizedBox(height: 4), lines[i]],
+              ],
+            ),
+          ),
+          if (onSettings != null)
+            IconButton(
+              key: const Key('info_settings_button'),
+              tooltip: (AppLocalizations.of(context) ?? lookupAppLocalizations(const Locale('ru'))).openSettings,
+              onPressed: onSettings,
+              icon: Icon(Icons.settings_outlined, size: 20 * scale, color: textColor),
+              constraints: const BoxConstraints(minWidth: 36, minHeight: 36),
+              padding: EdgeInsets.zero,
+            ),
         ],
       ),
     );

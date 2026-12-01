@@ -45,4 +45,12 @@ void main() {
     final counts = await FolderCounts.of('/no/such/folder');
     expect(counts.label, '0 папок · 0 файл.');
   });
+
+  test('shared folders count files in interchange formats', () async {
+    final dir = Directory.systemTemp.createTempSync('shared_folder_count_');
+    addTearDown(() => dir.deleteSync(recursive: true));
+    File(p.join(dir.path, 'sample.gpx')).createSync();
+    File(p.join(dir.path, 'image.png')).createSync();
+    expect((await FolderCounts.of(dir.path, countAllFiles: true)).files, 2);
+  });
 }

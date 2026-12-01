@@ -4,7 +4,7 @@ import 'package:flutter/material.dart';
 import 'explorer_view_mode_switch.dart';
 
 /// Пункты меню «⋮».
-enum ExplorerMenuAction { sort, filter, statistics, selectAll, viewMode }
+enum ExplorerMenuAction { sort, filter, statistics, selectAll, viewMode, importFile }
 
 /// Меню под «⋮» шапки, в оформлении меню «Доступных карт». Тап мимо —
 /// [onDismiss].
@@ -15,12 +15,14 @@ class ExplorerDropdownMenu extends StatelessWidget {
     required this.viewMode,
     required this.onSelected,
     required this.onDismiss,
+    this.allowImport = true,
   });
 
   final bool isOpen;
   final ExplorerViewMode viewMode;
   final ValueChanged<ExplorerMenuAction> onSelected;
   final VoidCallback onDismiss;
+  final bool allowImport;
 
   @override
   Widget build(BuildContext context) {
@@ -31,6 +33,7 @@ class ExplorerDropdownMenu extends StatelessWidget {
       (ExplorerMenuAction.statistics, Icons.insights_outlined, 'Статистика'),
       (ExplorerMenuAction.selectAll, Icons.checklist, 'Выбрать всё'),
       (ExplorerMenuAction.viewMode, Icons.view_agenda_outlined, ExplorerViewModeSwitch.labelFor(viewMode)),
+      if (allowImport) (ExplorerMenuAction.importFile, Icons.file_open_outlined, 'Импортировать…'),
     ];
     return Stack(
       children: [

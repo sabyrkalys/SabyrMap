@@ -36,11 +36,7 @@ double _secondsToRad(double seconds) => _rad(seconds / 3600);
   final phi = _rad(lat);
   final lambda = _rad(lng);
   final n = a / math.sqrt(1 - e2 * math.sin(phi) * math.sin(phi));
-  return (
-    n * math.cos(phi) * math.cos(lambda),
-    n * math.cos(phi) * math.sin(lambda),
-    n * (1 - e2) * math.sin(phi),
-  );
+  return (n * math.cos(phi) * math.cos(lambda), n * math.cos(phi) * math.sin(lambda), n * (1 - e2) * math.sin(phi));
 }
 
 (double, double) _toGeodetic(double x, double y, double z, double a, double f) {
@@ -59,7 +55,8 @@ double _secondsToRad(double seconds) => _rad(seconds / 3600);
 /// WGS84 latitude/longitude (degrees) to СК-42 Gauss–Krüger, 6° zones.
 /// The zone is taken from the WGS84 longitude; a longitude exactly on a
 /// boundary belongs to the eastern zone.
-Sk42Point toSk42(double lat, double lng) {
+/// WGS84 to geographic Pulkovo 1942 coordinates in decimal degrees.
+(double, double) toSk42Geographic(double lat, double lng) {
   final (xw, yw, zw) = _toGeocentric(lat, lng, _wgsA, _wgsF);
   final rx = _secondsToRad(_rxSeconds);
   final ry = _secondsToRad(_rySeconds);
@@ -72,8 +69,11 @@ Sk42Point toSk42(double lat, double lng) {
   final xk = dx + rz * dy - ry * dz;
   final yk = -rz * dx + dy + rx * dz;
   final zk = ry * dx - rx * dy + dz;
-  final (latK, lngK) = _toGeodetic(xk, yk, zk, _krassA, _krassF);
+  return _toGeodetic(xk, yk, zk, _krassA, _krassF);
+}
 
+Sk42Point toSk42(double lat, double lng) {
+  final (latK, lngK) = toSk42Geographic(lat, lng);
   final zone = (lng / 6).floor() + 1;
   final centralMeridian = zone * 6 - 3;
 
@@ -89,16 +89,16 @@ Sk42Point toSk42(double lat, double lng) {
   final t = math.tan(phi) * math.tan(phi);
   final c = ep2 * cosPhi * cosPhi;
   final aa = _rad(lngK - centralMeridian) * cosPhi;
-  final m = a *
+  final m =
+      a *
       ((1 - e2 / 4 - 3 * e4 / 64 - 5 * e6 / 256) * phi -
           (3 * e2 / 8 + 3 * e4 / 32 + 45 * e6 / 1024) * math.sin(2 * phi) +
           (15 * e4 / 256 + 45 * e6 / 1024) * math.sin(4 * phi) -
           (35 * e6 / 3072) * math.sin(6 * phi));
-  final easting = n *
-      (aa +
-          (1 - t + c) * math.pow(aa, 3) / 6 +
-          (5 - 18 * t + t * t + 72 * c - 58 * ep2) * math.pow(aa, 5) / 120);
-  final northing = m +
+  final easting =
+      n * (aa + (1 - t + c) * math.pow(aa, 3) / 6 + (5 - 18 * t + t * t + 72 * c - 58 * ep2) * math.pow(aa, 5) / 120);
+  final northing =
+      m +
       n *
           math.tan(phi) *
           (aa * aa / 2 +
@@ -106,6 +106,7 @@ Sk42Point toSk42(double lat, double lng) {
               (61 - 58 * t + t * t + 600 * c - 330 * ep2) * math.pow(aa, 6) / 720);
   return Sk42Point(x: northing, y: zone * 1000000 + 500000 + easting, zone: zone);
 }
+
 /// СК-42 Gauss–Krüger (6° zones, the zone in front of [y] as in [Sk42Point])
 /// back to WGS84 latitude/longitude in degrees: the inverse of [toSk42].
 (double, double) fromSk42(double x, double y) {
@@ -121,7 +122,8 @@ Sk42Point toSk42(double lat, double lng) {
   final sqrt1e2 = math.sqrt(1 - e2);
   final e1 = (1 - sqrt1e2) / (1 + sqrt1e2);
   final mu = x / (a * (1 - e2 / 4 - 3 * e4 / 64 - 5 * e6 / 256));
-  final phi1 = mu +
+  final phi1 =
+      mu +
       (3 * e1 / 2 - 27 * math.pow(e1, 3) / 32) * math.sin(2 * mu) +
       (21 * e1 * e1 / 16 - 55 * math.pow(e1, 4) / 32) * math.sin(4 * mu) +
       (151 * math.pow(e1, 3) / 96) * math.sin(6 * mu) +
@@ -134,18 +136,25 @@ Sk42Point toSk42(double lat, double lng) {
   final n1 = a / math.sqrt(1 - e2 * sinPhi1 * sinPhi1);
   final r1 = a * (1 - e2) / math.pow(1 - e2 * sinPhi1 * sinPhi1, 1.5);
   final d = easting / n1;
-  final phi = phi1 -
+  final phi =
+      phi1 -
       (n1 * tanPhi1 / r1) *
           (d * d / 2 -
               (5 + 3 * t1 + 10 * c1 - 4 * c1 * c1 - 9 * ep2) * math.pow(d, 4) / 24 +
               (61 + 90 * t1 + 298 * c1 + 45 * t1 * t1 - 252 * ep2 - 3 * c1 * c1) * math.pow(d, 6) / 720);
-  final dLambda = (d -
+  final dLambda =
+      (d -
           (1 + 2 * t1 + c1) * math.pow(d, 3) / 6 +
           (5 - 2 * c1 + 28 * t1 - 3 * c1 * c1 + 8 * ep2 + 24 * t1 * t1) * math.pow(d, 5) / 120) /
       cosPhi1;
   final latK = _deg(phi);
   final lngK = centralMeridian + _deg(dLambda);
 
+  return fromSk42Geographic(latK, lngK);
+}
+
+/// Pulkovo 1942 geographic coordinates to WGS84.
+(double, double) fromSk42Geographic(double latK, double lngK) {
   final (xk, yk, zk) = _toGeocentric(latK, lngK, _krassA, _krassF);
   final rx = _secondsToRad(_rxSeconds);
   final ry = _secondsToRad(_rySeconds);
@@ -170,8 +179,6 @@ double sk42Convergence(double lat, double lng) {
   final eta2 = ep2 * cosPhi * cosPhi;
   final t2 = math.tan(phi) * math.tan(phi);
   final l2 = math.pow(dl * cosPhi, 2).toDouble();
-  final gamma = dl *
-      math.sin(phi) *
-      (1 + l2 / 3 * (1 + 3 * eta2 + 2 * eta2 * eta2) + l2 * l2 / 15 * (2 - t2));
+  final gamma = dl * math.sin(phi) * (1 + l2 / 3 * (1 + 3 * eta2 + 2 * eta2 * eta2) + l2 * l2 / 15 * (2 - t2));
   return _deg(gamma);
 }

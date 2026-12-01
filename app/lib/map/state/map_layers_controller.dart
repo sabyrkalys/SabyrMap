@@ -77,6 +77,8 @@ class MapStateNotifier extends Notifier<MapState> {
   /// Raster overlay limit of the attached manager.
   int get maxOverlays => _manager?.maxRasterOverlays ?? 3;
 
+  void updateCatalog(List<MapProvider> providers) => _manager?.updateCatalog(providers);
+
   LayerManager _requireManager() {
     final manager = _manager;
     if (manager == null) throw const LayerException('Карта ещё не готова');

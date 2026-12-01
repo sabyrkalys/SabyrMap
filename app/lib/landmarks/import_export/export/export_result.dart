@@ -3,6 +3,8 @@ class ExportResult {
   const ExportResult({
     required this.success,
     this.filePath,
+    this.contentUri,
+    this.sizeBytes,
     this.exportedCount = 0,
     this.errorMessage,
     this.warnings = const [],
@@ -13,8 +15,10 @@ class ExportResult {
 
   final bool success;
 
-  /// Абсолютный путь созданного файла.
+  /// Путь созданного файла или его имя, если Android предоставил только URI.
   final String? filePath;
+  final String? contentUri;
+  final int? sizeBytes;
   final int exportedCount;
   final String? errorMessage;
   final List<String> warnings;

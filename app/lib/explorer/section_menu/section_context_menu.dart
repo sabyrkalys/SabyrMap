@@ -105,7 +105,7 @@ abstract final class SectionMenuEntries {
         _action('hide_all', 'Убрать все', Icons.visibility_off_outlined, MenuColors.base, (c) async {
           ItemMenuEntries.say(c, SectionActions.hideAll(_s(c), type));
         }),
-        _action('export', 'Экспортировать как...', Icons.file_download_outlined, MenuColors.base, (c) async {
+        _action('export', 'Экспортировать как…', Icons.file_download_outlined, MenuColors.base, (c) async {
           final paths = SectionActions.pathsOf(_s(c), type).toList();
           if (paths.isEmpty) return ItemMenuEntries.say(c, 'В секции нет файлов');
           await LandmarkExportFlow.startMany(c, paths, name: exportName);

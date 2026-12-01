@@ -1,0 +1,20 @@
+<?xml version="1.0" encoding="utf-8"?>
+<paths>
+    <cache-path name="waypoint_view" path="waypoint_view/" />
+    <external-media-path name="workspace_landmarks" path="landmarks/" />
+    <external-media-path name="workspace_maps" path="maps/" />
+    <external-media-path name="workspace_pictures" path="pictures/" />
+    <external-media-path name="workspace_audio" path="audio/" />
+    <external-path name="shared_media" path="Download/SabyrMap/mediafile/" />
+    <external-media-path name="landmark_exports" path="SabyrMap/Экспортированные метки/" />
+    <external-files-path name="external_pictures" path="mediafile/pictures/" />
+    <external-files-path name="external_audio" path="mediafile/audio/" />
+    <external-files-path name="external_landmarks" path="mediafile/landmarks/" />
+    <external-files-path name="external_orthophotos" path="mediafile/orthophoto/" />
+    <external-files-path name="external_fallback_exports" path="mediafile/Exports/" />
+    <files-path name="internal_pictures" path="mediafile/pictures/" />
+    <files-path name="internal_audio" path="mediafile/audio/" />
+    <files-path name="internal_landmarks" path="mediafile/landmarks/" />
+    <files-path name="internal_orthophotos" path="mediafile/orthophoto/" />
+    <files-path name="internal_exports" path="mediafile/Exports/" />
+</paths>

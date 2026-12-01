@@ -1,13 +1,18 @@
 import 'dart:convert';
+import 'package:app/app/landmark_services_provider.dart';
+import 'package:app/explorer/local_landmarks_screen.dart';
+import 'package:app/landmarks/explorer/places/places_provider.dart';
+import 'package:app/landmarks/models/landmark_file.dart';
+import 'package:app/landmarks/services/landmark_services.dart';
 import 'package:app/landmarks/settings/settings_keys.dart';
 import 'package:app/map/catalog/catalog_repository.dart';
 import 'package:app/map/models/map_models.dart';
 import 'package:app/map/regions/server_region_service.dart' show StorageInfo;
 import 'package:app/map/screens/available_maps/available_maps_models.dart';
 import 'package:app/map/screens/available_maps/device_storage.dart';
-import 'package:app/mediafile/mediafile_folder_screen.dart';
+import 'package:app/map/screens/available_maps/downloads_browser.dart';
 import 'package:app/mediafile/mediafile_folder_service.dart';
-import 'package:app/mediafile/mediafile_subfolders.dart';
+import 'package:app/maps/calibration/picture_calibration_request.dart';
 import 'package:file/memory.dart';
 import 'package:app/map/screens/available_maps/map_card.dart';
 import 'package:app/map/screens/available_maps/maps_app_bar.dart';
@@ -20,10 +25,13 @@ import 'package:app/map/services/offline_service.dart';
 import 'package:app/map/services/tile_cache_stats.dart';
 import 'package:app/map/services/yandex_tiles_service.dart';
 import 'package:app/map/state/map_layers_controller.dart';
+import 'package:app/map/state/map_viewport.dart';
+import 'package:app/theme/app_theme.dart';
 import 'dart:io';
 import 'dart:typed_data';
 
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart' show MethodCall, MethodChannel;
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:http/http.dart' as http;
@@ -35,6 +43,8 @@ import '../services/layer_manager_test.dart' show FakeHost;
 import '../services/vector_overlay_test.dart' show hybridStyle;
 import '../services/offline_service_test.dart' show FakeOfflineBackend, status;
 import '../state/map_layers_controller_test.dart' show MemoryMapStateStore;
+import '../../explorer/landmark_test_helpers.dart' show pumpUntil;
+import '../../landmarks/services/fixture.dart';
 
 const liberty = MapSource(
   id: 'ofm-liberty',
@@ -90,8 +100,14 @@ const roads = MapSource(
 );
 
 class _FixedCatalog extends CatalogNotifier {
+  _FixedCatalog(this.entries);
+  final List<MapProvider> entries;
+
   @override
-  Future<List<MapProvider>> build() async => providers;
+  Future<List<MapProvider>> build() async => entries;
+
+  @override
+  Future<void> reload() async => state = AsyncData(entries);
 }
 
 void main() {
@@ -102,19 +118,26 @@ void main() {
   Future<void> pump(
     WidgetTester tester, {
     bool pickOverlay = false,
+    List<MapProvider>? catalog,
     Map<String, LocalMapInfo> localInfo = const {},
     TileCacheReader? cache,
     StorageUsage? storage = const StorageUsage(path: '/sd/maps', usedBytes: 238 * _gib, totalBytes: 487 * _gib),
     Map<String, File> previews = const {},
+    LandmarkServices? landmarks,
+    String? downloads,
+    Size viewport = const Size(1080, 2400),
   }) async {
-    tester.view.physicalSize = const Size(1080, 2400);
+    tester.view.physicalSize = viewport;
     tester.view.devicePixelRatio = 1;
     addTearDown(tester.view.reset);
+    final entries = catalog ?? providers;
     host = FakeHost();
     backend = FakeOfflineBackend();
     container = ProviderContainer(
       overrides: [
-        catalogProvider.overrideWith(_FixedCatalog.new),
+        if (landmarks != null) landmarkServicesProvider.overrideWithValue(landmarks),
+        if (downloads != null) mapDownloadsDirectoryProvider.overrideWith((ref) async => downloads),
+        catalogProvider.overrideWith(() => _FixedCatalog(entries)),
         mapStateStoreProvider.overrideWithValue(MemoryMapStateStore()),
         offlineServiceProvider.overrideWithValue(OfflineService(backend: backend)),
         localMapInfoProvider.overrideWith((ref) async => localInfo),
@@ -127,7 +150,7 @@ void main() {
     await container.read(mapLayersProvider.notifier).attach(
           LayerManager(
             host: host,
-            catalog: LayerCatalog(providers),
+            catalog: LayerCatalog(entries),
             google: GoogleTilesService(apiKey: '', httpClient: MockClient((_) async => http.Response('', 500))),
             yandex: YandexTilesService(apiKey: 'Y', httpClient: MockClient((_) async => http.Response.bytes(const [1], 200))),
             fetchText: (_) async => jsonEncode(hybridStyle),
@@ -137,12 +160,19 @@ void main() {
       UncontrolledProviderScope(
         container: container,
         child: MaterialApp(
+          theme: AppTheme.light,
           home: Builder(
             builder: (context) => Scaffold(
               body: TextButton(
                 onPressed: () => Navigator.of(context)
                     .push(MaterialPageRoute<bool>(builder: (_) => AvailableMapsScreen(pickOverlay: pickOverlay))),
                 child: const Text('open'),
+              ),
+              floatingActionButton: FloatingActionButton(
+                onPressed: () => Navigator.of(context).push(MaterialPageRoute<void>(
+                  builder: (_) => const LocalLandmarksScreen(),
+                )),
+                child: const Text('open landmarks'),
               ),
             ),
           ),
@@ -714,19 +744,408 @@ void main() {
     expect(find.byKey(const Key('add_map_button')), findsNothing);
   });
 
-  testWidgets('drawer: «Карты» opens the maps folder as a file list', (tester) async {
-    await pump(tester);
+  testWidgets('«Мои карты» groups installed files, sorts cards and adds a group over the current map', (tester) async {
+    const overlay = MapSource(
+      id: 'local-import-qa-0',
+      name: 'Полевая схема',
+      format: TileFormat.raster,
+      storageMode: StorageMode.offlineRegion,
+      canBeOverlay: true,
+      extraParams: {'overlayOnly': 'true'},
+      image: MapImage(path: '/qa/preview.png', corners: [[30, 51], [31, 51], [31, 50], [30, 50]]),
+    );
+    const outside = MapSource(
+      id: 'local-outside.mbtiles',
+      name: 'Дальняя карта',
+      format: TileFormat.raster,
+      storageMode: StorageMode.offlineRegion,
+      canBeOverlay: true,
+      tileUrlTemplate: 'mbtiles:///x/outside.mbtiles',
+    );
+    late String maps;
+    final fixture = (await tester.runAsync(() => ServicesFixture.create(places: (paths) {
+      final shared = '${paths.appRoot}/shared-workspace';
+      maps = '$shared/maps';
+      Directory('$maps/import-qa/source').createSync(recursive: true);
+      File('$maps/import-qa/source/map.kmz').writeAsStringSync('fixture');
+      File('$maps/Карпаты.mbtiles').writeAsStringSync('fixture');
+      File('$maps/outside.mbtiles').writeAsStringSync('fixture');
+      return PlacesProvider(paths, sharedMedia: () async => shared);
+    })))!;
+    addTearDown(fixture.dispose);
+    await pump(
+      tester,
+      landmarks: fixture.services,
+      viewport: const Size(420, 960),
+      catalog: [
+        ...providers,
+        const MapProvider(id: 'my-maps-test', name: 'Карты для теста', sources: [overlay, outside]),
+      ],
+      localInfo: {
+        localMbtiles.id: LocalMapInfo(sizeBytes: 1, path: '$maps/Карпаты.mbtiles', bbox: [30, 50, 31, 51]),
+        overlay.id: LocalMapInfo(sizeBytes: 21, path: '$maps/import-qa/source/map.kmz', bbox: [30, 50, 31, 51]),
+        outside.id: LocalMapInfo(sizeBytes: 5, path: '$maps/outside.mbtiles', bbox: [40, 60, 41, 61]),
+      },
+    );
+    container.read(mapViewportProvider.notifier).register(() async => (
+      zoom: 10.0,
+      bounds: LatLngBounds(southwest: const LatLng(49, 29), northeast: const LatLng(52, 32)),
+    ));
     await tester.tap(find.byKey(const Key('maps_menu_button')));
     await tester.pumpAndSettle();
-    expect(find.byKey(const Key('drawer_folder_Медиафайлы')), findsOneWidget);
-    expect(find.byKey(const Key('drawer_folder_Ортофото')), findsOneWidget);
-    expect(find.byKey(const Key('drawer_folder_Мои загрузки')), findsOneWidget);
+    await tester.tap(find.byKey(const Key('drawer_folder_Мои карты')));
+    final fieldCard = find.byKey(Key('media_map_${overlay.id}'));
+    final rasterCard = find.byKey(Key('media_map_${localMbtiles.id}'));
+    await pumpUntil(tester, fieldCard);
+    expect(find.text('Карты на устройстве'), findsOneWidget);
+    expect(tester.widget<MapsAppBar>(find.byType(MapsAppBar)).subtitle, 'Мои карты');
+    expect(find.text('КАРТЫ В ПРЕДЕЛАХ ЭКРАНА'), findsOneWidget);
+    expect(find.text('КАРТЫ ЗА ПРЕДЕЛАМИ ЭКРАНА'), findsOneWidget);
+    expect(find.byKey(const Key('folder_row_import-qa')), findsNothing);
 
-    await tester.tap(find.byKey(const Key('drawer_folder_Карты')));
+    expect(tester.getSize(find.byKey(const Key('my_maps_create'))), const Size(56, 56));
+    await tester.tap(find.byKey(const Key('my_maps_create')));
     await tester.pumpAndSettle();
-    final screen = tester.widget<MediaFileFolderScreen>(find.byType(MediaFileFolderScreen));
-    expect(screen.subfolder, kMapsSubfolder);
-    expect(screen.allowedExtensions, ['mbtiles']);
+    await tester.tap(find.byKey(const Key('marker_type_folder')));
+    await tester.pumpAndSettle();
+    await tester.enterText(find.byKey(const Key('new_folder_name')), 'Экспедиция');
+    await tester.runAsync(() async {
+      await tester.tap(find.byKey(const Key('new_folder_ok')));
+    });
+    await pumpUntil(tester, find.text('Папка пуста'));
+    expect(Directory('$maps/Экспедиция').existsSync(), isTrue);
+    expect(tester.widget<MapsAppBar>(find.byType(MapsAppBar)).subtitle, 'Мои карты / Экспедиция');
+    await tester.binding.handlePopRoute();
+    await pumpUntil(tester, fieldCard);
+
+    await tester.tap(find.byKey(const Key('my_maps_sort_visible')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const Key('device_map_sort_sizeDown')));
+    await tester.pumpAndSettle();
+    expect(tester.getTopLeft(fieldCard).dy, lessThan(tester.getTopLeft(rasterCard).dy));
+    expect(fixture.services.settings.getString('${SettingsKeys.myMapsSortPrefix}visible'), 'sizeDown');
+
+    final base = container.read(mapLayersProvider).baseSourceId;
+    await tester.tap(find.byKey(const Key('my_maps_group_menu_visible')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Добавить как слой все'));
+    await tester.pumpAndSettle();
+    final state = container.read(mapLayersProvider);
+    expect(state.baseSourceId, base);
+    expect(state.overlays.map((entry) => entry.sourceId), [overlay.id, localMbtiles.id]);
+    expect(find.byType(LocalLandmarksScreen), findsNothing);
+
+    await tester.tap(find.text('open'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const Key('maps_menu_button')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const Key('drawer_folder_Мои карты')));
+    await pumpUntil(tester, find.byKey(const Key('my_maps_group_menu_visible')));
+    expect(tester.getTopLeft(fieldCard).dy, lessThan(tester.getTopLeft(rasterCard).dy));
+    await tester.tap(find.byKey(const Key('my_maps_group_menu_visible')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Показать все'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const Key('replace_screen_no')));
+    await tester.pumpAndSettle();
+    final shown = container.read(mapLayersProvider);
+    expect(shown.baseSourceId, localMbtiles.id);
+    expect(shown.overlays.map((entry) => entry.sourceId), [overlay.id]);
+  });
+
+  testWidgets('downloads keep map navigation and explain filtered files', (tester) async {
+    final root = Directory.systemTemp.createTempSync('download_browser_test');
+    addTearDown(() => root.delete(recursive: true));
+    final downloads = Directory('${root.path}/Download')..createSync();
+    final telegram = Directory('${downloads.path}/Telegram')..createSync();
+    Directory('${telegram.path}/Maps').createSync();
+    File('${telegram.path}/test.mbtiles.mp3').createSync();
+    File('${telegram.path}/notes.txt').createSync();
+    File('${telegram.path}/tracks.kml').writeAsStringSync(
+      '<kml><Placemark><name>Sample</name><LineString><coordinates>1,2 2,3</coordinates>'
+      '</LineString></Placemark></kml>',
+    );
+    const channel = MethodChannel('sabyrmap/landmark_documents');
+    MethodCall? filesCall;
+    final messenger = tester.binding.defaultBinaryMessenger;
+    messenger.setMockMethodCallHandler(channel, (call) async {
+      filesCall = call;
+      return null;
+    });
+    addTearDown(() => messenger.setMockMethodCallHandler(channel, null));
+
+    final fixture = (await tester.runAsync(ServicesFixture.create))!;
+    addTearDown(fixture.dispose);
+    await pump(tester, landmarks: fixture.services, downloads: downloads.path, viewport: const Size(420, 820));
+    final menu = find.byKey(const Key('maps_menu_button'));
+    final downloadsOption = find.byKey(const Key('drawer_folder_Мои загрузки'));
+    await tester.tap(menu);
+    await tester.pumpAndSettle();
+    await tester.tap(downloadsOption);
+    await pumpUntil(tester, find.text('Папок: 1 · Файлов: 2'));
+    await tester.tap(find.text('Telegram'));
+    await pumpUntil(tester, find.text('test.mbtiles.mp3'));
+    expect(find.text('Карты на устройстве'), findsOneWidget);
+    expect(find.text('tracks.kml'), findsOneWidget);
+    expect(find.text('notes.txt'), findsNothing);
+    expect(find.text('Некоторые файлы могут не отображаться'), findsOneWidget);
+
+    await tester.tap(menu);
+    await tester.pumpAndSettle();
+    expect(find.byKey(const Key('drawer_section_available')).hitTestable(), findsOneWidget);
+    await tester.binding.handlePopRoute();
+    await tester.pumpAndSettle();
+    expect(find.text('Карты на устройстве'), findsOneWidget);
+    expect(find.byKey(const Key('drawer_section_available')).hitTestable(), findsNothing);
+
+    final more = find.byKey(const Key('maps_more_button'));
+    await tester.tap(more);
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Помощь'));
+    await tester.pumpAndSettle();
+    expect(find.text('Файлы в папке'), findsOneWidget);
+    await tester.tap(find.text('Закрыть'));
+    await tester.pumpAndSettle();
+    await tester.tap(more);
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Открыть «Файлы»'));
+    await tester.pumpAndSettle();
+    expect(filesCall?.method, 'openFolderInFiles');
+    expect(filesCall?.arguments, {'folder': telegram.path});
+
+    expect(tester.getSize(find.byKey(const Key('downloads_create_folder'))), const Size(56, 56));
+    await tester.tap(find.byKey(const Key('downloads_create_folder')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const Key('marker_type_folder')));
+    await tester.pumpAndSettle();
+    await tester.enterText(find.byKey(const Key('new_folder_name')), 'Моя папка');
+    await tester.tap(find.byKey(const Key('new_folder_ok')));
+    await pumpUntil(tester, find.text('moya_papka'));
+    expect(Directory('${telegram.path}/moya_papka').existsSync(), isTrue);
+    expect(tester.widget<MapsAppBar>(find.byType(MapsAppBar)).subtitle, 'moya_papka');
+    await tester.binding.handlePopRoute();
+    await pumpUntil(tester, find.text('tracks.kml'));
+
+    await tester.tap(find.text('tracks.kml'));
+    await pumpUntil(tester, find.byKey(const Key('ldk_import_result')));
+    final service = fixture.services;
+    final imported = '${service.paths.importedLandmarks}/tracks.kml.ldk';
+    final file = (await tester.runAsync(() => service.repository.load(imported)))!;
+    expect((file.content as LdkFileObject).objects.single, isA<TrackObject>());
+    await tester.tap(find.text('Отмена'));
+    await tester.pumpAndSettle();
+
+    await tester.binding.handlePopRoute();
+    await pumpUntil(tester, find.text('Download'));
+    await tester.binding.handlePopRoute();
+    await tester.pumpAndSettle();
+    expect(find.byType(AvailableMapsScreen), findsNothing);
+  });
+
+  testWidgets('downloads close from a nested folder in landscape', (tester) async {
+    final root = Directory.systemTemp.createTempSync('download_browser_landscape_test');
+    addTearDown(() => root.delete(recursive: true));
+    Directory('${root.path}/Telegram').createSync();
+    final fixture = (await tester.runAsync(ServicesFixture.create))!;
+    addTearDown(fixture.dispose);
+    await pump(tester, landmarks: fixture.services, downloads: root.path, viewport: const Size(960, 600));
+    await tester.tap(find.byKey(const Key('maps_menu_button')));
+    await tester.pumpAndSettle();
+    final downloads = find.byKey(const Key('drawer_folder_Мои загрузки'));
+    await tester.ensureVisible(downloads);
+    await tester.tap(downloads);
+    await pumpUntil(tester, find.text('Telegram'));
+    await tester.tap(find.text('Telegram'));
+    await pumpUntil(tester, find.text('Нет файлов для импорта'));
+    expect(find.byKey(const Key('mediafile_import_button')).hitTestable(), findsOneWidget);
+    await tester.tap(find.byKey(const Key('maps_close_button')));
+    await tester.pumpAndSettle();
+    expect(find.byType(AvailableMapsScreen), findsNothing);
+  });
+
+  testWidgets('shared media keeps the side drawer of the section it was opened from', (tester) async {
+    late String sharedPath;
+    final fixture = (await tester.runAsync(() => ServicesFixture.create(places: (paths) {
+      sharedPath = '${paths.appRoot}/shared-workspace';
+      for (final folder in ['icons', 'landmarks/exports', 'maps/orthophoto', 'pictures']) {
+        Directory('$sharedPath/$folder').createSync(recursive: true);
+      }
+      return PlacesProvider(paths, sharedMedia: () async => sharedPath);
+    })))!;
+    addTearDown(fixture.dispose);
+    await pump(tester, landmarks: fixture.services);
+    final mapsFolder = find.byKey(const Key('folder_row_Карты'));
+    await tester.tap(find.byKey(const Key('maps_menu_button')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const Key('drawer_folder_Медиафайлы')));
+    await pumpUntil(tester, mapsFolder);
+    final explorer = fixture.services.explorerController;
+    expect(explorer.state.currentFolder, sharedPath);
+    expect(find.byKey(const Key('folder_row_Значки')), findsOneWidget);
+    expect(find.byKey(const Key('folder_row_Изображения')), findsOneWidget);
+    expect(find.byKey(const Key('folder_row_Метки')), findsOneWidget);
+
+    await tester.longPress(mapsFolder);
+    await tester.pumpAndSettle();
+    expect(find.byKey(const Key('media_entry_menu')), findsOneWidget);
+    expect(find.byKey(const Key('media_entry_browse')), findsOneWidget);
+    expect(find.byKey(const Key('media_entry_copy')), findsOneWidget);
+    await tester.tap(find.byKey(const Key('media_entry_browse')));
+    final orthophotoFolder = find.byKey(const Key('folder_row_Ортофотопланы'));
+    await pumpUntil(tester, orthophotoFolder);
+    await tester.tap(find.byKey(const Key('maps_more_button')));
+    await tester.pumpAndSettle();
+    for (final option in ['settings', 'fileHelp', 'openFiles']) {
+      expect(find.byKey(Key('dropdown_$option')), findsOneWidget);
+    }
+    expect(find.byKey(const Key('explorer_menu_statistics')), findsNothing);
+    await tester.tap(find.byKey(const Key('dropdown_scrim')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const Key('maps_menu_button')));
+    await tester.pumpAndSettle();
+    expect(find.text('КАРТЫ НА УСТРОЙСТВЕ').hitTestable(), findsOneWidget);
+    expect(find.text('Онлайн-карты'), findsNothing);
+    expect(find.byKey(const Key('drawer_place_landmarks')), findsNothing);
+    expect(orthophotoFolder, findsOneWidget);
+
+    await tester.tap(find.byKey(const Key('drawer_folder_Медиафайлы')).hitTestable());
+    await pumpUntil(tester, mapsFolder);
+    expect(explorer.state.currentFolder, sharedPath);
+    await tester.tap(find.byKey(const Key('maps_menu_button')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const Key('drawer_section_available')).hitTestable());
+    await tester.pumpAndSettle();
+    expect(find.text('Онлайн-карты'), findsOneWidget);
+
+    await tester.tap(find.byKey(const Key('maps_close_button')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('open landmarks'));
+    await pumpUntil(tester, find.byKey(const Key('folder_row_Несортированные метки')));
+    await tester.tap(find.byKey(const Key('maps_menu_button')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const Key('drawer_place_mediafiles')));
+    await pumpUntil(tester, mapsFolder);
+    expect(explorer.state.currentFolder, sharedPath);
+    await tester.tap(find.byKey(const Key('maps_menu_button')));
+    await tester.pumpAndSettle();
+    expect(find.byKey(const Key('drawer_place_landmarks')).hitTestable(), findsOneWidget);
+    expect(find.text('КАРТЫ НА УСТРОЙСТВЕ'), findsNothing);
+  });
+
+  testWidgets('shared Maps folder uses map cards and both file-menu gestures', (tester) async {
+    const orthophoto = MapSource(
+      id: '${CatalogRepository.orthophotoPrefix}test',
+      name: '',
+      format: TileFormat.raster,
+      storageMode: StorageMode.offlineRegion,
+      tileUrlTemplate: 'mbtiles:///x/test.mbtiles',
+    );
+    late String sharedPath;
+    final fixture = (await tester.runAsync(() => ServicesFixture.create(places: (paths) {
+      sharedPath = '${paths.appRoot}/shared-workspace';
+      Directory('$sharedPath/maps').createSync(recursive: true);
+      File('$sharedPath/maps/test.mbtiles').writeAsStringSync('fixture');
+      return PlacesProvider(paths, sharedMedia: () async => sharedPath);
+    })))!;
+    addTearDown(fixture.dispose);
+    await pump(tester, landmarks: fixture.services, catalog: [
+      ...providers,
+      const MapProvider(id: 'test-orthophotos', name: 'Ортофотопланы', sources: [orthophoto]),
+    ], localInfo: {
+      orthophoto.id: LocalMapInfo(sizeBytes: 7, path: '$sharedPath/maps/test.mbtiles'),
+    });
+    await tester.tap(find.byKey(const Key('maps_menu_button')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const Key('drawer_folder_Медиафайлы')));
+    await pumpUntil(tester, find.byKey(const Key('folder_row_Карты')));
+    await tester.tap(find.byKey(const Key('folder_row_Карты')));
+    final card = find.byKey(Key('media_map_${orthophoto.id}'));
+    await pumpUntil(tester, card);
+    await tester.tap(find.byKey(const Key('maps_more_button')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const Key('dropdown_settings')));
+    await tester.pumpAndSettle();
+    final collapsible = find.byKey(const Key('media_collapsible_sections'));
+    expect(tester.widget<CheckboxListTile>(collapsible).value, isTrue);
+    await tester.tap(collapsible);
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('ОК'));
+    await pumpUntil(tester, card);
+    expect(find.byType(ExpansionTile), findsNothing);
+    await tester.tap(find.byKey(const Key('maps_more_button')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const Key('dropdown_settings')));
+    await tester.pumpAndSettle();
+    expect(tester.widget<CheckboxListTile>(collapsible).value, isFalse);
+    await tester.tapAt(const Offset(5, 5));
+    await tester.pumpAndSettle();
+    await pumpUntil(tester, card);
+    await tester.longPress(card);
+    await tester.pumpAndSettle();
+    final menu = find.byKey(const Key('media_entry_menu'));
+    final title = find.descendant(of: menu, matching: find.text('test'));
+    expect(title, findsOneWidget);
+    expect(find.byKey(const Key('media_entry_show')), findsOneWidget);
+    expect(find.byKey(const Key('media_entry_importFile')), findsOneWidget);
+    await tester.tap(find.text('ОТМЕНА'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.descendant(of: card, matching: find.byIcon(Icons.more_vert)));
+    await tester.pumpAndSettle();
+    expect(title, findsOneWidget);
+    await tester.tap(find.text('ОТМЕНА'));
+    await tester.pumpAndSettle();
+    await tester.tap(card);
+    await tester.pumpAndSettle();
+    expect(container.read(mapLayersProvider).baseSourceId, orthophoto.id);
+    expect(find.byType(LocalLandmarksScreen), findsNothing);
+    expect(find.byType(AvailableMapsScreen), findsNothing);
+  });
+
+  testWidgets('installed KMZ menu adds a layer over the current map without offering import', (tester) async {
+    const overlay = MapSource(
+      id: 'local-import-test-0',
+      name: 'Контрольный слой',
+      format: TileFormat.raster,
+      storageMode: StorageMode.offlineRegion,
+      canBeOverlay: true,
+      extraParams: {'overlayOnly': 'true'},
+      image: MapImage(path: '/fixture/overlay.png', corners: [[30, 50], [31, 50], [31, 49], [30, 49]]),
+    );
+    late String sharedPath;
+    final fixture = (await tester.runAsync(() => ServicesFixture.create(places: (paths) {
+      sharedPath = '${paths.appRoot}/shared-workspace';
+      Directory('$sharedPath/maps').createSync(recursive: true);
+      File('$sharedPath/maps/overlay.kmz').writeAsStringSync('fixture');
+      return PlacesProvider(paths, sharedMedia: () async => sharedPath);
+    })))!;
+    addTearDown(fixture.dispose);
+    await pump(tester, landmarks: fixture.services, catalog: [
+      ...providers,
+      const MapProvider(id: 'test-imports', name: 'Импортированные карты', sources: [overlay]),
+    ], localInfo: {
+      overlay.id: LocalMapInfo(sizeBytes: 7, path: '$sharedPath/maps/overlay.kmz'),
+    });
+    final baseBefore = container.read(mapLayersProvider).baseSourceId;
+    await tester.tap(find.byKey(const Key('maps_menu_button')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const Key('drawer_folder_Медиафайлы')));
+    final folder = find.byKey(const Key('folder_row_Карты'));
+    await pumpUntil(tester, folder);
+    await tester.tap(folder);
+    final card = find.byKey(Key('media_map_${overlay.id}'));
+    await pumpUntil(tester, card);
+    await tester.longPress(card);
+    await tester.pumpAndSettle();
+    expect(find.byKey(const Key('media_entry_show')), findsOneWidget);
+    expect(find.byKey(const Key('media_entry_details')), findsOneWidget);
+    expect(find.byKey(const Key('media_entry_importFile')), findsNothing);
+    await tester.tap(find.byKey(const Key('media_entry_addOverlay')));
+    await tester.pumpAndSettle();
+    final map = container.read(mapLayersProvider);
+    expect(map.baseSourceId, baseBefore);
+    expect(map.overlays.map((layer) => layer.sourceId), contains(overlay.id));
+    expect(find.byType(AvailableMapsScreen), findsNothing);
+    expect(File('$sharedPath/maps/overlay.kmz').existsSync(), isTrue);
   });
 
   test('our server\'s maps are grouped under GOOGLE MAPS, OSM under OPENSTREETMAP', () {
@@ -737,6 +1156,141 @@ void main() {
     ]);
     expect([for (final g in groups) '${g.id}:${g.title}'], ['osm:OPENSTREETMAP', 'google:GOOGLE MAPS']);
     expect(groups[1].sources.single.id, 'google-satellite');
+  });
+
+  testWidgets('pictures have their own actions and start calibration from the shared browser', (tester) async {
+    late String sharedPath;
+    final fixture = (await tester.runAsync(() => ServicesFixture.create(places: (paths) {
+      sharedPath = '${paths.appRoot}/shared-workspace';
+      Directory('$sharedPath/pictures').createSync(recursive: true);
+      File('$sharedPath/pictures/Test.JPG').writeAsBytesSync([0, 1, 2]);
+      return PlacesProvider(paths, sharedMedia: () async => sharedPath);
+    })))!;
+    addTearDown(fixture.dispose);
+    await pump(tester, landmarks: fixture.services);
+    await tester.tap(find.byKey(const Key('maps_menu_button')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const Key('drawer_folder_Медиафайлы')));
+    final folder = find.byKey(const Key('folder_row_Изображения'));
+    await pumpUntil(tester, folder);
+    await tester.tap(folder);
+    final file = find.text('Test.JPG');
+    await pumpUntil(tester, file);
+    expect(find.text('Изображения для привязки'), findsOneWidget);
+    expect(find.textContaining('3 Б ·'), findsOneWidget);
+
+    final add = find.byKey(const Key('pictures_create'));
+    expect(tester.getSize(add), const Size(56, 56));
+    final createMenu = find.byKey(const Key('folder_create_menu'));
+    await tester.tap(add);
+    await tester.pumpAndSettle();
+    expect(find.text('Создать папку для меток.'), findsOneWidget);
+    final originalSize = tester.view.physicalSize;
+    for (final size in [const Size(640, 1024), const Size(1024, 640), const Size(360, 640), const Size(640, 360)]) {
+      tester.view.physicalSize = size;
+      await tester.pumpAndSettle();
+      final rect = tester.getRect(createMenu);
+      expect(rect.width, closeTo(size.shortestSide * .86, 1));
+      expect((rect.center - size.center(Offset.zero)).distance, lessThan(.1));
+      expect(rect.height, lessThan(size.height / 2));
+    }
+    tester.view.physicalSize = originalSize;
+    await tester.pumpAndSettle();
+    await tester.tap(find.descendant(of: createMenu, matching: find.text('ОТМЕНА')));
+    await tester.pumpAndSettle();
+    expect(createMenu, findsNothing);
+
+    await tester.tap(add);
+    await tester.pumpAndSettle();
+    await tester.tap(find.descendant(of: createMenu, matching: find.text('Папка')));
+    await tester.pumpAndSettle();
+    expect(find.text('Имя'), findsOneWidget);
+    expect(find.text('Необязательно'), findsOneWidget);
+    expect(tester.widget<EditableText>(find.byType(EditableText)).focusNode.hasFocus, isTrue);
+    final nameDialog = find.byKey(const Key('folder_name_dialog'));
+    for (final (size, keyboard, widthFactor) in [
+      (const Size(360, 640), 290.0, .75),
+      (const Size(640, 360), 170.0, .83),
+    ]) {
+      tester.view.physicalSize = size;
+      tester.view.viewInsets = FakeViewPadding(bottom: keyboard);
+      await tester.pumpAndSettle();
+      final rect = tester.getRect(nameDialog);
+      expect(rect.width, closeTo(size.shortestSide * widthFactor, 1));
+      expect(rect.bottom, lessThanOrEqualTo(size.height - keyboard));
+    }
+    tester.view.physicalSize = originalSize;
+    tester.view.resetViewInsets();
+    await tester.pumpAndSettle();
+    await tester.enterText(find.byKey(const Key('new_folder_name')), 'Снимки');
+    await tester.runAsync(() => tester.tap(find.byKey(const Key('new_folder_ok'))));
+    await pumpUntil(tester, find.text('Папка пуста'));
+    expect(Directory('$sharedPath/pictures/Снимки').existsSync(), isTrue);
+    expect(fixture.services.explorerController.state.currentFolder, '$sharedPath/pictures/Снимки');
+    await tester.binding.handlePopRoute();
+
+    await pumpUntil(tester, file);
+    await tester.longPress(file);
+    await tester.pumpAndSettle();
+    expect(find.text('Привязать'), findsOneWidget);
+    expect(find.text('Открыть с помощью…'), findsOneWidget);
+    expect(find.byKey(const Key('media_entry_importFile')), findsNothing);
+    final details = find.byKey(const Key('media_entry_details'));
+    await tester.ensureVisible(details);
+    await tester.runAsync(() => tester.tap(details));
+    await pumpUntil(tester, find.text('Папка'));
+    expect(find.text('$sharedPath/pictures'), findsOneWidget);
+    await tester.pageBack();
+    await pumpUntil(tester, file);
+    await tester.tap(file);
+    await tester.pumpAndSettle();
+    expect(container.read(pictureCalibrationProvider), '$sharedPath/pictures/Test.JPG');
+    expect(find.byType(AvailableMapsScreen), findsNothing);
+  });
+
+  testWidgets('both media views expose empty workspace folders without creating them', (tester) async {
+    late String sharedPath;
+    final fixture = (await tester.runAsync(() => ServicesFixture.create(places: (paths) {
+      sharedPath = '${paths.appRoot}/shared-workspace';
+      Directory(sharedPath).createSync(recursive: true);
+      return PlacesProvider(paths, sharedMedia: () async => sharedPath);
+    })))!;
+    addTearDown(fixture.dispose);
+    await pump(tester, landmarks: fixture.services);
+    await tester.tap(find.byKey(const Key('maps_menu_button')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const Key('drawer_folder_Медиафайлы')));
+    final maps = find.byKey(const Key('folder_row_Карты'));
+    await pumpUntil(tester, maps);
+    await tester.tap(find.byKey(const Key('folder_row_Аудио')));
+    await pumpUntil(tester, find.text('Папка пуста'));
+    expect(fixture.services.explorerController.state.currentFolder, '$sharedPath/audio');
+    expect(Directory('$sharedPath/audio').existsSync(), isFalse);
+    await tester.binding.handlePopRoute();
+    await pumpUntil(tester, maps);
+    await tester.tap(maps);
+    await pumpUntil(tester, find.byKey(const Key('folder_row_Ортофотопланы')));
+    await tester.tap(find.byKey(const Key('folder_row_Ортофотопланы')));
+    for (var i = 0; i < 100 && fixture.services.explorerController.state.isLoading; i++) {
+      await tester.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 30)));
+      await tester.pump();
+    }
+    expect(fixture.services.explorerController.state.isLoading, isFalse);
+    expect(find.byKey(const Key('explorer_import_files')), findsOneWidget);
+    expect(fixture.services.explorerController.state.currentFolder, '$sharedPath/maps/orthophoto');
+    expect(Directory('$sharedPath/maps').existsSync(), isFalse);
+
+    expect(tester.getSize(find.byKey(const Key('media_create_folder'))), const Size(56, 56));
+    await tester.tap(find.byKey(const Key('media_create_folder')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const Key('marker_type_folder')));
+    await tester.pumpAndSettle();
+    await tester.runAsync(() => tester.tap(find.byKey(const Key('new_folder_ok'))));
+    await pumpUntil(tester, find.textContaining(RegExp(r'Ортофотопланы / \d{4}-\d{2}-\d{2}')));
+    final created = fixture.services.explorerController.state.currentFolder!;
+    expect(created, startsWith('$sharedPath/maps/orthophoto/'));
+    expect(created, matches(r'/\d{4}-\d{2}-\d{2}, \d{2}-\d{2}-\d{2}$'));
+    expect(Directory(created).existsSync(), isTrue);
   });
 
   test('formatBytes', () {

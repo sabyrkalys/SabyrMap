@@ -1,9 +1,9 @@
 import 'package:app/icons/icon_library_scanner.dart';
+import 'package:app/settings/settings_model.dart';
 import 'package:app/waypoints/waypoint_color.dart';
 import 'package:app/waypoints/waypoint_form_sheet.dart';
 import 'package:app/landmarks/explorer/listing/landmark_item.dart';
 import 'package:app/landmarks/models/landmark_type.dart';
-import 'package:app/waypoints/waypoint_types.dart';
 import 'package:file/memory.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -27,6 +27,7 @@ Widget _harness(
   ValueChanged<WaypointFormResult?> onResult, {
   LandmarkItem? existing,
   IconLibraryScanner? iconScanner,
+  int markerColorArgb = DisplaySettings.defaultMarkerColorArgb,
 }) {
   return MaterialApp(
     home: Scaffold(
@@ -34,7 +35,12 @@ Widget _harness(
         builder: (context) => ElevatedButton(
           onPressed: () async {
             onOpen();
-            final result = await showWaypointFormSheet(context, existing: existing, iconScanner: iconScanner);
+            final result = await showWaypointFormSheet(
+              context,
+              existing: existing,
+              iconScanner: iconScanner,
+              markerColorArgb: markerColorArgb,
+            );
             onResult(result);
           },
           child: const Text('Open'),
@@ -94,17 +100,18 @@ void main() {
     expect(result, isNull);
   });
 
-  testWidgets('swatch defaults to the selected type color when no override is set', (tester) async {
-    await tester.pumpWidget(_harness(() {}, (_) {}));
+  testWidgets('a generic waypoint previews the configured placemark color', (tester) async {
+    const configured = 0x8031AB38;
+    await tester.pumpWidget(_harness(() {}, (_) {}, markerColorArgb: configured));
     await tester.tap(find.text('Open'));
     await tester.pumpAndSettle();
 
     final swatch = tester.widget<Container>(find.byKey(const Key('waypoint_color_swatch')));
     final decoration = swatch.decoration as BoxDecoration;
-    expect(decoration.color, colorFromHex(waypointTypeColors[defaultWaypointType]!));
+    expect(decoration.color, const Color(configured));
   });
 
-  testWidgets('falls back to the default type color for an unrecognized waypoint type', (tester) async {
+  testWidgets('falls back to the configured placemark color for an unrecognized type', (tester) async {
     final existing = _existingWaypoint(kind: 'not-a-real-type', description: null);
     await tester.pumpWidget(_harness(() {}, (_) {}, existing: existing));
     await tester.tap(find.text('Open'));
@@ -112,7 +119,7 @@ void main() {
 
     final swatch = tester.widget<Container>(find.byKey(const Key('waypoint_color_swatch')));
     final decoration = swatch.decoration as BoxDecoration;
-    expect(decoration.color, colorFromHex(waypointTypeColors[defaultWaypointType]!));
+    expect(decoration.color, const Color(DisplaySettings.defaultMarkerColorArgb));
   });
 
   testWidgets('picking a color in the dialog carries it into the form result', (tester) async {
@@ -132,12 +139,8 @@ void main() {
     await tester.tap(find.byKey(const Key('waypoint_save_button')));
     await tester.pumpAndSettle();
 
-    // Tapping "Select" without changing the picker's initial selection keeps
-    // it at the effective default it was seeded with -- this asserts the
-    // round trip works, not a specific chosen hue (see Task 8 Step 3 note on
-    // why the exact seeded value is `waypointTypeColors[defaultWaypointType]`
-    // for a new waypoint).
-    expect(result!.color, waypointTypeColors[defaultWaypointType]);
+    // Confirming without edits saves the color initially shown by the picker.
+    expect(result!.color, colorToHex(const Color(DisplaySettings.defaultMarkerColorArgb)));
   });
 
   testWidgets('reset to default clears a previously-picked color', (tester) async {
@@ -184,7 +187,7 @@ void main() {
     await tester.pumpAndSettle();
 
     expect(result!.type, 'water');
-    expect(result!.color, waypointTypeColors[defaultWaypointType]);
+    expect(result!.color, colorToHex(const Color(DisplaySettings.defaultMarkerColorArgb)));
   });
 
   testWidgets('picking a raster icon hides the color swatch', (tester) async {

@@ -4,6 +4,8 @@ import 'package:flutter/material.dart';
 import 'package:flutter/rendering.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../../settings/settings_model.dart';
+import '../geo_utils.dart';
 import '../screens/layers_panel.dart' show onScreenPanelBackground;
 
 /// Высота шторки на экране, dp (0 — шторки нет): над ней встаёт нижнее
@@ -63,6 +65,7 @@ class SetPanel extends StatelessWidget {
     required this.onSearch,
     required this.onFinish,
     this.lengthMeters,
+    this.units = const UnitSettings(),
     this.onDelete,
     this.drawing,
     this.onDrawingChanged,
@@ -78,6 +81,7 @@ class SetPanel extends StatelessWidget {
 
   /// Длина маршрута — рядом с числом точек; null — у набора её нет.
   final double? lengthMeters;
+  final UnitSettings units;
 
   /// «Удалить»: убирает последнюю точку; кнопка видна, пока точки есть.
   final VoidCallback? onDelete;
@@ -99,12 +103,11 @@ class SetPanel extends StatelessWidget {
   }
 
   /// «0 точ.», «12 точ.»; с длиной маршрута — «4 точ.   775 м».
-  static String countLabel(int n, [double? meters]) =>
-      meters == null || n < 2 ? '$n точ.' : '$n точ.   ${formatLength(meters)}';
+  static String countLabel(int n, [double? meters, UnitSettings units = const UnitSettings()]) =>
+      meters == null || n < 2 ? '$n точ.' : '$n точ.   ${formatLength(meters, units)}';
 
   /// «775 м», «2,35 км».
-  static String formatLength(double meters) =>
-      meters < 1000 ? '${meters.round()} м' : '${(meters / 1000).toStringAsFixed(2).replaceAll('.', ',')} км';
+  static String formatLength(double meters, [UnitSettings units = const UnitSettings()]) => formatDistance(meters, units);
 
   /// Высота системных кнопок внизу, dp — у самого окна: в карте нижний
   /// отступ MediaQuery занят нижним меню. Кнопки обычно спрятаны
@@ -166,7 +169,7 @@ class SetPanel extends StatelessWidget {
                 Padding(
                   padding: const EdgeInsets.symmetric(vertical: 8),
                   child: Text(
-                    countLabel(pointCount, lengthMeters),
+                    countLabel(pointCount, lengthMeters, units),
                     key: const Key('set_panel_count'),
                     textAlign: TextAlign.center,
                     style: const TextStyle(fontSize: 15, color: Color(0xFF616161)),
@@ -263,7 +266,7 @@ class SetPanel extends StatelessWidget {
       style: TextStyle(fontSize: 13, fontWeight: FontWeight.w600, color: Color(0xFF616161), letterSpacing: 0.5),
     ),
     const SizedBox(height: 6),
-    _statRow('Длина', formatLength(lengthMeters ?? 0), const Key('set_panel_length')),
+    _statRow('Длина', formatLength(lengthMeters ?? 0, units), const Key('set_panel_length')),
     // Высот у точек пути нет (не с чего взять) — подъём и спуск не считаются.
     _statRow('Подъём/Спуск', 'нет данных о высотах', const Key('set_panel_climb')),
   ];

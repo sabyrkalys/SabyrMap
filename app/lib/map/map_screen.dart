@@ -1,35 +1,54 @@
 import 'dart:async';
-import 'dart:math' show Point, cos, pi, pow;
+import '../auth/sign_in_sheet.dart';
+import 'dart:io' show Platform;
+import 'dart:math' show Point, cos, ln2, log, pi, pow;
+import 'dart:typed_data';
 
-import 'package:flutter/gestures.dart' show kTouchSlop;
 import 'package:flutter/material.dart';
-import 'package:flutter/services.dart' show MethodChannel;
+import 'package:flutter/services.dart'
+    show MethodChannel, EventChannel, MissingPluginException, PlatformException, Clipboard, ClipboardData;
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:maplibre_gl/maplibre_gl.dart';
 
 import '../app/landmark_services_provider.dart';
-import '../explorer/item_menu/item_context_menu.dart';
+import '../explorer/details/landmark_details_screen.dart';
+import '../explorer/details/map_landmark_sheet.dart';
 import '../landmarks/index/landmark_index.dart';
+import '../landmarks/explorer/listing/landmark_item.dart';
 import '../landmarks/composite/distance/haversine.dart';
 import '../landmarks/composite/edit_mode/edit_commands.dart';
 import '../landmarks/composite/edit_mode/edit_mode_controller.dart';
 import '../landmarks/models/landmark_file.dart';
 import '../landmarks/on_screen/on_screen_registry.dart';
 import '../config.dart';
+import '../settings/settings_model.dart';
+import '../settings/settings_service.dart';
+import '../l10n/app_localizations.dart';
+import '../maps/calibration/picture_calibration_panel.dart';
+import '../maps/calibration/picture_calibration_request.dart';
+import '../settings/target_line_style_bridge.dart';
+import '../settings/settings_screen.dart';
+import '../widgets/quick_entrance.dart';
 import '../icons/icon_image_cache.dart';
 import '../icons/icon_library_scanner.dart';
 import 'attribution_bar.dart';
 import 'models/map_models.dart';
 import 'catalog/catalog_repository.dart';
 import 'crosshair_menu.dart';
+import 'circular_scale.dart';
 import '../home/home_nav_scope.dart';
 import 'drawing/drawing_actions.dart';
 import 'drawing/drawing_bar.dart';
 import 'drawing/set_panel.dart';
 import 'drawing/shape_dialogs.dart';
 import 'info_panel.dart';
+import 'geo_utils.dart';
+import 'coordinate_grid.dart';
 import 'landmark_layer.dart';
 import 'map_bearing.dart';
+import 'map_landmark_picker.dart';
+import 'map_touch_transform.dart';
+import 'target_menu_positioner.dart';
 import 'map_camera_store.dart';
 import 'map_crosshair.dart';
 import 'map_overlays.dart';
@@ -50,8 +69,10 @@ import 'state/map_viewport.dart';
 import '../menu/menu_toggles.dart';
 import '../tracks/track_models.dart';
 import '../tracks/track_recording_controller.dart';
-import '../waypoints/waypoint_actions.dart';
+import '../tracks/trip_computer.dart';
 import '../waypoints/waypoint_create_action.dart';
+import '../waypoints/waypoint_media.dart';
+import '../waypoints/waypoint_dialog/waypoint_data.dart';
 
 const String _recordingLineKey = '__recording__';
 
@@ -88,17 +109,274 @@ class MapScreen extends ConsumerStatefulWidget {
 
 class _MapScreenState extends ConsumerState<MapScreen> {
   MapLibreMapController? _controller;
+  bool _gridReady = false;
+  bool _gridRunning = false;
+  bool _gridDirty = false;
+  int _gridGeneration = 0;
+  Future<void> _gridAttachQueue = Future.value();
+  Future<void> _gridVisibilityQueue = Future.value();
+  static const _gridPrimary = 'sabyr-coordinate-grid-primary';
+  static const _gridSecondary = 'sabyr-coordinate-grid-secondary';
+  static const _gridLayerSuffixes = ['axis-label', 'square-label', 'label', 'line', 'outline'];
+  static const _emptyGrid = <String, dynamic>{'type': 'FeatureCollection', 'features': <dynamic>[]};
+
+  void _queueCoordinateGridAttach(MapLibreMapController controller, int generation) {
+    _gridAttachQueue = _gridAttachQueue.catchError((Object _) {}).then((_) async {
+      if (!mounted || generation != _gridGeneration) return;
+      await _attachCoordinateGrid(controller, generation);
+    });
+  }
+
+  Future<void> _attachCoordinateGrid(MapLibreMapController controller, int generation) async {
+    try {
+      final existingLayers = await controller.getLayerIds();
+      for (final source in [_gridSecondary, _gridPrimary]) {
+        for (final suffix in _gridLayerSuffixes) {
+          final id = '$source-$suffix';
+          if (existingLayers.contains(id)) await controller.removeLayer(id);
+        }
+      }
+      final sources = await controller.getSourceIds();
+      for (final source in [_gridPrimary, _gridSecondary]) {
+        if (sources.contains(source)) await controller.removeSource(source);
+      }
+      if (!mounted || generation != _gridGeneration) return;
+      await controller.addGeoJsonSource(_gridPrimary, _emptyGrid);
+      await controller.addGeoJsonSource(_gridSecondary, _emptyGrid);
+      await controller.addLineLayer(
+        _gridPrimary,
+        '$_gridPrimary-outline',
+        const LineLayerProperties(lineColor: '#202020', lineWidth: 0.6, lineOpacity: 0.42),
+        filter: const [
+          '==',
+          ['get', 'major'],
+          false,
+        ],
+        enableInteraction: false,
+      );
+      await controller.addLineLayer(
+        _gridPrimary,
+        '$_gridPrimary-line',
+        const LineLayerProperties(lineColor: '#202020', lineWidth: 1.0, lineOpacity: 0.75),
+        filter: const [
+          '==',
+          ['get', 'major'],
+          true,
+        ],
+        enableInteraction: false,
+      );
+      await controller.addLineLayer(
+        _gridSecondary,
+        '$_gridSecondary-outline',
+        const LineLayerProperties(lineColor: '#202020', lineWidth: 0.6, lineOpacity: 0.42),
+        filter: const [
+          '==',
+          ['get', 'major'],
+          false,
+        ],
+        enableInteraction: false,
+      );
+      await controller.addLineLayer(
+        _gridSecondary,
+        '$_gridSecondary-line',
+        const LineLayerProperties(lineColor: '#202020', lineWidth: 1.0, lineOpacity: 0.75),
+        filter: const [
+          '==',
+          ['get', 'major'],
+          true,
+        ],
+        enableInteraction: false,
+      );
+      for (final source in [_gridPrimary, _gridSecondary]) {
+        const color = '#202020';
+        await controller.addSymbolLayer(
+          source,
+          '$source-label',
+          SymbolLayerProperties(
+            symbolPlacement: 'line',
+            textField: const ['get', 'label'],
+            textFont: const ['Noto Sans Regular'],
+            textSize: 6,
+            textColor: color,
+            textIgnorePlacement: true,
+            textHaloColor: '#FFFFFF',
+            textHaloWidth: 0.7,
+          ),
+          filter: const [
+            'all',
+            [
+              '==',
+              ['geometry-type'],
+              'LineString',
+            ],
+            [
+              '!=',
+              ['get', 'axisLabel'],
+              true,
+            ],
+          ],
+          enableInteraction: false,
+        );
+        await controller.addSymbolLayer(
+          source,
+          '$source-axis-label',
+          SymbolLayerProperties(
+            textField: const ['get', 'label'],
+            textFont: const ['Noto Sans Regular'],
+            textSize: 6,
+            textColor: color,
+            textIgnorePlacement: true,
+            textHaloColor: '#FFFFFF',
+            textHaloWidth: 0.7,
+            textRotate: const ['get', 'rotation'],
+            textRotationAlignment: 'map',
+            textOffset: const [0, -0.6],
+          ),
+          filter: const [
+            'all',
+            [
+              '==',
+              ['geometry-type'],
+              'Point',
+            ],
+            [
+              '==',
+              ['get', 'axisLabel'],
+              true,
+            ],
+          ],
+          enableInteraction: false,
+        );
+        await controller.addSymbolLayer(
+          source,
+          '$source-square-label',
+          SymbolLayerProperties(
+            textField: const ['get', 'label'],
+            textFont: const ['Noto Sans Regular'],
+            textSize: 7,
+            textColor: color,
+            textIgnorePlacement: true,
+            textHaloColor: '#FFFFFF',
+            textHaloWidth: 1.2,
+          ),
+          filter: const [
+            'all',
+            [
+              '==',
+              ['geometry-type'],
+              'Point',
+            ],
+            [
+              '!=',
+              ['get', 'axisLabel'],
+              true,
+            ],
+          ],
+          enableInteraction: false,
+        );
+      }
+      if (!mounted || generation != _gridGeneration) return;
+      _gridReady = true;
+      if (_hideDuringPress) _syncGridVisibility();
+      _requestCoordinateGrid();
+    } catch (error) {
+      debugPrint('Coordinate grid could not be attached: $error');
+    }
+  }
+
+  void _syncGridVisibility() {
+    final controller = _controller;
+    if (controller == null || !_gridReady) return;
+    final generation = _gridGeneration;
+    _gridVisibilityQueue = _gridVisibilityQueue.then((_) async {
+      if (!mounted || generation != _gridGeneration) return;
+      final visible = !_hideDuringPress;
+      try {
+        await Future.wait([
+          for (final source in [_gridPrimary, _gridSecondary])
+            for (final suffix in _gridLayerSuffixes) controller.setLayerVisibility('$source-$suffix', visible),
+        ]);
+      } catch (error) {
+        debugPrint('Coordinate grid visibility could not be updated: $error');
+      }
+    });
+  }
+
+  void _requestCoordinateGrid() {
+    _gridDirty = true;
+    if (!_gridReady || _gridRunning || !mounted) return;
+    _gridRunning = true;
+    unawaited(_updateCoordinateGrid());
+  }
+
+  Future<void> _updateCoordinateGrid() async {
+    try {
+      while (_gridDirty && mounted && _gridReady) {
+        _gridDirty = false;
+        final controller = _controller;
+        if (controller == null) break;
+        final generation = _gridGeneration;
+        final settings = _settings.value.display;
+        final showPrimary = settings.coordinateGridVisible;
+        final showSecondary = settings.secondaryCoordinateGridVisible && settings.additionalCoordinateSystem != 'none';
+        var primary = _emptyGrid;
+        var secondary = _emptyGrid;
+        if (showPrimary || showSecondary) {
+          final bounds = await controller.getVisibleRegion();
+          final center = controller.cameraPosition?.target;
+          if (center == null || generation != _gridGeneration || !mounted) continue;
+          if (showPrimary) {
+            primary = coordinateGrid(
+              bounds,
+              center,
+              settings.coordinateSystem,
+              density: settings.gridDensity,
+              showAuxiliaryLabels: settings.gridAuxiliaryLabels,
+            );
+          }
+          if (showSecondary) {
+            secondary = coordinateGrid(
+              bounds,
+              center,
+              settings.additionalCoordinateSystem,
+              density: settings.gridDensity,
+              showAuxiliaryLabels: settings.gridAuxiliaryLabels,
+            );
+          }
+        }
+        await controller.setGeoJsonSource(_gridPrimary, primary);
+        if (generation != _gridGeneration || !mounted) continue;
+        await controller.setGeoJsonSource(_gridSecondary, secondary);
+      }
+    } catch (error) {
+      debugPrint('Coordinate grid could not be updated: $error');
+    } finally {
+      _gridRunning = false;
+      if (_gridDirty && _gridReady && mounted) _requestCoordinateGrid();
+    }
+  }
+
+  VoidCallback? _settingsEditorBack;
 
   // Loading bar: on from a camera move or style load until MapLibre reports
   // the map idle (everything visible is drawn).
   bool _mapBusy = false;
   bool _prefetchConfigured = false;
+  MapDetailLevel? _requestedDetailLevel;
+  MapDetailLevel? _temporaryDetailLevel;
+  late MapDetailLevel _permanentDetailLevel;
   static const _mapChannel = MethodChannel('sabyrmap/map');
+  static const _targetGeometryChannel = EventChannel('app/target_line/geometry');
+  late final SettingsService _settings;
+  StreamSubscription<dynamic>? _geometrySubscription;
+  final ValueNotifier<Map<dynamic, dynamic>?> _targetGeometry = ValueNotifier(null);
   // Метки из индекса — слоем стиля карты (LandmarkLayer). Перерисовка —
   // только когда метки или их видимость менялись: запись трека тоже идёт
   // через общий _requestSync, и без флага каждая точка GPS заново
   // отправляла бы на карту все метки.
   LandmarkLayer? _landmarkLayer;
+  late DisplaySettings _landmarkDisplay;
+  late UnitSettings _landmarkUnits;
   bool _landmarksDirty = true;
   late final LandmarkIndex _landmarkIndex;
 
@@ -136,8 +414,8 @@ class _MapScreenState extends ConsumerState<MapScreen> {
       await controller.addImage(name, bytes);
     },
     // Rendered in physical pixels for this screen (see kIconLogicalSize).
-    render: (icon, colorHex) =>
-        renderIconBytes(icon, colorHex, size: iconCanvasPixels(View.of(context).devicePixelRatio), glow: true),
+    render: (icon, colorHex, {effects}) =>
+        renderIconBytes(icon, colorHex, size: iconCanvasPixels(View.of(context).devicePixelRatio), effects: effects),
   );
   final IconLibraryScanner _iconLibraryScanner = IconLibraryScanner();
   // Cached so a landmark sync doesn't rescan the device folder for every
@@ -174,11 +452,7 @@ class _MapScreenState extends ConsumerState<MapScreen> {
   @visibleForTesting
   set debugZoom(double zoom) => _cameraZoom = zoom;
 
-  // Live camera centre, tracked only while a target is set so the distance
-  // label follows a drag without rebuilding on every frame otherwise.
-  LatLng? _liveCenter;
-  // Live camera for the «Задать цель» distance plate beside the crosshair
-  // (the line and dot themselves are MainActivity's TargetLine).
+  // Live camera for the drawing leg's distance and bearing.
   final ValueNotifier<CameraPosition?> _liveCamera = ValueNotifier(null);
   // Crosshair position for the info panel's X/Y, every camera frame. A
   // notifier, so only the panel rebuilds while the map moves.
@@ -205,6 +479,16 @@ class _MapScreenState extends ConsumerState<MapScreen> {
   @override
   void initState() {
     super.initState();
+    _settings = ref.read(settingsServiceProvider)..addListener(_onTargetSettingsChanged);
+    _permanentDetailLevel = _settings.value.display.mapDetailLevel;
+    _landmarkDisplay = _settings.value.display;
+    _landmarkUnits = _settings.value.units;
+    ref.read(targetLineStyleBridgeProvider);
+    if (Platform.isAndroid) {
+      _geometrySubscription = _targetGeometryChannel.receiveBroadcastStream().listen((event) {
+        if (event is Map && mounted) _targetGeometry.value = event;
+      }, onError: (Object _) {});
+    }
     _recordingController = ref.read(trackRecordingControllerProvider.notifier);
     _onScreen = ref.read(onScreenRegistryProvider)..addListener(_onLandmarksChanged);
     _landmarkIndex = ref.read(landmarkServicesProvider).index..addListener(_onLandmarksChanged);
@@ -288,6 +572,9 @@ class _MapScreenState extends ConsumerState<MapScreen> {
         _recordingController.stop();
       } catch (_) {}
     });
+    _settings.removeListener(_onTargetSettingsChanged);
+    unawaited(_geometrySubscription?.cancel());
+    _targetGeometry.dispose();
     _panelCenter.dispose();
     _liveCamera.dispose();
     super.dispose();
@@ -295,9 +582,10 @@ class _MapScreenState extends ConsumerState<MapScreen> {
 
   void _onMapCreated(MapLibreMapController controller) {
     _controller = controller;
+    _requestedDetailLevel = null;
+    unawaited(_syncMapDetailLevel());
     _mapBearing.attach(() => _controller?.animateCamera(CameraUpdate.bearingTo(0)));
     _landmarkLayer = LandmarkLayer(controller);
-    controller.onFeatureTapped.add(_onFeatureTapped);
     ref.read(mapViewportProvider.notifier).register(() async {
       final c = _controller;
       if (c == null) return null;
@@ -343,15 +631,17 @@ class _MapScreenState extends ConsumerState<MapScreen> {
     if (controller == null || zoom == null || !ref.read(mapLayersProvider).orthophotosOn) return;
     try {
       final visible = await controller.getVisibleRegion();
-      final result = await ref.read(mapLayersProvider.notifier).updateOrthophotos(
-        GeoBox(
-          west: visible.southwest.longitude,
-          south: visible.southwest.latitude,
-          east: visible.northeast.longitude,
-          north: visible.northeast.latitude,
-        ),
-        zoom,
-      );
+      final result = await ref
+          .read(mapLayersProvider.notifier)
+          .updateOrthophotos(
+            GeoBox(
+              west: visible.southwest.longitude,
+              south: visible.southwest.latitude,
+              east: visible.northeast.longitude,
+              north: visible.northeast.latitude,
+            ),
+            zoom,
+          );
       if (!result.ok && mounted) {
         ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(result.problems.join('\n'))));
       }
@@ -376,14 +666,7 @@ class _MapScreenState extends ConsumerState<MapScreen> {
       ref.read(neighborPrefetcherProvider).cancel();
     }
     final zoomChanged = (position.zoom - _cameraZoom).abs() >= 0.1;
-    final hasTarget = ref.read(mapTargetProvider).point != null;
-    if (!zoomChanged && !hasTarget) return;
-    if (mounted) {
-      setState(() {
-        if (zoomChanged) _cameraZoom = position.zoom;
-        if (hasTarget) _liveCenter = position.target;
-      });
-    }
+    if (zoomChanged && mounted) setState(() => _cameraZoom = position.zoom);
   }
 
   // The crosshair watches raw pointers without taking part in gestures, so
@@ -391,62 +674,337 @@ class _MapScreenState extends ConsumerState<MapScreen> {
   // single-finger tap that doesn't move opens or closes the card; this works
   // even when the map style (and with it MapLibre's own tap handling) has
   // not loaded.
-  static const Duration _crosshairTapTimeout = Duration(milliseconds: 500);
-  final Map<int, (Offset, Duration)> _crosshairPointers = {};
-  bool _crosshairMultiTouch = false;
+  Offset? _targetMenuAnchor;
+  bool _hideDuringPress = false;
+  bool _detailDuringPress = false;
+  MapDetailLevel? _detailBeforePress;
+  bool _longPressActionRunning = false;
+  Offset? _longPressAnchor;
+  LatLng? _longPressPoint;
+  bool _longPressMenu = false;
+  bool _measuring = false;
+  int _measurementRevision = 0;
+  int _measurementSession = 0;
+  bool _projectionBusy = false;
+  (Offset, bool)? _pendingProjection;
+  Offset? _pendingMeasurement;
+  bool _measurementPending = false;
+  bool _measurementSending = false;
 
-  // Карточка была открыта, когда палец коснулся прицела: это касание её
-  // закрывает (барьер ловит его первым), а не открывает снова.
-  bool _menuOpenAtDown = false;
-
-  void _onCrosshairPointerDown(PointerDownEvent event) {
-    if (_crosshairPointers.isEmpty) _menuOpenAtDown = ref.read(crosshairMenuOpenProvider);
-    _crosshairPointers[event.pointer] = (event.position, event.timeStamp);
-    if (_crosshairPointers.length > 1) _crosshairMultiTouch = true;
+  void _sendMeasurement(Offset? position) {
+    _pendingMeasurement = position;
+    _measurementPending = true;
+    if (_measurementSending) return;
+    unawaited(_drainMeasurement());
   }
 
-  void _onCrosshairPointerUp(PointerUpEvent event) {
-    final down = _crosshairPointers.remove(event.pointer);
-    final multiTouch = _crosshairMultiTouch;
-    // Это касание закрыло меню или карточку — второй раз её не открывает.
-    if (MapTouchGuard.isConsumed(event.pointer)) {
-      if (_crosshairPointers.isEmpty) _crosshairMultiTouch = false;
+  Future<void> _drainMeasurement() async {
+    _measurementSending = true;
+    try {
+      while (_measurementPending) {
+        final position = _pendingMeasurement;
+        _measurementPending = false;
+        await _mapChannel.invokeMethod<void>(
+          'setMeasurement',
+          position == null ? null : {'x': position.dx, 'y': position.dy},
+        );
+      }
+    } on MissingPluginException {
+      // The map is unavailable on this platform.
+    } on PlatformException catch (error) {
+      debugPrint('Measurement line: $error');
+    } finally {
+      _measurementSending = false;
+    }
+  }
+
+  void _clearLongPress() {
+    _measurementRevision++;
+    _measurementSession++;
+    _pendingProjection = null;
+    _sendMeasurement(null);
+    if (!mounted) return;
+    setState(() {
+      _longPressAnchor = null;
+      _longPressPoint = null;
+      _longPressMenu = false;
+      _measuring = false;
+    });
+  }
+
+  Future<void> _updateLongPress(Offset position, {bool measuring = false, bool finish = false}) async {
+    if (_controller == null || !mounted) return;
+    final revision = ++_measurementRevision;
+    if (measuring) {
+      _sendMeasurement(position);
+    }
+    setState(() {
+      _longPressAnchor = position;
+      _measuring = measuring && !finish;
+      _longPressMenu = false;
+    });
+    _pendingProjection = (position, finish);
+    if (_projectionBusy) return;
+    _projectionBusy = true;
+    try {
+      while (mounted && _pendingProjection != null) {
+        final (nextPosition, nextFinish) = _pendingProjection!;
+        final requestedRevision = _measurementRevision;
+        final session = _measurementSession;
+        _pendingProjection = null;
+        final ratio = MediaQuery.devicePixelRatioOf(context);
+        final point = await _controller!.toLatLng(Point(nextPosition.dx * ratio, nextPosition.dy * ratio));
+        if (!mounted || session != _measurementSession || _longPressAnchor == null) continue;
+        if (nextFinish && requestedRevision != _measurementRevision) continue;
+        setState(() {
+          _longPressPoint = point;
+          _longPressMenu = nextFinish;
+        });
+        if (nextFinish) {
+          _sendMeasurement(null);
+        }
+      }
+    } on PlatformException catch (error) {
+      debugPrint('Long press projection failed: $error');
+    } on MissingPluginException {
+      // The map is unavailable on this platform.
+    } finally {
+      _projectionBusy = false;
+    }
+    // Invalidating a request also prevents a late result reopening a closed menu.
+    if (revision != _measurementRevision) return;
+  }
+
+  bool _landmarkPickerOpen = false;
+  List<LandmarkItem> _crosshairLandmarks = const [];
+  int _landmarkTapRevision = 0;
+
+  Future<List<LandmarkItem>> _landmarksAt(Offset position) async {
+    final controller = _controller;
+    if (controller == null || !(_landmarkLayer?.isAttached ?? false)) return const [];
+    final ratio = MediaQuery.devicePixelRatioOf(context);
+    try {
+      final features = await controller.queryRenderedFeaturesInRect(
+        Rect.fromCircle(center: position * ratio, radius: const GestureConfig().targetHitRadius * ratio),
+        LandmarkLayer.tappableLayerIds.toList(growable: false),
+        null,
+      );
+      if (!mounted) return const [];
+      return [
+        for (final path in tappedLandmarkPaths(features))
+          if (_landmarkIndex.byPath(path) case final item?
+              when _onScreen.isVisible(item.path) && _onScreen.isVisible(item.filePath))
+            item,
+      ];
+    } on PlatformException catch (error) {
+      debugPrint('Landmark hit test failed: $error');
+      return const [];
+    } on MissingPluginException {
+      return const [];
+    }
+  }
+
+  Future<void> _onMapTap(PointerUpEvent event) async {
+    if (!mounted || MapTouchGuard.isConsumed(event.pointer) || _landmarkPickerOpen) return;
+    final revision = ++_landmarkTapRevision;
+    if (_longPressAnchor != null) {
+      _clearLongPress();
       return;
     }
-    if (_crosshairPointers.isEmpty) _crosshairMultiTouch = false;
-    if (down == null || multiTouch) return;
-    final (position, time) = down;
-    if ((event.position - position).distance > kTouchSlop) return;
-    if (event.timeStamp - time > _crosshairTapTimeout) return;
-    // Путь и область: нажатие на прицел ставит точку. У маршрута и набора
-    // точки ставит «+ Путевая точка» в шторке, а прицел открывает свою
-    // обычную карточку.
-    if (_drawing && !SetPanel.isActive(_editMode)) {
-      _addDrawingPoint();
+    final renderBox = context.findRenderObject();
+    final size = renderBox is RenderBox ? renderBox.size : MediaQuery.sizeOf(context);
+    final center = Offset(size.width / 2, size.height / 2);
+    if ((event.localPosition - center).distance <= 24) {
+      if (_drawing && !SetPanel.isActive(_editMode)) {
+        _addDrawingPoint();
+      } else {
+        setState(() {
+          _targetMenuAnchor = null;
+          _crosshairLandmarks = const [];
+        });
+        ref.read(crosshairMenuOpenProvider.notifier).toggle();
+        if (ref.read(crosshairMenuOpenProvider)) {
+          final hits = await _landmarksAt(center);
+          if (mounted && revision == _landmarkTapRevision && ref.read(crosshairMenuOpenProvider) && hits.isNotEmpty) {
+            setState(() => _crosshairLandmarks = hits);
+          }
+        }
+      }
       return;
     }
-    if (_menuOpenAtDown) {
-      ref.read(crosshairMenuOpenProvider.notifier).close();
-    } else {
-      ref.read(crosshairMenuOpenProvider.notifier).toggle();
-    }
-  }
-
-  void _onCrosshairPointerCancel(PointerCancelEvent event) {
-    _crosshairPointers.remove(event.pointer);
-    if (_crosshairPointers.isEmpty) _crosshairMultiTouch = false;
-  }
-
-  /// The «Задать цель» line and dot are drawn natively (MainActivity's
-  /// TargetLine), which moves the line's crosshair end with the map in the
-  /// same frame. Hidden with «Линия к цели» off.
-  Future<void> _syncTarget() async {
     final target = ref.read(mapTargetProvider).point;
-    final show = target != null && ref.read(menuTogglesProvider)[MenuToggle.waypointsTargetLine]!;
+    final controller = _controller;
+    if (target != null && controller != null && !(_drawing && !SetPanel.isActive(_editMode))) {
+      final pixelRatio = MediaQuery.devicePixelRatioOf(context);
+      try {
+        final point = await controller.toScreenLocation(target);
+        if (!mounted ||
+            revision != _landmarkTapRevision ||
+            MapTouchGuard.isConsumed(event.pointer) ||
+            ref.read(mapTargetProvider).point != target) {
+          return;
+        }
+        final targetPosition = Offset(point.x.toDouble() / pixelRatio, point.y.toDouble() / pixelRatio);
+        if ((event.localPosition - targetPosition).distance <= const GestureConfig().targetHitRadius) {
+          setState(() => _targetMenuAnchor = targetPosition);
+          ref.read(crosshairMenuOpenProvider.notifier).open();
+          return;
+        }
+      } on PlatformException catch (error) {
+        debugPrint('Target hit test failed: $error');
+      } on MissingPluginException {
+        // Map is not available on this platform.
+      }
+    }
+    final items = await _landmarksAt(event.localPosition);
+    if (!mounted || revision != _landmarkTapRevision || MapTouchGuard.isConsumed(event.pointer) || items.isEmpty) {
+      return;
+    }
+    final crosshair = renderBox is RenderBox ? renderBox.localToGlobal(center) : center;
+    await _openLandmarks(items, event.position, crosshair);
+  }
+
+  void _onMapLongPress(Offset position) {
+    final display = _settings.value.display;
+    _hideDuringPress = display.longPressMapOnly;
+    if (_hideDuringPress) {
+      ref.read(mapTemporaryHudHiddenProvider.notifier).set(true);
+      _syncGridVisibility();
+    }
+    if (display.longPressChangesDetail) {
+      _detailDuringPress = true;
+      _detailBeforePress = _temporaryDetailLevel;
+      _stepMapDetail(display.longPressDetailUp ? 1 : -1);
+    }
+    if (_hideDuringPress || _detailDuringPress || display.hasLongPressReleaseAction) return;
+    _measurementSession++;
+    ref.read(crosshairMenuOpenProvider.notifier).close();
+    unawaited(_updateLongPress(position));
+  }
+
+  void _restoreMapAfterLongPress() {
+    if (_hideDuringPress) {
+      _hideDuringPress = false;
+      ref.read(mapTemporaryHudHiddenProvider.notifier).set(false);
+      _syncGridVisibility();
+    }
+    if (_detailDuringPress) {
+      _detailDuringPress = false;
+      _temporaryDetailLevel = _detailBeforePress;
+      _detailBeforePress = null;
+      unawaited(_syncMapDetailLevel());
+    }
+  }
+
+  void _onMapLongPressEnd(Offset position) {
+    final display = _settings.value.display;
+    final hudWasHidden = _hideDuringPress;
+    final wasHeldAction = hudWasHidden || _detailDuringPress;
+    _restoreMapAfterLongPress();
+    if (display.hasLongPressReleaseAction) {
+      if (!_longPressActionRunning) unawaited(_runMapLongPressActions(display, hudWasHidden: hudWasHidden));
+    } else if (!wasHeldAction) {
+      unawaited(_updateLongPress(position, finish: true));
+    }
+  }
+
+  Future<void> _runMapLongPressActions(DisplaySettings display, {required bool hudWasHidden}) async {
+    _longPressActionRunning = true;
+    try {
+      final point = _controller?.cameraPosition?.target ?? ref.read(mapCrosshairProvider);
+      // Paint the restored controls before a capture can take the app offscreen.
+      if (hudWasHidden) await WidgetsBinding.instance.endOfFrame;
+      if (!mounted) return;
+      if (point != null) {
+        if (display.longPressTarget) {
+          final target = ref.read(mapTargetProvider);
+          if (target.point == null) {
+            ref.read(mapTargetProvider.notifier).setAt(point);
+          } else {
+            ref.read(mapTargetProvider.notifier).clear();
+          }
+        }
+        final container = ProviderScope.containerOf(context, listen: false);
+        final messenger = ScaffoldMessenger.of(context);
+        if (display.longPressWaypoint) {
+          await saveWaypoint(container, messenger, const WaypointData(), point);
+        }
+        if (mounted && (display.longPressPhoto || display.longPressAudio)) {
+          await createMediaWaypoint(context, photo: display.longPressPhoto, at: point);
+        }
+      }
+      if (mounted && display.longPressScreensaver) {
+        final t = AppLocalizations.of(context) ?? lookupAppLocalizations(const Locale('ru'));
+        await showGeneralDialog<void>(
+          context: context,
+          barrierColor: Colors.black,
+          transitionDuration: Duration.zero,
+          pageBuilder: (context, _, _) => Semantics(
+            button: true,
+            label: t.screensaverExit,
+            child: GestureDetector(
+              key: const Key('map_screensaver'),
+              behavior: HitTestBehavior.opaque,
+              onTap: () => Navigator.of(context).pop(),
+              child: const ColoredBox(color: Colors.black, child: SizedBox.expand()),
+            ),
+          ),
+        );
+      }
+    } finally {
+      _longPressActionRunning = false;
+    }
+  }
+
+  void _resetPerspective() {
+    final controller = _controller;
+    if (controller != null && (controller.cameraPosition?.tilt ?? 0) > 0) {
+      unawaited(controller.moveCamera(CameraUpdate.tiltTo(0)));
+    }
+  }
+
+  void _onTargetSettingsChanged() {
+    final display = _settings.value.display;
+    if (!display.perspectiveEnabled) _resetPerspective();
+    if (display.mapDetailLevel != _permanentDetailLevel || !display.zoomControls.holdDetail) {
+      _permanentDetailLevel = display.mapDetailLevel;
+      _temporaryDetailLevel = null;
+    }
+    final units = _settings.value.units;
+    final sizeChanged = _landmarkDisplay.markerSize != display.markerSize;
+    final paintChanged =
+        _landmarkDisplay.markerColorArgb != display.markerColorArgb ||
+        _landmarkDisplay.trackTimeBounds != display.trackTimeBounds ||
+        _landmarkDisplay.trackEvents != display.trackEvents ||
+        _landmarkDisplay.markerOutlines != display.markerOutlines ||
+        _landmarkDisplay.markerShadows != display.markerShadows ||
+        _landmarkUnits.distance != units.distance ||
+        _landmarkUnits.shortPrecision != units.shortPrecision;
+    _landmarkDisplay = display;
+    _landmarkUnits = units;
+    if (paintChanged) {
+      _onLandmarksChanged();
+    } else if (sizeChanged) {
+      _requestSync();
+    }
+    unawaited(_syncMapDetailLevel());
+    if (mounted) {
+      unawaited(_syncTarget());
+      _requestCoordinateGrid();
+    }
+  }
+
+  /// Keep the native line and projected label in sync with the current target.
+  Future<void> _syncTarget() async {
+    if (!mounted) return;
+    final target = ref.read(mapTargetProvider).point;
+    final settings = _settings.value;
     try {
       await _mapChannel.invokeMethod<int>('setTarget', {
-        if (show) 'lat': target.latitude,
-        if (show) 'lng': target.longitude,
+        if (target != null) 'lat': target.latitude,
+        if (target != null) 'lng': target.longitude,
+        'showLine': settings.line.visible,
+        'showLabel': settings.display.targetStatus,
       });
     } catch (_) {
       // Not on Android (tests, other platforms).
@@ -475,7 +1033,9 @@ class _MapScreenState extends ConsumerState<MapScreen> {
         if (source.id == baseId) base = source;
       }
     }
-    await ref.read(neighborPrefetcherProvider).onIdle(
+    await ref
+        .read(neighborPrefetcherProvider)
+        .onIdle(
           source: base,
           visible: visible,
           zoom: zoom,
@@ -496,6 +1056,54 @@ class _MapScreenState extends ConsumerState<MapScreen> {
     await ref.read(neighborPrefetcherProvider).cleanUpLeftovers();
   }
 
+  static double _detailShift(MapDetailLevel level) => log(MapDetailLevel.high.imageScale / level.imageScale) / ln2;
+
+  // Reverse the camera offset when showing the tile level. The scale bar
+  // still reflects the ground distance on screen at the actual camera zoom.
+  double _zoomForTileLevel(double zoom) => zoom + _detailShift(_requestedDetailLevel ?? _permanentDetailLevel);
+
+  double _zoomWithoutTemporaryDetail(double zoom) {
+    final applied = _requestedDetailLevel;
+    if (_temporaryDetailLevel == null || applied == null) return zoom;
+    return (zoom + _detailShift(applied) - _detailShift(_permanentDetailLevel)).clamp(0.0, mapMaxZoom);
+  }
+
+  Future<void> _syncMapDetailLevel({bool refreshLabels = false}) async {
+    final controller = _controller;
+    if (!Platform.isAndroid || !mounted || controller == null) return;
+    final level = _temporaryDetailLevel ?? _permanentDetailLevel;
+    final previous = _requestedDetailLevel;
+    if (level == previous && !refreshLabels) return;
+    _requestedDetailLevel = level;
+    // Opposite shifts to camera zoom and tile selection resize the map imagery
+    // around the current center. The saved camera already includes its zoom.
+    final shift = _detailShift(level);
+    try {
+      final maps = await _mapChannel.invokeMethod<int>('setMapDetailLevel', {
+        'shift': shift,
+        'resize': previous != null && previous != level,
+      });
+      if (maps != null && maps > 0) return;
+    } on PlatformException catch (error) {
+      debugPrint('Map detail level configuration failed: $error');
+    } on MissingPluginException {
+      // Android bridge unavailable.
+    }
+    if (mounted && identical(controller, _controller) && _requestedDetailLevel == level) {
+      _requestedDetailLevel = previous;
+    }
+  }
+
+  Future<void> _configureMapGestures() async {
+    try {
+      await _mapChannel.invokeMethod<int>('configureMapGestures');
+    } on MissingPluginException {
+      // Android-only gesture configuration.
+    } on PlatformException catch (error) {
+      debugPrint('Map gesture configuration failed: $error');
+    }
+  }
+
   void _onCameraIdle() {
     _movingToTrackEnd = false;
     final position = _controller?.cameraPosition;
@@ -508,16 +1116,26 @@ class _MapScreenState extends ConsumerState<MapScreen> {
       _cameraZoom = position.zoom;
     });
     ref.read(mapCrosshairProvider.notifier).set(position.target);
+    _requestCoordinateGrid();
     unawaited(_updateOrthophotos());
     if (_savedCameraLoaded && shouldPersistCamera(position, cameraRestored: _hasCenteredCamera)) {
-      ref.read(mapCameraStoreProvider).save(position).catchError((_) {});
+      final restoredZoom = _zoomWithoutTemporaryDetail(position.zoom);
+      final saved = restoredZoom == position.zoom
+          ? position
+          : CameraPosition(target: position.target, bearing: position.bearing, tilt: position.tilt, zoom: restoredZoom);
+      ref.read(mapCameraStoreProvider).save(saved).catchError((_) {});
     }
   }
 
   Future<void> _onStyleLoaded() async {
+    _gridReady = false;
+    final gridGeneration = ++_gridGeneration;
     _layerHost?.notifyStyleLoaded();
     if (mounted && !_mapBusy) setState(() => _mapBusy = true);
     _configurePrefetch();
+    // Prepare the Android camera bridge; reattaching on style reload is safe.
+    unawaited(_configureMapGestures());
+    unawaited(_syncMapDetailLevel(refreshLabels: true));
     final controller = _controller;
     if (!_layersAttached && controller != null) {
       _layersAttached = true;
@@ -541,8 +1159,9 @@ class _MapScreenState extends ConsumerState<MapScreen> {
     // unhandled async error and skip _maybeCenterCamera()/_requestSync()
     // below, silently leaving the map empty.
     try {
-      await _landmarkLayer?.attach();
+      await _landmarkLayer?.attach(display: _landmarkDisplay);
     } catch (_) {}
+    if (controller != null) _queueCoordinateGridAttach(controller, gridGeneration);
     unawaited(_syncDraft());
     _maybeCenterCamera();
     _requestSync();
@@ -659,9 +1278,7 @@ class _MapScreenState extends ConsumerState<MapScreen> {
   Future<void> _syncDraft() async {
     unawaited(_syncDrawingLeg());
     try {
-      await _landmarkLayer?.updateDraft(
-        _drawing ? _editMode.state.target!.object : ref.read(drawingPreviewProvider),
-      );
+      await _landmarkLayer?.updateDraft(_drawing ? _editMode.state.target!.object : ref.read(drawingPreviewProvider));
     } catch (_) {
       // Карта ещё не готова: черновик поставит следующая загрузка стиля.
     }
@@ -700,6 +1317,8 @@ class _MapScreenState extends ConsumerState<MapScreen> {
   Future<void> _runSync() async {
     _isSyncing = true;
     try {
+      await _landmarkLayer?.applyAppearance(_landmarkDisplay);
+      if (!mounted) return;
       await _syncLandmarks();
       await _syncLines();
       await _syncMyLocationCircle();
@@ -730,7 +1349,17 @@ class _MapScreenState extends ConsumerState<MapScreen> {
     try {
       final features = await services.geometry.featuresOf(items);
       services.geometry.retainOnly(services.index.items.map((i) => i.filePath));
-      await layer.update(features, _landmarkIconImage);
+      if (!mounted) return;
+      final labels = AppLocalizations.of(context) ?? lookupAppLocalizations(const Locale('ru'));
+      final display = _landmarkDisplay;
+      await layer.update(
+        features,
+        (fileName, colorHex) => _landmarkIconImage(fileName, colorHex, display),
+        display: display,
+        units: _landmarkUnits,
+        labels: labels,
+        devicePixelRatio: View.of(context).devicePixelRatio,
+      );
     } catch (_) {
       _landmarksDirty = true;
       rethrow;
@@ -739,9 +1368,14 @@ class _MapScreenState extends ConsumerState<MapScreen> {
 
   /// Картинка значка [fileName] цвета [colorHex] в стиле карты; null —
   /// файла значка на устройстве нет.
-  Future<String?> _landmarkIconImage(String fileName, String colorHex) async {
+  Future<String?> _landmarkIconImage(String fileName, String colorHex, DisplaySettings display) async {
     final iconFile = await _resolveIconFile(fileName);
-    return iconFile == null ? null : _iconImageCache.resolve(iconFile, colorHex);
+    if (iconFile == null) return null;
+    return _iconImageCache.resolve(
+      iconFile,
+      colorHex,
+      effects: (outline: display.markerOutlines, shadow: display.markerShadows),
+    );
   }
 
   /// Resolves an assigned icon file name  /// Resolves an assigned icon file name to the [IconFile] describing it,
@@ -783,23 +1417,21 @@ class _MapScreenState extends ConsumerState<MapScreen> {
     // только линия идущей записи.
     final recordingState = ref.read(trackRecordingControllerProvider);
     if (recordingState is TrackRecordingActive && recordingState.points.length >= 2) {
-      final key = _geometryKey(recordingState.points.map((p) => (p.lat, p.lng)).toList());
+      final geometryKey = _geometryKey(recordingState.points.map((p) => (p.lat, p.lng)).toList());
+      final markerSize = _landmarkDisplay.markerSize;
+      final key = '$geometryKey|${markerSize.name}';
       final existing = _linesByTrackId[_recordingLineKey];
-      if (existing == null) {
+      if (_appliedLineKeys[_recordingLineKey] != key || existing == null) {
         final options = LineOptions(
           geometry: [for (final p in recordingState.points) LatLng(p.lat, p.lng)],
           lineColor: '#E53935',
-          lineWidth: 4,
+          lineWidth: 4 * LandmarkLayer.sizeScale(markerSize),
         );
-        _linesByTrackId[_recordingLineKey] = await controller.addLine(options);
-        _appliedLineKeys[_recordingLineKey] = key;
-      } else if (_appliedLineKeys[_recordingLineKey] != key) {
-        final options = LineOptions(
-          geometry: [for (final p in recordingState.points) LatLng(p.lat, p.lng)],
-          lineColor: '#E53935',
-          lineWidth: 4,
-        );
-        await controller.updateLine(existing, options);
+        if (existing == null) {
+          _linesByTrackId[_recordingLineKey] = await controller.addLine(options);
+        } else {
+          await controller.updateLine(existing, options);
+        }
         _appliedLineKeys[_recordingLineKey] = key;
       }
     } else {
@@ -843,35 +1475,119 @@ class _MapScreenState extends ConsumerState<MapScreen> {
     return '${points.length}|${last.$1}|${last.$2}';
   }
 
-  /// Нажатие по метке: у путевой точки — её карточка, у остальных — меню
-  /// метки, как в «Всех метках».
-  void _onFeatureTapped(Point<double> point, LatLng coordinates, String id, String layerId, Annotation? annotation) {
-    if (MapTouchGuard.justConsumed) return;
-    final path = _landmarkLayer?.pathOf(id, layerId);
-    if (path == null) return;
-    final item = _landmarkIndex.byPath(path);
-    if (item == null || !mounted) return;
-    if (item.type == LandmarkType.waypoint) {
-      showWaypointDetails(context, ref, item);
-    } else {
-      ItemContextMenu.show(context, item);
+  Future<void> _openLandmarks(List<LandmarkItem> items, Offset anchor, Offset crosshair) async {
+    _landmarkPickerOpen = true;
+    try {
+      final geometry = ref.read(landmarkServicesProvider).geometry;
+      final photos = <String, Uint8List>{};
+      final recordings = <String, Uint8List>{};
+      for (final item in items) {
+        if (item.type != LandmarkType.waypoint) continue;
+        final metadata = (await geometry.objectFor(item))?.userMetadata;
+        if (metadata?.waypointPhoto case final photo? when photo.isNotEmpty) photos[item.path] = photo;
+        if (metadata?.waypointAudio case final audio? when audio.isNotEmpty) recordings[item.path] = audio;
+      }
+      if (!mounted) return;
+      final selected = await showMapLandmarkPicker(
+        context,
+        anchor: anchor,
+        crosshair: crosshair,
+        items: items,
+        findParent: _landmarkIndex.byPath,
+        units: _landmarkUnits,
+        photos: photos,
+        recordings: recordings.keys.toSet(),
+      );
+      if (!mounted || selected == null) return;
+      switch (selected.action) {
+        case MapLandmarkAction.sheet:
+          await showMapLandmarkSheet(context, ref, selected.item);
+        case MapLandmarkAction.details:
+          await LandmarkDetailsScreen.open(context, selected.item.path);
+        case MapLandmarkAction.openPhoto:
+          await openWaypointPhoto(context, photos[selected.item.path]!);
+        case MapLandmarkAction.playAudio:
+          await showWaypointAudio(context, recordings[selected.item.path]!);
+      }
+    } finally {
+      _landmarkPickerOpen = false;
     }
   }
 
   /// Кнопки справа внизу: масштаб. Ортофотопланы включаются и
   /// переставляются в «Картах на экране» (своей кнопки над картой больше
   /// нет — она дублировала глазик там же).
-  Widget _mapButtons() {
-    return MapZoomButtons(
-      onZoomIn: () => _controller?.animateCamera(CameraUpdate.zoomIn()),
-      onZoomOut: () => _controller?.animateCamera(CameraUpdate.zoomOut()),
-    );
+  void _stepZoom(int direction) {
+    final controller = _controller;
+    final zoom = controller?.cameraPosition?.zoom;
+    if (controller == null || zoom == null) return;
+    final level = direction > 0 ? zoom.floor() + 1 : zoom.ceil() - 1;
+    unawaited(controller.animateCamera(CameraUpdate.zoomTo(level.clamp(0, mapMaxZoom).toDouble())));
   }
+
+  void _stepMapDetail(int direction) {
+    final current = _temporaryDetailLevel ?? _permanentDetailLevel;
+    final index = (current.index + direction).clamp(0, MapDetailLevel.values.length - 1);
+    if (index == current.index || !Platform.isAndroid) return;
+    final next = MapDetailLevel.values[index];
+    _temporaryDetailLevel = next == _permanentDetailLevel ? null : next;
+    unawaited(_syncMapDetailLevel());
+  }
+
+  Widget _mapButtons() => ListenableBuilder(
+    listenable: _settings,
+    builder: (context, _) {
+      final display = _settings.value.display;
+      final options = display.zoomControls;
+      final buttonScale = display.menuBarStyle.scale;
+      final media = MediaQuery.of(context);
+      final buttonHeight = options.buttons ? MapZoomButtons.height * buttonScale : 0.0;
+      final sliderRoom = media.size.height - media.viewPadding.vertical - 32 - buttonHeight - MapZoomSlider.hitSize;
+      // The grip rests well above «+», or above the bottom edge in slider-only mode.
+      final spacer = options.buttons
+          ? 160 - (MapZoomSlider.hitSize + MapRoundButton.defaultSize * buttonScale) / 2
+          : 80;
+      final sliderSpacing = sliderRoom.clamp(0.0, spacer).toDouble();
+      return Column(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          if (options.slider)
+            ValueListenableBuilder(
+              valueListenable: _liveCamera,
+              builder: (context, camera, _) => MapZoomSlider(
+                zoom: camera?.zoom ?? _cameraZoom,
+                onMove: (zoom) => _controller?.moveCamera(CameraUpdate.zoomTo(zoom)),
+                onEnd: (zoom) {
+                  if (options.snap) _controller?.moveCamera(CameraUpdate.zoomTo(zoom.roundToDouble()));
+                },
+              ),
+            ),
+          if (options.slider) SizedBox(height: sliderSpacing),
+          if (options.buttons)
+            MapZoomButtons(
+              scale: buttonScale,
+              onZoomIn: () => _stepZoom(1),
+              onZoomOut: () => _stepZoom(-1),
+              onHoldIn: options.holdDetail ? () => _stepMapDetail(-1) : null,
+              onHoldOut: options.holdDetail ? () => _stepMapDetail(1) : null,
+            ),
+        ],
+      );
+    },
+  );
 
   @override
   Widget build(BuildContext context) {
     ref.listen<TrackRecordingState>(trackRecordingControllerProvider, (previous, next) {
       _requestSync();
+    });
+    // Styles and vector overlays can add or replace their map label layers.
+    ref.listen<MapState>(mapLayersProvider, (_, _) => unawaited(_syncMapDetailLevel(refreshLabels: true)));
+    ref.listen(catalogProvider, (_, next) {
+      if (next.value case final providers?) {
+        ref.read(mapLayersProvider.notifier).updateCatalog(providers);
+        if (ref.read(mapLayersProvider).orthophotosOn) unawaited(_updateOrthophotos());
+      }
     });
     // Ортофотопланы включает глазик в «Картах на экране».
     ref.listen<bool>(mapLayersProvider.select((state) => state.orthophotosOn), (previous, next) {
@@ -882,16 +1598,44 @@ class _MapScreenState extends ConsumerState<MapScreen> {
     ref.listen(drawingPreviewProvider, (previous, next) => unawaited(_syncDraft()));
 
     ref.listen<MapFocusRequest?>(mapFocusProvider, (previous, next) {
-      if (next != null) _controller?.animateCamera(CameraUpdate.newLatLng(next.point));
+      if (next == null) return;
+      final bounds = next.bounds;
+      if (bounds == null) {
+        _controller?.animateCamera(CameraUpdate.newLatLng(next.point));
+      } else {
+        final padding = MediaQuery.sizeOf(context).shortestSide * .12;
+        _controller?.animateCamera(
+          CameraUpdate.newLatLngBounds(bounds, left: padding, top: padding, right: padding, bottom: padding),
+        );
+      }
     });
     ref.listen<MapTargetState>(mapTargetProvider, (previous, next) {
-      _liveCenter = next.point == null ? null : _controller?.cameraPosition?.target;
       _syncTarget();
     });
-    ref.listen<Map<MenuToggle, bool>>(menuTogglesProvider, (previous, next) => _syncTarget());
     final target = ref.watch(mapTargetProvider).point;
-    final toggles = ref.watch(menuTogglesProvider);
+    final calibrationPicture = ref.watch(pictureCalibrationProvider);
+    final mapToggles = ref.watch(
+      menuTogglesProvider.select(
+        (values) => (
+          values[MenuToggle.mapsLoadingIndicators]!,
+          values[MenuToggle.mapsMapScale]!,
+          values[MenuToggle.mapsScaleBar]!,
+          values[MenuToggle.positioningRecordingStatus]!,
+        ),
+      ),
+    );
+    final toggles = <MenuToggle, bool>{
+      MenuToggle.mapsLoadingIndicators: mapToggles.$1,
+      MenuToggle.mapsMapScale: mapToggles.$2,
+      MenuToggle.mapsScaleBar: mapToggles.$3,
+      MenuToggle.positioningRecordingStatus: mapToggles.$4,
+    };
+    final recording = ref.watch(trackRecordingControllerProvider) is TrackRecordingActive;
     final menuOpen = ref.watch(crosshairMenuOpenProvider);
+    final tripOpen = ref.watch(tripComputerOpenProvider);
+    ref.listen<bool>(tripComputerOpenProvider, (previous, open) {
+      if (previous == true && !open) _resetPerspective();
+    });
     final catalogSources = {
       for (final provider in ref.watch(catalogProvider).value ?? const <MapProvider>[])
         for (final source in provider.sources) source.id: source,
@@ -902,313 +1646,702 @@ class _MapScreenState extends ConsumerState<MapScreen> {
       for (final overlay in layers.overlays)
         if (overlay.visible && catalogSources[overlay.sourceId] != null) catalogSources[overlay.sourceId]!,
     ]);
-    final center = _liveCenter ?? ref.watch(mapCrosshairProvider);
 
     return Scaffold(
       body: Stack(
         children: [
-          MapLibreMap(
-            styleString: AppConfig.mapStyleUrl,
-            initialCameraPosition: initialMapCamera,
-            trackCameraPosition: true,
-            onMapCreated: _onMapCreated,
-            onStyleLoadedCallback: _onStyleLoaded,
-            onCameraIdle: _onCameraIdle,
-            onMapIdle: _onMapIdle,
-            minMaxZoomPreference: const MinMaxZoomPreference(null, mapMaxZoom),
-            // Landmarks are tapped through their own style layers; the
-            // annotations in use (lines, the my-location circle) take no
-            // taps. The list can't be empty, and no fill annotations exist.
-            annotationConsumeTapEvents: const [AnnotationType.fill],
-            onCameraMove: _onCameraMove,
-            // MapLibre's own (i) can't be switched off and opens empty (it
-            // lists only attributions written as links): pushed off screen,
-            // AttributionButton replaces it.
-            attributionButtonPosition: AttributionButtonPosition.bottomRight,
-            attributionButtonMargins: const Point(-200, -200),
-            // Свой компас MapLibre не нужен: повёрнутую карту на север
-            // возвращает компас с замком в нижнем меню.
-            compassEnabled: false,
-          ),
-          if (_mapBusy && toggles[MenuToggle.mapsLoadingIndicators]!)
-            const Positioned(
-              top: 0,
-              left: 0,
-              right: 0,
-              child: SafeArea(
-                bottom: false,
-                child: LinearProgressIndicator(key: Key('map_loading_bar'), minHeight: 2),
-              ),
+          ListenableBuilder(
+            listenable: _settings,
+            builder: (context, child) => MapTouchTransform(
+              onTap: (event) {
+                if (calibrationPicture == null) unawaited(_onMapTap(event));
+              },
+              onLongPress: (event) {
+                if (calibrationPicture == null) _onMapLongPress(event);
+              },
+              panAfterLongPress: _settings.value.display.longPressMapOnly,
+              onLongPressMove: (position) {
+                if (calibrationPicture == null &&
+                    !_hideDuringPress &&
+                    !_detailDuringPress &&
+                    !_settings.value.display.hasLongPressReleaseAction) {
+                  unawaited(_updateLongPress(position, measuring: true));
+                }
+              },
+              onLongPressEnd: (event) {
+                if (calibrationPicture == null) _onMapLongPressEnd(event);
+              },
+              onLongPressCancel: () {
+                _restoreMapAfterLongPress();
+                _clearLongPress();
+              },
+              onPanStart: () {
+                if (_longPressAnchor != null) _clearLongPress();
+              },
+              pinchZoomEnabled: _settings.value.display.pinchZoomEnabled,
+              rotationEnabled: _settings.value.display.rotateGesture,
+              perspectiveEnabled: _settings.value.display.perspectiveEnabled,
+              onTripComputerSwipe: tripOpen || _settings.value.display.tripComputerAutoStart
+                  ? (open) {
+                      if (_drawing || ref.read(mapSheetOpenProvider) || ref.read(settingsOverlayProvider)) return;
+                      if (!open || _settings.value.display.tripComputerAutoStart) {
+                        ref.read(crosshairMenuOpenProvider.notifier).close();
+                        ref.read(tripComputerOpenProvider.notifier).set(open);
+                      }
+                    }
+                  : null,
+              snapZoom: _settings.value.display.zoomControls.snap,
+              zoomOutOnSeparateTaps: !_drawing,
+              child: child!,
             ),
-          if (_crosshairPosition != null)
-            Positioned(
-              top: 0,
-              left: 12,
-              right: 12,
-              // No AppBar above the map anymore, so the HUD sits directly
-              // under the status bar/notch -- SafeArea keeps it clear of
-              // those system icons instead of overlapping them.
-              child: SafeArea(
-                bottom: false,
-                child: Padding(
-                  padding: const EdgeInsets.only(top: 12),
-                  child: Align(
-                    alignment: Alignment.topLeft,
-                    child: ValueListenableBuilder<LatLng?>(
-                      valueListenable: _panelCenter,
-                      builder: (context, panelCenter, _) => InfoPanel(
-                        center: panelCenter ?? _crosshairPosition!,
-                        zoom: _cameraZoom,
-                        target: target,
-                        recording: ref.watch(trackRecordingControllerProvider) is TrackRecordingActive,
-                        toggles: toggles,
+            child: MapLibreMap(
+              styleString: AppConfig.mapStyleUrl,
+              initialCameraPosition: initialMapCamera,
+              trackCameraPosition: true,
+              scrollGesturesEnabled: false,
+              rotateGesturesEnabled: false,
+              zoomGesturesEnabled: false,
+              tiltGesturesEnabled: false,
+              onMapCreated: _onMapCreated,
+              onStyleLoadedCallback: _onStyleLoaded,
+              onCameraIdle: _onCameraIdle,
+              onMapIdle: _onMapIdle,
+              minMaxZoomPreference: const MinMaxZoomPreference(null, mapMaxZoom),
+              // Landmarks are tapped through their own style layers; the
+              // annotations in use (lines, the my-location circle) take no
+              // taps. The list can't be empty, and no fill annotations exist.
+              annotationConsumeTapEvents: const [AnnotationType.fill],
+              onCameraMove: _onCameraMove,
+              // MapLibre's own (i) can't be switched off and opens empty (it
+              // lists only attributions written as links): pushed off screen,
+              // AttributionButton replaces it.
+              attributionButtonPosition: AttributionButtonPosition.bottomRight,
+              attributionButtonMargins: const Point(-200, -200),
+              // Свой компас MapLibre не нужен: повёрнутую карту на север
+              // возвращает компас с замком в нижнем меню.
+              compassEnabled: false,
+            ),
+          ),
+          Positioned.fill(
+            child: IgnorePointer(
+              ignoring: ref.watch(mapTemporaryHudHiddenProvider),
+              child: AnimatedOpacity(
+                duration: ref.watch(mapTemporaryHudHiddenProvider) ? const Duration(milliseconds: 100) : Duration.zero,
+                opacity: ref.watch(mapTemporaryHudHiddenProvider) ? 0 : 1,
+                child: Stack(
+                  children: [
+                    Positioned.fill(
+                      child: ListenableBuilder(
+                        listenable: _settings,
+                        builder: (context, _) {
+                          final settings = _settings.value;
+                          if (!settings.display.circularScale) return const SizedBox.shrink();
+                          return ValueListenableBuilder<CameraPosition?>(
+                            valueListenable: _liveCamera,
+                            builder: (context, camera, _) {
+                              final position = camera ?? _controller?.cameraPosition ?? initialMapCamera;
+                              return CircularScale(
+                                zoom: position.zoom,
+                                latitude: position.target.latitude,
+                                bearing: position.bearing,
+                                units: settings.units,
+                                languageCode: Localizations.localeOf(context).languageCode,
+                              );
+                            },
+                          );
+                        },
                       ),
                     ),
-                  ),
-                ),
-              ),
-            ),
-          // Отрезок от последней точки до прицела: расстояние и азимут — в
-          // постоянном месте слева сверху от прицела, меняется только текст.
-          if (_legStart case final from?)
-            IgnorePointer(
-              child: Center(
-                child: Transform.translate(
-                  offset: const Offset(-14, -14),
-                  child: FractionalTranslation(
-                    translation: const Offset(-1, -1),
-                    child: ValueListenableBuilder<CameraPosition?>(
-                      valueListenable: _liveCamera,
-                      builder: (context, camera, _) {
-                        final to = camera?.target ?? ref.read(mapCrosshairProvider);
-                        if (to == null) return const SizedBox.shrink();
-                        return DrawingLegLabel(key: const Key('drawing_leg_label'), from: from, to: to);
+                    if (_mapBusy && toggles[MenuToggle.mapsLoadingIndicators]!)
+                      const Positioned(
+                        top: 0,
+                        left: 0,
+                        right: 0,
+                        child: SafeArea(
+                          bottom: false,
+                          child: LinearProgressIndicator(key: Key('map_loading_bar'), minHeight: 2),
+                        ),
+                      ),
+                    if (_crosshairPosition != null && ref.watch(mapHudVisibleProvider))
+                      Positioned(
+                        top: 0,
+                        left: 12,
+                        right: 12,
+                        // No AppBar above the map anymore, so the HUD sits directly
+                        // under the status bar/notch -- SafeArea keeps it clear of
+                        // those system icons instead of overlapping them.
+                        child: SafeArea(
+                          bottom: false,
+                          child: Padding(
+                            padding: const EdgeInsets.only(top: 12),
+                            child: Align(
+                              alignment: Alignment.topLeft,
+                              child: ValueListenableBuilder<LatLng?>(
+                                valueListenable: _panelCenter,
+                                builder: (context, panelCenter, _) => ListenableBuilder(
+                                  listenable: _settings,
+                                  builder: (context, _) {
+                                    final settings = _settings.value;
+                                    return InfoPanel(
+                                      center: panelCenter ?? _crosshairPosition!,
+                                      zoom: _cameraZoom,
+                                      zoomForLevelIndicator: _zoomForTileLevel(_cameraZoom),
+                                      target: target,
+                                      recording: recording,
+                                      toggles: {
+                                        ...toggles,
+                                        MenuToggle.settingsCenterCoordinates: settings.display.centerCoordinates,
+                                        MenuToggle.settingsSk42Grid: settings.display.coordinateSystem == 'sk42',
+                                      },
+                                      units: settings.units,
+                                      size: settings.display.statusPanelSize,
+                                      background: Color(settings.display.statusPanelArgb),
+                                      earthRadiusMeters: settings.advanced.earthRadiusMeters,
+                                      targetStatus: settings.display.targetStatus,
+                                      coordinateSystem: settings.display.coordinateSystem,
+                                      coordinatePrecision: settings.display.coordinatePrecision,
+                                      additionalCoordinateSystem: settings.display.additionalCoordinateSystem,
+                                      additionalCoordinatesVisible: settings.display.additionalCoordinatesVisible,
+                                      languageCode: Localizations.localeOf(context).languageCode,
+                                    );
+                                  },
+                                ),
+                              ),
+                            ),
+                          ),
+                        ),
+                      ),
+                    // Отрезок от последней точки до прицела: расстояние и азимут — в
+                    // постоянном месте слева сверху от прицела, меняется только текст.
+                    if (_legStart case final from?)
+                      IgnorePointer(
+                        child: Center(
+                          child: Transform.translate(
+                            offset: const Offset(-14, -14),
+                            child: FractionalTranslation(
+                              translation: const Offset(-1, -1),
+                              child: ValueListenableBuilder<CameraPosition?>(
+                                valueListenable: _liveCamera,
+                                builder: (context, camera, _) {
+                                  final to = camera?.target ?? ref.read(mapCrosshairProvider);
+                                  if (to == null) return const SizedBox.shrink();
+                                  return ListenableBuilder(
+                                    listenable: _settings,
+                                    builder: (context, _) => DrawingLegLabel(
+                                      key: const Key('drawing_leg_label'),
+                                      from: from,
+                                      to: to,
+                                      units: _settings.value.units,
+                                      coordinateSystem: _settings.value.display.coordinateSystem,
+                                      languageCode: Localizations.localeOf(context).languageCode,
+                                    ),
+                                  );
+                                },
+                              ),
+                            ),
+                          ),
+                        ),
+                      ),
+                    if (target != null)
+                      Positioned.fill(
+                        child: ListenableBuilder(
+                          listenable: _settings,
+                          builder: (context, _) => ValueListenableBuilder<Map<dynamic, dynamic>?>(
+                            valueListenable: _targetGeometry,
+                            builder: (context, geometry, _) {
+                              final settings = _settings.value;
+                              if (!settings.display.targetStatus ||
+                                  geometry == null ||
+                                  geometry['visible'] != true ||
+                                  geometry['latitude'] != target.latitude ||
+                                  geometry['longitude'] != target.longitude ||
+                                  geometry['x'] is! num ||
+                                  geometry['y'] is! num) {
+                                return const SizedBox.shrink();
+                              }
+                              final camera = _liveCamera.value;
+                              final center = camera?.target ?? ref.read(mapCrosshairProvider);
+                              if (center == null) return const SizedBox.shrink();
+                              return ValueListenableBuilder<CameraPosition?>(
+                                valueListenable: _liveCamera,
+                                builder: (context, current, _) => ProjectedTargetLabel(
+                                  point: Offset((geometry['x'] as num).toDouble(), (geometry['y'] as num).toDouble()),
+                                  position: settings.display.labelPosition,
+                                  offset: settings.line.labelOffsetDp,
+                                  dotRadius: settings.line.dotRadiusDp,
+                                  child: TargetDistanceLabel(
+                                    key: const Key('target_distance_label'),
+                                    from: current?.target ?? center,
+                                    to: target,
+                                    units: settings.units,
+                                    earthRadiusMeters: settings.advanced.earthRadiusMeters,
+                                    languageCode: Localizations.localeOf(context).languageCode,
+                                    fontSize: settings.display.labelFontSize,
+                                    color: Color(settings.line.colorArgb),
+                                  ),
+                                ),
+                              );
+                            },
+                          ),
+                        ),
+                      ),
+                    // Required by the map providers. At the right screen edge, level
+                    // with the bottom nav: under extendBody the bottom padding is the
+                    // nav panel (60 dp) plus the system bar.
+                    // Sources remain available alongside the account button.
+                    if (ref.watch(mapHudVisibleProvider))
+                      Positioned(
+                        top: MediaQuery.paddingOf(context).top + 12,
+                        right: MediaQuery.paddingOf(context).right + 24 +
+                            MapRoundButton.defaultSize * _settings.value.display.menuBarStyle.scale,
+                        child: AttributionButton(text: attribution),
+                      ),
+                    if (ref.watch(mapHudVisibleProvider) && !ref.watch(screenLockProvider))
+                      Positioned(
+                        top: MediaQuery.paddingOf(context).top + 12,
+                        right: MediaQuery.paddingOf(context).right + 16,
+                        child: ListenableBuilder(
+                          listenable: _settings,
+                          builder: (context, _) {
+                            final scale = _settings.value.display.menuBarStyle.scale;
+                            return MapRoundButton(
+                              key: const Key('map_sign_in_button'),
+                              tooltip: 'Авторизация',
+                              size: MapRoundButton.defaultSize * scale,
+                              onTap: () => showSignInSheet(context),
+                              child: Icon(Icons.person_outline, size: 24 * scale, color: MapRoundButton.iconColor),
+                            );
+                          },
+                        ),
+                      ),
+                    // Ортофотопланы и масштаб; при шторке набора точек или шторке
+                    // над картой — над ними.
+                    if (!SetPanel.isActive(_editMode) &&
+                        !ref.watch(mapSheetOpenProvider) &&
+                        !ref.watch(screenLockProvider) &&
+                        ref.watch(mapHudVisibleProvider))
+                      Positioned(
+                        // The loading bar can appear during a zoom drag.
+                        key: const Key('map_zoom_controls'),
+                        right: 16,
+                        bottom: 16,
+                        child: SafeArea(top: false, left: false, child: _mapButtons()),
+                      ),
+                    // Системное «Назад» во время рисования закрывает его (с точками —
+                    // после вопроса), а не уходит с карты. PopScope действует на
+                    // весь маршрут, где бы ни стоял.
+                    // Открытую карточку прицела «Назад» сначала закрывает.
+                    PopScope(
+                      canPop: !_drawing && !menuOpen && !ref.watch(settingsOverlayProvider),
+                      onPopInvokedWithResult: (didPop, _) {
+                        if (didPop) return;
+                        if (ref.read(settingsOverlayProvider)) {
+                          final editorBack = _settingsEditorBack;
+                          if (editorBack != null) {
+                            editorBack();
+                          } else {
+                            ref.read(settingsOverlayProvider.notifier).close();
+                          }
+                        } else if (menuOpen) {
+                          ref.read(crosshairMenuOpenProvider.notifier).close();
+                        } else if (_drawing) {
+                          cancelDrawing(context, ref.read(landmarkServicesProvider));
+                        }
                       },
+                      child: const SizedBox.shrink(),
                     ),
-                  ),
-                ),
-              ),
-            ),
-          if (target != null && center != null && toggles[MenuToggle.waypointsTargetStatus]!)
-            IgnorePointer(
-              child: Center(
-                // A fixed spot right of the crosshair: only the number
-                // changes while the map moves, so there is nothing to lag.
-                child: Transform.translate(
-                  offset: const Offset(12, 0),
-                  child: FractionalTranslation(
-                    translation: const Offset(0.5, 0),
-                    child: ValueListenableBuilder<CameraPosition?>(
-                      valueListenable: _liveCamera,
-                      builder: (context, camera, _) => TargetDistanceLabel(
-                        key: const Key('target_distance_label'),
-                        from: camera?.target ?? center,
-                        to: target,
+                    // Набор точек — шторкой «Управление метками» у нижнего края;
+                    // нижнее меню на это время спрятано (HomeShell).
+                    if (SetPanel.isActive(_editMode))
+                      Positioned(
+                        key: const Key('map_drawing_controls'),
+                        left: 0,
+                        right: 0,
+                        bottom: 0,
+                        child: Column(
+                          mainAxisSize: MainAxisSize.min,
+                          crossAxisAlignment: CrossAxisAlignment.stretch,
+                          children: [
+                            Align(
+                              alignment: Alignment.centerRight,
+                              child: Padding(
+                                padding: const EdgeInsets.only(right: 16, bottom: 12),
+                                child: _mapButtons(),
+                              ),
+                            ),
+                            MeasureSize(
+                              onSize: (size) => ref.read(setPanelHeightProvider.notifier).set(size.height),
+                              child: ListenableBuilder(
+                                listenable: _settings,
+                                builder: (context, _) => SetPanel(
+                                  units: _settings.value.units,
+                                  pointCount: _editMode.pointCount,
+                                  lengthMeters: switch (_editMode.state.target!.type) {
+                                    LandmarkType.route || LandmarkType.track => Haversine.totalDistance(
+                                      LandmarkLayer.drawnPoints(_editMode.state.target!.object),
+                                    ),
+                                    _ => null,
+                                  },
+                                  drawing: _drawingTrack ? _autoDraw : null,
+                                  onDrawingChanged: _setAutoDraw,
+                                  onDelete: _drawingTrack ? _removeTrackTail : _removeLastDrawingPoint,
+                                  onAddPoint: _drawingTrack ? _addTrackWaypoint : _addDrawingPoint,
+                                  onSearch: () => showSetPointsSheet(context, ref),
+                                  onFinish: () => _editMode.pointCount == 0
+                                      ? _editMode.close()
+                                      : finishDrawing(context, ref.read(landmarkServicesProvider)),
+                                ),
+                              ),
+                            ),
+                          ],
+                        ),
+                      )
+                    else if (_drawing)
+                      Positioned(
+                        top: 0,
+                        left: 12,
+                        right: 12,
+                        // Под панелью X/Y: координаты точки в прицеле видны.
+                        child: SafeArea(
+                          bottom: false,
+                          child: Padding(
+                            padding: const EdgeInsets.only(top: 84),
+                            child: Align(
+                              alignment: Alignment.topCenter,
+                              child: ConstrainedBox(
+                                constraints: const BoxConstraints(maxWidth: 480),
+                                child: DrawingBar(
+                                  type: _editMode.state.target!.type,
+                                  pointCount: _editMode.pointCount,
+                                  canUndo: _editMode.canUndo,
+                                  canRedo: _editMode.canRedo,
+                                  canFinish: _editMode.canFinish,
+                                  onAddPoint: _addDrawingPoint,
+                                  onUndo: _editMode.undo,
+                                  onRedo: _editMode.redo,
+                                  onFinish: () => finishDrawing(context, ref.read(landmarkServicesProvider)),
+                                  onCancel: () => cancelDrawing(context, ref.read(landmarkServicesProvider)),
+                                ),
+                              ),
+                            ),
+                          ),
+                        ),
                       ),
-                    ),
-                  ),
+                    if (menuOpen && (!_drawing || SetPanel.isActive(_editMode))) ...[
+                      Positioned.fill(
+                        // Любое касание карты — тап или начало сдвига — закрывает
+                        // карточку и доходит до карты: она сразу двигается.
+                        child: Listener(
+                          key: const Key('crosshair_menu_barrier'),
+                          behavior: HitTestBehavior.translucent,
+                          onPointerDown: (event) {
+                            MapTouchGuard.consume(event.pointer);
+                            ref.read(crosshairMenuOpenProvider.notifier).close();
+                          },
+                        ),
+                      ),
+                      Positioned.fill(
+                        child: TargetMenuPositioner(
+                          gap: _targetMenuAnchor == null ? CrosshairMenu.rowHeightOf(context) * .125 : 10,
+                          target: _targetMenuAnchor,
+                          builder: (_, triangleAlignment, triangleOnTop) => CrosshairMenu(
+                            triangleAlignment: triangleAlignment,
+                            triangleOnTop: triangleOnTop,
+                            hasTarget: target != null,
+                            landmarkShortcut: _targetMenuAnchor == null && _crosshairLandmarks.isNotEmpty
+                                ? Builder(
+                                    builder: (rowContext) {
+                                      final items = _crosshairLandmarks;
+                                      return ListTile(
+                                        key: const Key('crosshair_landmark_choice'),
+                                        leading: const Icon(Icons.place_outlined),
+                                        title: Text(
+                                          items.length == 1 ? items.single.name : 'Метки · ${items.length}',
+                                          maxLines: 1,
+                                          overflow: TextOverflow.ellipsis,
+                                        ),
+                                        trailing: const Icon(Icons.chevron_right),
+                                        onTap: () {
+                                          final box = rowContext.findRenderObject();
+                                          final anchor = box is RenderBox
+                                              ? box.localToGlobal(box.size.center(Offset.zero))
+                                              : MediaQuery.sizeOf(context).center(Offset.zero);
+                                          ref.read(crosshairMenuOpenProvider.notifier).close();
+                                          if (items.length == 1) {
+                                            unawaited(showMapLandmarkSheet(context, ref, items.single));
+                                          } else {
+                                            final crosshair = MediaQuery.sizeOf(context).center(Offset.zero);
+                                            unawaited(_openLandmarks(items, anchor, crosshair));
+                                          }
+                                        },
+                                      );
+                                    },
+                                  )
+                                : null,
+                            onSetTarget: () {
+                              ref.read(crosshairMenuOpenProvider.notifier).close();
+                              final center = _controller?.cameraPosition?.target ?? ref.read(mapCrosshairProvider);
+                              if (center == null) {
+                                ScaffoldMessenger.of(
+                                  context,
+                                ).showSnackBar(const SnackBar(content: Text('Карта ещё не готова')));
+                                return;
+                              }
+                              ref.read(mapTargetProvider.notifier).setAt(center);
+                            },
+                            // The target stays: the waypoint is just made at it.
+                            onTargetWaypoint: () {
+                              ref.read(crosshairMenuOpenProvider.notifier).close();
+                              createWaypointAtCrosshair(context, ref, iconScanner: _iconLibraryScanner, at: target);
+                            },
+                            onRemoveTarget: () {
+                              ref.read(crosshairMenuOpenProvider.notifier).close();
+                              ref.read(mapTargetProvider.notifier).clear();
+                            },
+                            onInfo: () {
+                              ref.read(crosshairMenuOpenProvider.notifier).close();
+                              final center = _controller?.cameraPosition?.target ?? ref.read(mapCrosshairProvider);
+                              if (center == null) {
+                                ScaffoldMessenger.of(
+                                  context,
+                                ).showSnackBar(const SnackBar(content: Text('Карта ещё не готова')));
+                                return;
+                              }
+                              showPointInfoSheet(
+                                context,
+                                point: center,
+                                sk42: _settings.value.display.coordinateSystem == 'sk42',
+                                coordinateSystem: _settings.value.display.coordinateSystem,
+                                coordinatePrecision: _settings.value.display.coordinatePrecision,
+                              );
+                            },
+                            onNewWaypoint: () {
+                              ref.read(crosshairMenuOpenProvider.notifier).close();
+                              openNewMarker(context, ref, iconScanner: _iconLibraryScanner);
+                            },
+                          ),
+                        ),
+                      ),
+                    ],
+                    if (_longPressAnchor case final anchor?)
+                      if (_longPressPoint case final point?)
+                        Positioned.fill(
+                          child: LayoutBuilder(
+                            builder: (context, constraints) {
+                              final center = _panelCenter.value;
+                              final units = _settings.value.units;
+                              final language = Localizations.localeOf(context).languageCode;
+                              final coordinate = formatMapCoordinates(
+                                point.latitude,
+                                point.longitude,
+                                _settings.value.display.coordinateSystem,
+                                precision: _settings.value.display.coordinatePrecision,
+                              );
+                              final reading = center == null
+                                  ? '—'
+                                  : '${formatDistance(distanceMeters(center.latitude, center.longitude, point.latitude, point.longitude), units, languageCode: language)}  '
+                                        '${formatBearing(bearingFromNorth(bearingDegrees(center.latitude, center.longitude, point.latitude, point.longitude), center.latitude, center.longitude, units.northReference, coordinateSystem: _settings.value.display.coordinateSystem), units, languageCode: language)}';
+                              final t = AppLocalizations.of(context) ?? lookupAppLocalizations(const Locale('ru'));
+                              final geometry = _targetGeometry.value;
+                              final target =
+                                  geometry != null &&
+                                      geometry['visible'] == true &&
+                                      geometry['x'] is num &&
+                                      geometry['y'] is num
+                                  ? Offset((geometry['x'] as num).toDouble(), (geometry['y'] as num).toDouble())
+                                  : null;
+                              final rect = longPressMenuBounds(
+                                constraints.biggest,
+                                MediaQuery.paddingOf(context),
+                                anchor,
+                                target: target,
+                              );
+                              return Stack(
+                                children: [
+                                  Positioned(
+                                    left: anchor.dx - 7,
+                                    top: anchor.dy - 7,
+                                    child: const IgnorePointer(
+                                      child: Icon(Icons.location_on, size: 16, color: Color(0xFF00897B)),
+                                    ),
+                                  ),
+                                  if (_measuring)
+                                    Positioned(
+                                      left: (anchor.dx - 90).clamp(
+                                        8,
+                                        (constraints.maxWidth - 188).clamp(8, double.infinity),
+                                      ),
+                                      top: (anchor.dy - 55).clamp(
+                                        8,
+                                        (constraints.maxHeight - 40).clamp(8, double.infinity),
+                                      ),
+                                      child: IgnorePointer(
+                                        child: Material(
+                                          color: Colors.white,
+                                          elevation: 4,
+                                          borderRadius: BorderRadius.circular(6),
+                                          child: Padding(padding: const EdgeInsets.all(8), child: Text(reading)),
+                                        ),
+                                      ),
+                                    ),
+                                  if (_longPressMenu)
+                                    Positioned.fromRect(
+                                      rect: rect,
+                                      child: Material(
+                                        key: const Key('map_long_press_menu'),
+                                        color: Colors.white,
+                                        elevation: 6,
+                                        borderRadius: BorderRadius.circular(6),
+                                        clipBehavior: Clip.antiAlias,
+                                        child: Column(
+                                          children: [
+                                            Container(
+                                              color: const Color(0xFFF5F5F5),
+                                              padding: const EdgeInsets.fromLTRB(10, 5, 2, 5),
+                                              child: Row(
+                                                children: [
+                                                  Expanded(
+                                                    child: Column(
+                                                      crossAxisAlignment: CrossAxisAlignment.start,
+                                                      children: [
+                                                        Text(coordinate, style: const TextStyle(fontSize: 11)),
+                                                        Text(reading, style: const TextStyle(fontSize: 12)),
+                                                      ],
+                                                    ),
+                                                  ),
+                                                  IconButton(
+                                                    visualDensity: VisualDensity.compact,
+                                                    iconSize: 18,
+                                                    tooltip: t.mapCopyCoordinates,
+                                                    onPressed: () {
+                                                      Clipboard.setData(ClipboardData(text: coordinate));
+                                                      ScaffoldMessenger.of(
+                                                        context,
+                                                      ).showSnackBar(SnackBar(content: Text(t.mapCoordinatesCopied)));
+                                                    },
+                                                    icon: const Icon(Icons.copy),
+                                                  ),
+                                                ],
+                                              ),
+                                            ),
+                                            Expanded(
+                                              child: ListView(
+                                                padding: EdgeInsets.zero,
+                                                children: [
+                                                  ListTile(
+                                                    dense: true,
+                                                    visualDensity: VisualDensity.compact,
+                                                    title: Text(t.mapSetTarget),
+                                                    onTap: () {
+                                                      _clearLongPress();
+                                                      ref.read(mapTargetProvider.notifier).setAt(point);
+                                                    },
+                                                  ),
+                                                  ListTile(
+                                                    dense: true,
+                                                    visualDensity: VisualDensity.compact,
+                                                    title: Text(t.mapCreateMarker),
+                                                    onTap: () {
+                                                      _clearLongPress();
+                                                      unawaited(
+                                                        createWaypointAtCrosshair(
+                                                          context,
+                                                          ref,
+                                                          iconScanner: _iconLibraryScanner,
+                                                          at: point,
+                                                        ),
+                                                      );
+                                                    },
+                                                  ),
+                                                  ListTile(
+                                                    dense: true,
+                                                    visualDensity: VisualDensity.compact,
+                                                    title: Text(t.mapCenterHere),
+                                                    onTap: () {
+                                                      _clearLongPress();
+                                                      unawaited(_controller!.moveCamera(CameraUpdate.newLatLng(point)));
+                                                    },
+                                                  ),
+                                                ],
+                                              ),
+                                            ),
+                                          ],
+                                        ),
+                                      ),
+                                    ),
+                                ],
+                              );
+                            },
+                          ),
+                        ),
+                    if (ref.watch(settingsOverlayProvider))
+                      Positioned.fill(
+                        child: QuickEntrance(
+                          child: SettingsScreen(
+                            mobile: true,
+                            initialEditor: ref.watch(settingsQuickEditorProvider),
+                            onEditorBackChanged: (callback) => _settingsEditorBack = callback,
+                            onClose: () {
+                              ref.read(settingsQuickEditorProvider.notifier).set(null);
+                              ref.read(settingsOverlayProvider.notifier).close();
+                            },
+                          ),
+                        ),
+                      ),
+                    if (!ref.watch(settingsOverlayProvider))
+                      Center(
+                        child: IgnorePointer(
+                          child: SizedBox(
+                            width: 48,
+                            height: 48,
+                            child: Center(
+                              child: Container(
+                                key: const Key('map_crosshair'),
+                                width: 10,
+                                height: 10,
+                                decoration: BoxDecoration(
+                                  shape: BoxShape.circle,
+                                  color: Colors.white,
+                                  border: Border.all(color: Theme.of(context).colorScheme.onSurface, width: 1),
+                                ),
+                              ),
+                            ),
+                          ),
+                        ),
+                      ),
+                  ],
                 ),
               ),
             ),
-          // Required by the map providers. At the right screen edge, level
-          // with the bottom nav: under extendBody the bottom padding is the
-          // nav panel (60 dp) plus the system bar.
-          // Источники карт — маленькой (i) в верхнем правом углу.
-          Positioned(
-            top: MediaQuery.paddingOf(context).top,
-            right: MediaQuery.paddingOf(context).right,
-            child: AttributionButton(text: attribution),
           ),
-          // Ортофотопланы и масштаб; при шторке набора точек или шторке
-          // над картой — над ними.
-          if (!SetPanel.isActive(_editMode) && !ref.watch(mapSheetOpenProvider))
-            Positioned(
-              right: 16,
-              bottom: 16,
-              child: SafeArea(top: false, left: false, child: _mapButtons()),
-            ),
-          // Системное «Назад» во время рисования закрывает его (с точками —
-          // после вопроса), а не уходит с карты. PopScope действует на
-          // весь маршрут, где бы ни стоял.
-          // Открытую карточку прицела «Назад» сначала закрывает.
-          PopScope(
-            canPop: !_drawing && !menuOpen,
-            onPopInvokedWithResult: (didPop, _) {
-              if (didPop) return;
-              if (menuOpen) {
-                ref.read(crosshairMenuOpenProvider.notifier).close();
-              } else if (_drawing) {
-                cancelDrawing(context, ref.read(landmarkServicesProvider));
-              }
-            },
-            child: const SizedBox.shrink(),
-          ),
-          // Набор точек — шторкой «Управление метками» у нижнего края;
-          // нижнее меню на это время спрятано (HomeShell).
-          if (SetPanel.isActive(_editMode))
+          if (calibrationPicture != null)
             Positioned(
               left: 0,
               right: 0,
               bottom: 0,
-              child: Column(
-                mainAxisSize: MainAxisSize.min,
-                crossAxisAlignment: CrossAxisAlignment.stretch,
-                children: [
-                  Align(
-                    alignment: Alignment.centerRight,
-                    child: Padding(
-                      padding: const EdgeInsets.only(right: 16, bottom: 12),
-                      child: _mapButtons(),
-                    ),
-                  ),
-                  MeasureSize(
-                    onSize: (size) => ref.read(setPanelHeightProvider.notifier).set(size.height),
-                    child: SetPanel(
-                    pointCount: _editMode.pointCount,
-                    lengthMeters: switch (_editMode.state.target!.type) {
-                      LandmarkType.route || LandmarkType.track => Haversine.totalDistance(
-                        LandmarkLayer.drawnPoints(_editMode.state.target!.object),
-                      ),
-                      _ => null,
-                    },
-                    drawing: _drawingTrack ? _autoDraw : null,
-                    onDrawingChanged: _setAutoDraw,
-                    onDelete: _drawingTrack ? _removeTrackTail : _removeLastDrawingPoint,
-                    onAddPoint: _drawingTrack ? _addTrackWaypoint : _addDrawingPoint,
-                    onSearch: () => showSetPointsSheet(context, ref),
-                    onFinish: () => _editMode.pointCount == 0
-                        ? _editMode.close()
-                        : finishDrawing(context, ref.read(landmarkServicesProvider)),
-                    ),
-                  ),
-                ],
-              ),
-            )
-          else if (_drawing)
-            Positioned(
-              top: 0,
-              left: 12,
-              right: 12,
-              // Под панелью X/Y: координаты точки в прицеле видны.
-              child: SafeArea(
-                bottom: false,
-                child: Padding(
-                  padding: const EdgeInsets.only(top: 84),
-                  child: Align(
-                    alignment: Alignment.topCenter,
-                    child: ConstrainedBox(
-                      constraints: const BoxConstraints(maxWidth: 480),
-                      child: DrawingBar(
-                        type: _editMode.state.target!.type,
-                        pointCount: _editMode.pointCount,
-                        canUndo: _editMode.canUndo,
-                        canRedo: _editMode.canRedo,
-                        canFinish: _editMode.canFinish,
-                        onAddPoint: _addDrawingPoint,
-                        onUndo: _editMode.undo,
-                        onRedo: _editMode.redo,
-                        onFinish: () => finishDrawing(context, ref.read(landmarkServicesProvider)),
-                        onCancel: () => cancelDrawing(context, ref.read(landmarkServicesProvider)),
-                      ),
-                    ),
-                  ),
-                ),
+              child: PictureCalibrationPanel(
+                key: ValueKey(calibrationPicture),
+                path: calibrationPicture,
+                controller: _controller,
+                styleGeneration: _gridGeneration,
+                viewport: MediaQuery.sizeOf(context),
               ),
             ),
-          if (menuOpen && (!_drawing || SetPanel.isActive(_editMode))) ...[
-            Positioned.fill(
-              // Любое касание карты — тап или начало сдвига — закрывает
-              // карточку и доходит до карты: она сразу двигается.
-              child: Listener(
-                key: const Key('crosshair_menu_barrier'),
-                behavior: HitTestBehavior.translucent,
-                onPointerDown: (event) {
-                  MapTouchGuard.consume(event.pointer);
-                  ref.read(crosshairMenuOpenProvider.notifier).close();
-                },
-              ),
-            ),
-            // The card's bottom (its triangle tip) sits just above the
-            // crosshair: half the screen plus the crosshair's radius (5 dp)
-            // and a 3 dp gap.
-            Positioned(
-              left: 16,
-              right: 16,
-              top: MediaQuery.paddingOf(context).top + 8,
-              bottom: MediaQuery.sizeOf(context).height / 2 + 5 + 3,
-              child: Align(
-                alignment: Alignment.bottomCenter,
-                child: CrosshairMenu(
-                  hasTarget: target != null,
-                  onSetTarget: () {
-                    ref.read(crosshairMenuOpenProvider.notifier).close();
-                    final center = _controller?.cameraPosition?.target ?? ref.read(mapCrosshairProvider);
-                    if (center == null) {
-                      ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Карта ещё не готова')));
-                      return;
-                    }
-                    ref.read(mapTargetProvider.notifier).setAt(center);
-                  },
-                  // The target stays: the waypoint is just made at it.
-                  onTargetWaypoint: () {
-                    ref.read(crosshairMenuOpenProvider.notifier).close();
-                    createWaypointAtCrosshair(context, ref, iconScanner: _iconLibraryScanner, at: target);
-                  },
-                  onRemoveTarget: () {
-                    ref.read(crosshairMenuOpenProvider.notifier).close();
-                    ref.read(mapTargetProvider.notifier).clear();
-                  },
-                  onInfo: () {
-                    ref.read(crosshairMenuOpenProvider.notifier).close();
-                    final center = _controller?.cameraPosition?.target ?? ref.read(mapCrosshairProvider);
-                    if (center == null) {
-                      ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Карта ещё не готова')));
-                      return;
-                    }
-                    showPointInfoSheet(
-                      context,
-                      point: center,
-                      sk42: ref.read(menuTogglesProvider)[MenuToggle.settingsSk42Grid]!,
-                    );
-                  },
-                  onNewWaypoint: () {
-                    ref.read(crosshairMenuOpenProvider.notifier).close();
-                    openNewMarker(context, ref, iconScanner: _iconLibraryScanner);
-                  },
-                ),
-              ),
-            ),
-          ],
-          Center(
-            child: Listener(
-              behavior: HitTestBehavior.translucent,
-              onPointerDown: _onCrosshairPointerDown,
-              onPointerUp: _onCrosshairPointerUp,
-              onPointerCancel: _onCrosshairPointerCancel,
-              // Nothing inside claims the hit, so the touch also goes on to
-              // the map underneath.
+          if (ref.watch(mapTemporaryHudHiddenProvider))
+            Center(
               child: IgnorePointer(
-                child: SizedBox(
-                  width: 48,
-                  height: 48,
-                  // A white dot 10 dp across (as big as a landmark dot), its
-                  // 1 dp dark border included.
-                  child: Center(
-                    child: Container(
-                      key: const Key('map_crosshair'),
-                      width: 10,
-                      height: 10,
-                      decoration: BoxDecoration(
-                        shape: BoxShape.circle,
-                        color: Colors.white,
-                        border: Border.all(color: Theme.of(context).colorScheme.onSurface, width: 1),
-                      ),
-                    ),
+                child: Container(
+                  key: const Key('map_crosshair_during_hold'),
+                  width: 10,
+                  height: 10,
+                  decoration: BoxDecoration(
+                    shape: BoxShape.circle,
+                    color: Colors.white,
+                    border: Border.all(color: Theme.of(context).colorScheme.onSurface, width: 1),
                   ),
                 ),
               ),
             ),
-          ),
         ],
       ),
     );

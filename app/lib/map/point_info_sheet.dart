@@ -11,6 +11,7 @@ import '../menu/menu_widgets.dart';
 import '../theme/app_text_styles.dart';
 import '../widgets/app_icon.dart';
 import 'sk42.dart';
+import 'coordinate_format.dart';
 
 /// «8.1° В» / «0.6° З»; a value that rounds to zero is «0.0°».
 String formatAngleEw(double degrees) {
@@ -36,17 +37,41 @@ String formatClock(DateTime? local) {
   return '${two(local.hour)}:${two(local.minute)}';
 }
 
-Future<void> showPointInfoSheet(BuildContext context, {required LatLng point, required bool sk42}) {
+Future<void> showPointInfoSheet(
+  BuildContext context, {
+  required LatLng point,
+  required bool sk42,
+  String? coordinateSystem,
+  int? coordinatePrecision,
+}) {
   // Немодальная шторка над картой: меню над ней, карта под ней живая.
-  return HomeNavScope.showSheet(context, (_) => PointInfoSheet(point: point, sk42: sk42, now: DateTime.now()));
+  return HomeNavScope.showSheet(
+    context,
+    (_) => PointInfoSheet(
+      point: point,
+      sk42: sk42,
+      coordinateSystem: coordinateSystem,
+      coordinatePrecision: coordinatePrecision,
+      now: DateTime.now(),
+    ),
+  );
 }
 
 /// ИНФОРМАЦИЯ: details about one point (the spot under the crosshair).
 class PointInfoSheet extends StatelessWidget {
-  const PointInfoSheet({super.key, required this.point, required this.sk42, required this.now});
+  const PointInfoSheet({
+    super.key,
+    required this.point,
+    required this.sk42,
+    this.coordinateSystem,
+    this.coordinatePrecision,
+    required this.now,
+  });
 
   final LatLng point;
   final bool sk42;
+  final String? coordinateSystem;
+  final int? coordinatePrecision;
 
   /// Local "now" of the phone; its date picks the day for sunrise/sunset,
   /// its offset is the time zone shown.
@@ -56,13 +81,12 @@ class PointInfoSheet extends StatelessWidget {
   Widget build(BuildContext context) {
     final lat = point.latitude;
     final lng = point.longitude;
-    final String coordinates;
-    if (sk42) {
-      final p = toSk42(lat, lng);
-      coordinates = 'X = ${p.x.round()} Y = ${p.y.round()}';
-    } else {
-      coordinates = '${lat.toStringAsFixed(5)}, ${lng.toStringAsFixed(5)}';
-    }
+    final coordinates = formatMapCoordinates(
+      lat,
+      lng,
+      coordinateSystem ?? (sk42 ? 'sk42' : 'wgs84'),
+      precision: coordinatePrecision,
+    );
     final declination = magneticDeclination(lat, lng, decimalYear: decimalYear(now.toUtc()));
     final convergence = sk42Convergence(lat, lng);
     final sun = sunTimes(lat, lng, now);

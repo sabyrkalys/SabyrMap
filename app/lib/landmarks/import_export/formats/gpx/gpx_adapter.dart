@@ -99,6 +99,7 @@ abstract final class GpxAdapter {
       FormatCapability.importRoute,
       FormatCapability.importTrack,
       FormatCapability.exportWaypoint,
+      FormatCapability.exportSet,
       FormatCapability.exportRoute,
       FormatCapability.exportTrack,
       FormatCapability.hasOptions,
@@ -109,5 +110,4 @@ abstract final class GpxAdapter {
     importAdapter: const GpxImportAdapter(),
     exportAdapter: const GpxExportAdapter(),
   );
-
 }

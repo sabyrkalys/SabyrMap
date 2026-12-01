@@ -1,8 +1,13 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../app_icons.dart';
+import '../l10n/app_localizations.dart';
 import '../compass/compass_screen.dart';
+import '../settings/settings_screen.dart';
+import '../settings/settings_service.dart';
 import '../explorer/on_screen_landmarks_panel.dart';
 import '../map/screens/available_maps_screen.dart';
 import '../map/screens/layers_panel.dart';
@@ -18,25 +23,92 @@ import 'menu_widgets.dart';
 enum MenuTab { settings, maps, waypoints, positioning, orientation }
 
 /// [onClose] closes the open panel (e.g. after a favourite set is applied).
-Widget menuPanelFor(MenuTab tab, {required double arrowCenterX, VoidCallback? onClose}) {
+Widget menuPanelFor(
+  MenuTab tab, {
+  required double arrowCenterX,
+  VoidCallback? onClose,
+  VoidCallback? onHideMenu,
+  VoidCallback? onLockScreen,
+  VoidCallback? onOpenTripComputer,
+}) {
   return switch (tab) {
-    MenuTab.settings => _SettingsPanel(arrowCenterX: arrowCenterX),
+    MenuTab.settings => _SettingsPanel(
+      arrowCenterX: arrowCenterX,
+      onClose: onClose,
+      onHideMenu: onHideMenu,
+      onLockScreen: onLockScreen,
+    ),
     MenuTab.maps => _MapsPanel(arrowCenterX: arrowCenterX, onClose: onClose),
     MenuTab.waypoints => _WaypointsPanel(arrowCenterX: arrowCenterX, onClose: onClose),
-    MenuTab.positioning => _PositioningPanel(arrowCenterX: arrowCenterX),
+    MenuTab.positioning => _PositioningPanel(arrowCenterX: arrowCenterX, onOpenTripComputer: onOpenTripComputer),
     MenuTab.orientation => _OrientationPanel(arrowCenterX: arrowCenterX),
   };
 }
 
 /// Checkbox bound to one persisted [MenuToggle].
 class _ToggleCheckbox extends ConsumerWidget {
-  const _ToggleCheckbox(this.toggle, this.label);
+  const _ToggleCheckbox(this.toggle, this.label, {this.referenceStyle = false});
 
   final MenuToggle toggle;
   final String label;
+  final bool referenceStyle;
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
+    final unified = {
+      MenuToggle.waypointsTargetLine,
+      MenuToggle.waypointsTargetStatus,
+      MenuToggle.settingsCenterCoordinates,
+      MenuToggle.settingsSk42Grid,
+      MenuToggle.settingsNightMode,
+    };
+    if (unified.contains(toggle)) {
+      final settings = ref.watch(settingsServiceProvider);
+      return ListenableBuilder(
+        listenable: settings,
+        builder: (context, _) {
+          final value = settings.value;
+          final checked = switch (toggle) {
+            MenuToggle.waypointsTargetLine => value.line.visible,
+            MenuToggle.waypointsTargetStatus => value.display.targetStatus,
+            MenuToggle.settingsCenterCoordinates => value.display.centerCoordinates,
+            MenuToggle.settingsSk42Grid => value.display.coordinateSystem == 'sk42',
+            MenuToggle.settingsNightMode => value.display.nightMode,
+            _ => false,
+          };
+          void setChecked(bool checked) {
+            unawaited(
+              settings
+                  .update(
+                    (current) => switch (toggle) {
+                      MenuToggle.waypointsTargetLine => current.copyWith(line: current.line.copyWith(visible: checked)),
+                      MenuToggle.waypointsTargetStatus => current.copyWith(
+                        display: current.display.copyWith(targetStatus: checked),
+                      ),
+                      MenuToggle.settingsCenterCoordinates => current.copyWith(
+                        display: current.display.copyWith(centerCoordinates: checked),
+                      ),
+                      MenuToggle.settingsSk42Grid => current.copyWith(
+                        display: current.display.copyWith(coordinateSystem: checked ? 'sk42' : 'wgs84'),
+                      ),
+                      MenuToggle.settingsNightMode => current.copyWith(
+                        display: current.display.copyWith(nightMode: checked),
+                      ),
+                      _ => current,
+                    },
+                  )
+                  .catchError((Object error) {
+                    debugPrint('Settings update failed: $error');
+                  }),
+            );
+          }
+
+          return referenceStyle
+              ? ReferenceCheckboxItem(label: label, value: checked, onChanged: setChecked)
+              : MenuCheckboxItem(label: label, value: checked, onChanged: setChecked);
+        },
+      );
+    }
     return MenuCheckboxItem(
       label: label,
       value: ref.watch(menuTogglesProvider)[toggle]!,
@@ -45,30 +117,76 @@ class _ToggleCheckbox extends ConsumerWidget {
   }
 }
 
-class _SettingsPanel extends StatelessWidget {
-  const _SettingsPanel({required this.arrowCenterX});
+class _SettingsPanel extends ConsumerWidget {
+  const _SettingsPanel({required this.arrowCenterX, this.onClose, this.onHideMenu, this.onLockScreen});
 
   final double arrowCenterX;
+  final VoidCallback? onClose;
+  final VoidCallback? onHideMenu;
+  final VoidCallback? onLockScreen;
 
   @override
-  Widget build(BuildContext context) {
+  Widget build(BuildContext context, WidgetRef ref) {
+    void openSettings() {
+      onClose?.call();
+      ref.read(settingsQuickEditorProvider.notifier).set(null);
+      ref.read(settingsOverlayProvider.notifier).open();
+    }
+
     return MenuPanel(
       key: const Key('settings_panel'),
       title: 'НАСТРОЙКИ',
       arrowCenterX: arrowCenterX,
-      items: const [
-        MenuListItem(icon: AppIcons.fullscreen, label: 'Скрыть кнопки меню'),
-        MenuListItem(icon: AppIcons.lock, label: 'Блокировка экрана'),
-        MenuListItem(icon: AppIcons.camera, label: 'Снимок экрана'),
-        MenuListItem(icon: AppIcons.settings, label: 'Настройки'),
+      items: [
+        MenuListItem(icon: AppIcons.fullscreen, label: 'Скрыть кнопки меню', onTap: onHideMenu),
+        MenuListItem(icon: AppIcons.lock, label: 'Блокировка экрана', onTap: onLockScreen),
+        const MenuListItem(icon: AppIcons.camera, label: 'Снимок экрана'),
+        MenuListItem(icon: AppIcons.settings, label: 'Настройки', onTap: openSettings),
       ],
-      sections: const [
-        MenuSection(title: 'ОПЦИИ', children: [
-          _ToggleCheckbox(MenuToggle.settingsSk42Grid, 'Координатная сетка СК-42 (Гаусса-Крюгера)'),
-          _ToggleCheckbox(MenuToggle.settingsNightMode, 'Ночной режим'),
-          _ToggleCheckbox(MenuToggle.settingsCenterCoordinates, 'Координаты центра экрана'),
-        ]),
+      sections: [
+        MenuSection(
+          title: 'ОПЦИИ',
+          initiallyExpanded: true,
+          referenceStyle: true,
+          onSettings: openSettings,
+          children: [
+            const _CircularScaleOption(),
+            const _ToggleCheckbox(MenuToggle.settingsNightMode, 'Ночной режим', referenceStyle: true),
+            SettingsScreen(quickOptions: true, onClose: onClose),
+          ],
+        ),
+        const MenuSection(
+          title: 'ИНФОРМЕРЫ',
+          initiallyExpanded: true,
+          referenceStyle: true,
+          children: [
+            _ToggleCheckbox(MenuToggle.settingsCenterCoordinates, 'Координаты центра экрана', referenceStyle: true),
+          ],
+        ),
       ],
+    );
+  }
+}
+
+class _CircularScaleOption extends ConsumerWidget {
+  const _CircularScaleOption();
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final settings = ref.watch(settingsServiceProvider);
+    final label = (AppLocalizations.of(context) ?? lookupAppLocalizations(const Locale('ru'))).circularScale;
+    return ListenableBuilder(
+      listenable: settings,
+      builder: (context, _) => ReferenceCheckboxItem(
+        key: const Key('circular_scale_option'),
+        label: label,
+        value: settings.value.display.circularScale,
+        onChanged: (value) => unawaited(
+          settings
+              .update((current) => current.copyWith(display: current.display.copyWith(circularScale: value)))
+              .catchError((Object error) => debugPrint('Settings update failed: $error')),
+        ),
+      ),
     );
   }
 }
@@ -104,19 +222,23 @@ class _MapsPanel extends StatelessWidget {
         MenuListItem(
           icon: AppIcons.download,
           label: 'Сохранить участок карты',
-          onTap: () => Navigator.of(context)
-              .push(MaterialPageRoute(builder: (_) => const AvailableMapsScreen(saveBaseRegion: true))),
+          onTap: () => Navigator.of(
+            context,
+          ).push(MaterialPageRoute(builder: (_) => const AvailableMapsScreen(saveBaseRegion: true))),
         ),
         FavoriteSetsSection(onApplied: onClose),
       ],
       sections: const [
-        MenuSection(title: 'ОПЦИИ', children: [
-          _ToggleCheckbox(MenuToggle.mapsCacheOnly, 'Использовать только сохранённый кэш карты'),
-          _ToggleCheckbox(MenuToggle.mapsLoadingIndicators, 'Индикаторы загрузки карты'),
-          _ToggleCheckbox(MenuToggle.mapsMapName, 'Название карты'),
-          _ToggleCheckbox(MenuToggle.mapsMapScale, 'Масштаб карты'),
-          _ToggleCheckbox(MenuToggle.mapsScaleBar, 'Масштабная линейка'),
-        ]),
+        MenuSection(
+          title: 'ОПЦИИ',
+          children: [
+            _ToggleCheckbox(MenuToggle.mapsCacheOnly, 'Использовать только сохранённый кэш карты'),
+            _ToggleCheckbox(MenuToggle.mapsLoadingIndicators, 'Индикаторы загрузки карты'),
+            _ToggleCheckbox(MenuToggle.mapsMapName, 'Название карты'),
+            _ToggleCheckbox(MenuToggle.mapsMapScale, 'Масштаб карты'),
+            _ToggleCheckbox(MenuToggle.mapsScaleBar, 'Масштабная линейка'),
+          ],
+        ),
       ],
     );
   }
@@ -135,11 +257,7 @@ class _WaypointsPanel extends ConsumerWidget {
       title: 'МЕТКИ',
       arrowCenterX: arrowCenterX,
       items: [
-        MenuListItem(
-          icon: AppIcons.flag,
-          label: 'Все метки',
-          onTap: () => ref.read(allMarkersOpenerProvider)(context),
-        ),
+        MenuListItem(icon: AppIcons.flag, label: 'Все метки', onTap: () => ref.read(allMarkersOpenerProvider)(context)),
         MenuListItem(
           icon: AppIcons.list,
           label: 'Метки на экране',
@@ -157,22 +275,24 @@ class _WaypointsPanel extends ConsumerWidget {
         const MenuListItem(icon: AppIcons.search, label: 'Поиск на карте'),
       ],
       sections: const [
-        MenuSection(title: 'ОПЦИИ', children: [
-          _ToggleCheckbox(MenuToggle.waypointsNames, 'Названия меток'),
-          _ToggleCheckbox(MenuToggle.waypointsTargetLine, 'Линия до цели'),
-        ]),
-        MenuSection(title: 'ИНФОРМЕРЫ', children: [
-          _ToggleCheckbox(MenuToggle.waypointsTargetStatus, 'Статус цели'),
-        ]),
+        MenuSection(
+          title: 'ОПЦИИ',
+          children: [
+            _ToggleCheckbox(MenuToggle.waypointsNames, 'Названия меток'),
+            _ToggleCheckbox(MenuToggle.waypointsTargetLine, 'Линия до цели'),
+          ],
+        ),
+        MenuSection(title: 'ИНФОРМЕРЫ', children: [_ToggleCheckbox(MenuToggle.waypointsTargetStatus, 'Статус цели')]),
       ],
     );
   }
 }
 
 class _PositioningPanel extends ConsumerWidget {
-  const _PositioningPanel({required this.arrowCenterX});
+  const _PositioningPanel({required this.arrowCenterX, this.onOpenTripComputer});
 
   final double arrowCenterX;
+  final VoidCallback? onOpenTripComputer;
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
@@ -183,7 +303,11 @@ class _PositioningPanel extends ConsumerWidget {
       title: 'ПОЗИЦИОНИРОВАНИЕ',
       arrowCenterX: arrowCenterX,
       items: [
-        const MenuListItem(icon: AppIcons.gauge, label: 'Путевой компьютер'),
+        MenuListItem(
+          icon: AppIcons.gauge,
+          label: (AppLocalizations.of(context) ?? lookupAppLocalizations(const Locale('ru'))).tripComputer,
+          onTap: onOpenTripComputer,
+        ),
         MenuSwitchItem(
           label: 'Геолокация',
           value: toggles[MenuToggle.positioningGeolocation]!,
@@ -197,14 +321,20 @@ class _PositioningPanel extends ConsumerWidget {
         ),
       ],
       sections: const [
-        MenuSection(title: 'ОПЦИИ', children: [
-          _ToggleCheckbox(MenuToggle.positioningRotateByMovement, 'Вращать карту по движению'),
-          _ToggleCheckbox(MenuToggle.positioningDistanceLine, 'Линия расстояния'),
-        ]),
-        MenuSection(title: 'ИНФОРМЕРЫ', children: [
-          _ToggleCheckbox(MenuToggle.positioningStatus, 'Статус позиционирования'),
-          _ToggleCheckbox(MenuToggle.positioningRecordingStatus, 'Статус записи трека'),
-        ]),
+        MenuSection(
+          title: 'ОПЦИИ',
+          children: [
+            _ToggleCheckbox(MenuToggle.positioningRotateByMovement, 'Вращать карту по движению'),
+            _ToggleCheckbox(MenuToggle.positioningDistanceLine, 'Линия расстояния'),
+          ],
+        ),
+        MenuSection(
+          title: 'ИНФОРМЕРЫ',
+          children: [
+            _ToggleCheckbox(MenuToggle.positioningStatus, 'Статус позиционирования'),
+            _ToggleCheckbox(MenuToggle.positioningRecordingStatus, 'Статус записи трека'),
+          ],
+        ),
       ],
     );
   }
@@ -248,13 +378,17 @@ class _OrientationPanelState extends State<_OrientationPanel> {
         ),
       ],
       sections: const [
-        MenuSection(title: 'ОПЦИИ', children: [
-          _ToggleCheckbox(MenuToggle.orientationRotateByCompass, 'Вращать карту по компасу'),
-          _ToggleCheckbox(MenuToggle.orientationShowCompass, 'Показать компас'),
-        ]),
-        MenuSection(title: 'ИНФОРМЕРЫ', children: [
-          _ToggleCheckbox(MenuToggle.orientationCompassStatus, 'Статус компаса'),
-        ]),
+        MenuSection(
+          title: 'ОПЦИИ',
+          children: [
+            _ToggleCheckbox(MenuToggle.orientationRotateByCompass, 'Вращать карту по компасу'),
+            _ToggleCheckbox(MenuToggle.orientationShowCompass, 'Показать компас'),
+          ],
+        ),
+        MenuSection(
+          title: 'ИНФОРМЕРЫ',
+          children: [_ToggleCheckbox(MenuToggle.orientationCompassStatus, 'Статус компаса')],
+        ),
       ],
     );
   }

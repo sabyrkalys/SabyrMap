@@ -63,10 +63,15 @@ class CalibrationController extends ChangeNotifier {
     if (_state.points.length < 3) throw StateError('Calibration needs at least 3 points');
     final transform = AffineTransform.fromThreePoints(_state.points);
     if (transform == null) throw StateError('Calibration points lie on one line');
-    final all = _saved()..[_state.imagePath] = [for (final p in _state.points) p.toJson()];
-    await _settings.raw.setString(SettingsKeys.mapsCalibrations, jsonEncode(all));
+    await savePoints(_state.imagePath, _state.points);
     _set(_state.copyWith(isActive: false));
     return transform;
+  }
+
+  /// Сохраняет контрольные точки после успешной установки изображения как слоя.
+  Future<void> savePoints(String imagePath, List<CalibrationPoint> points) async {
+    final all = _saved()..[imagePath] = [for (final point in points) point.toJson()];
+    await _settings.raw.setString(SettingsKeys.mapsCalibrations, jsonEncode(all));
   }
 
   /// Закрывает без сохранения.

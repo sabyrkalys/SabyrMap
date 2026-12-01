@@ -1,21 +1,35 @@
+import 'dart:io';
+
 import 'package:app/app_icons.dart';
+import 'package:app/settings/settings_model.dart';
+import 'package:app/settings/settings_service.dart';
+import 'package:app/settings/settings_screen.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 import 'package:app/app/landmark_services_provider.dart';
 import 'package:app/compass/compass_source.dart';
 import 'package:app/explorer/on_screen_landmarks_panel.dart';
 import 'package:app/home/home_shell.dart';
 import 'package:app/map/map_bearing.dart';
+import 'package:app/map/map_overlays.dart';
+import 'package:app/widgets/app_icon.dart';
 import 'package:app/map/screens/layers_panel.dart';
 import 'package:app/landmarks/models/landmark_type.dart';
 import 'package:app/map/map_screen.dart';
 import 'package:app/menu/menu_toggles.dart';
+import 'package:app/map/map_touch_transform.dart';
+import 'package:app/tracks/track_recording_controller.dart';
+import 'package:app/tracks/track_models.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_svg/flutter_svg.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:maplibre_gl/maplibre_gl.dart';
 
 import '../compass/fakes.dart';
+import '../explorer/landmark_test_helpers.dart' show createWaypoint, pumpUntil;
 import '../landmarks/services/fixture.dart';
+import '../tracks/fake_location_source.dart';
 
 class _MemoryStore implements MenuTogglesStore {
   @override
@@ -30,10 +44,12 @@ void main() {
   setUp(() async => fixture = await ServicesFixture.create());
   tearDown(() => fixture.root.deleteSync(recursive: true));
 
-  Future<void> pumpShell(WidgetTester tester) async {
+  Future<void> pumpShell(WidgetTester tester, {SettingsService? settings, FakeLocationSource? location}) async {
     await tester.pumpWidget(
       ProviderScope(
         overrides: [
+          if (settings != null) settingsServiceProvider.overrideWithValue(settings),
+          if (location != null) locationSourceProvider.overrideWithValue(location),
           compassSourceProvider.overrideWithValue(FakeUnavailableCompassSource()),
           menuTogglesStoreProvider.overrideWithValue(_MemoryStore()),
           landmarkServicesProvider.overrideWithValue(fixture.services),
@@ -67,6 +83,68 @@ void main() {
     await tester.pumpAndSettle();
   }
 
+  for (final viewport in [const Size(640, 1024), const Size(1024, 640)]) {
+    testWidgets('trip computer docks next to the existing map at $viewport', (tester) async {
+      tester.view.physicalSize = viewport;
+      tester.view.devicePixelRatio = 1;
+      addTearDown(tester.view.reset);
+      final messenger = tester.binding.defaultBinaryMessenger;
+      messenger.setMockMethodCallHandler(SystemChannels.platform_views, (_) async => null);
+      addTearDown(() => messenger.setMockMethodCallHandler(SystemChannels.platform_views, null));
+      for (var id = 0; id < 32; id++) {
+        final channel = MethodChannel('plugins.flutter.io/maplibre_gl_$id');
+        messenger.setMockMethodCallHandler(channel, (_) async => null);
+        addTearDown(() => messenger.setMockMethodCallHandler(channel, null));
+      }
+      final location = FakeLocationSource();
+      addTearDown(location.dispose);
+      await pumpShell(tester, location: location);
+      final map = tester.element(find.byType(MapScreen));
+      final tripPanel = find.byKey(const Key('trip_computer_panel'));
+      await tapNav(tester, 3);
+      await tester.tap(find.text('Путевой компьютер'));
+      await tester.pumpAndSettle();
+      expect(tester.element(find.byType(MapScreen)), same(map));
+      final rect = tester.getRect(tripPanel);
+      expect(rect.right, viewport.width);
+      expect(rect.bottom, viewport.height);
+      if (viewport.width > viewport.height) {
+        expect(rect.width, closeTo(viewport.width * .40, .01));
+      } else {
+        expect(rect.height, closeTo(viewport.height * .30, .01));
+      }
+      expect(location.lastDistanceFilterMeters, 0);
+      location.emit(const TrackPoint(lat: 48, lng: 37, speedMetersPerSecond: 2.5));
+      await tester.pumpAndSettle();
+      expect(find.text('9.0 км/ч'), findsOneWidget);
+      await tester.tap(find.text('Пройдено'));
+      await tester.pump();
+      expect(find.text('Записать трек'), findsOneWidget);
+      await tester.tap(find.text('Записать трек'));
+      await tester.pumpAndSettle();
+      location.emit(const TrackPoint(lat: 48, lng: 37, elevationMeters: 80));
+      location.emit(const TrackPoint(lat: 48.001, lng: 37, elevationMeters: 92));
+      await tester.pumpAndSettle();
+      expect(find.text('Расстояние'), findsOneWidget);
+      expect(find.text('111 м'), findsOneWidget);
+      await tester.tap(find.text('Профиль'));
+      await tester.pumpAndSettle();
+      expect(find.byKey(const Key('details_profile_preview')), findsOneWidget);
+      await tester.tap(find.byTooltip('Закрыть'));
+      await tester.pumpAndSettle();
+      expect(tripPanel, findsNothing);
+      expect(tester.element(find.byType(MapScreen)), same(map));
+
+      final gestures = tester.widget<MapTouchTransform>(find.byType(MapTouchTransform));
+      gestures.onTripComputerSwipe!(true);
+      await tester.pumpAndSettle();
+      expect(tripPanel, findsOneWidget);
+      await tester.binding.handlePopRoute();
+      await tester.pumpAndSettle();
+      expect(tripPanel, findsNothing);
+    });
+  }
+
   testWidgets('starts on the map with no tab selected and no panel', (tester) async {
     await pumpShell(tester);
 
@@ -91,6 +169,124 @@ void main() {
       expect(tester.getCenter(arrow).dx, tester.getCenter(icon).dx);
       expect(tester.getBottomLeft(arrow).dy, tester.getTopLeft(find.byKey(const Key('bottom_nav'))).dy);
     }
+  });
+
+  testWidgets('settings action collapses menu and the remaining icon restores it', (tester) async {
+    await pumpShell(tester);
+    await tapNav(tester, 0);
+    final mapButtonX = tester.getCenter(find.byKey(const Key('nav_map'))).dx;
+    await tester.tap(find.text('Скрыть кнопки меню'));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 110));
+    final movingButtonX = tester.getCenter(find.byKey(const Key('nav_map'))).dx;
+    expect(movingButtonX, lessThan(mapButtonX));
+    expect(movingButtonX, greaterThan(tester.getCenter(find.byKey(const Key('nav_settings'))).dx));
+    await tester.pumpAndSettle();
+
+    expect(find.byKey(const Key('settings_panel')), findsNothing);
+    expect(find.byKey(const Key('nav_settings')), findsOneWidget);
+    for (final key in navKeys.skip(1)) {
+      expect(find.byKey(Key(key)), findsNothing);
+    }
+    expect(tester.getSize(find.byKey(const Key('bottom_nav'))).width, 50);
+
+    await tester.tap(find.byKey(const Key('nav_settings')));
+    await tester.pumpAndSettle();
+    for (final key in navKeys) {
+      expect(find.byKey(Key(key)), findsOneWidget);
+    }
+    expect(find.byKey(const Key('settings_panel')), findsNothing);
+    await tapNav(tester, 1);
+    expect(find.byKey(const Key('maps_panel')), findsOneWidget);
+  });
+
+  testWidgets('screen lock requires a volume hold and hides its hint after ten seconds', (tester) async {
+    await pumpShell(tester);
+    await tapNav(tester, 0);
+    await tester.tap(find.text('Блокировка экрана'));
+    await tester.pump();
+
+    expect(find.byKey(const Key('screen_lock_barrier')), findsOneWidget);
+    expect(find.byKey(const Key('screen_locked_icon')), findsOneWidget);
+    expect(find.byKey(const Key('screen_lock_hint')), findsOneWidget);
+    expect(find.byKey(const Key('bottom_nav')), findsNothing);
+    expect(find.byType(MapLibreMap), findsOneWidget);
+
+    await tester.tap(find.byKey(const Key('screen_locked_icon')), warnIfMissed: false);
+    await tester.pump(const Duration(seconds: 9));
+    expect(find.byKey(const Key('screen_lock_barrier')), findsOneWidget);
+    expect(find.byKey(const Key('screen_lock_hint')), findsOneWidget);
+    await tester.pump(const Duration(seconds: 1));
+    expect(find.byKey(const Key('screen_lock_hint')), findsNothing);
+
+    await tester.binding.defaultBinaryMessenger.handlePlatformMessage(
+      'sabyrmap/screen_lock',
+      const StandardMethodCodec().encodeMethodCall(const MethodCall('toggle')),
+      (_) {},
+    );
+    await tester.pump();
+    expect(find.byKey(const Key('screen_lock_barrier')), findsNothing);
+    expect(find.byKey(const Key('bottom_nav')), findsOneWidget);
+  });
+
+  testWidgets('holding settings collapses navigation without locking the map', (tester) async {
+    await pumpShell(tester);
+    await tester.longPress(find.byKey(const Key('nav_settings')));
+    await tester.pumpAndSettle();
+
+    expect(find.byKey(const Key('screen_lock_barrier')), findsNothing);
+    expect(find.byKey(const Key('settings_panel')), findsNothing);
+    expect(find.byKey(const Key('nav_settings')), findsOneWidget);
+    expect(find.byKey(const Key('nav_map')), findsNothing);
+
+    await tester.tap(find.byKey(const Key('nav_settings')));
+    await tester.pumpAndSettle();
+    expect(find.byKey(const Key('nav_map')), findsOneWidget);
+    await tester.tap(find.byKey(const Key('nav_settings')));
+    await tester.pumpAndSettle();
+    expect(find.byKey(const Key('settings_panel')), findsOneWidget);
+  });
+
+  testWidgets('phone settings cover the screen while keeping the map mounted', (tester) async {
+    tester.view.physicalSize = const Size(390, 844);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
+    await pumpShell(tester);
+    await tapNav(tester, 0);
+    final menu = find.byKey(const Key('settings_panel'));
+    await tester.tap(find.descendant(of: menu, matching: find.text('Настройки')));
+    await tester.pump();
+    expect(find.byKey(const Key('settings_overlay')), findsOneWidget);
+    expect(find.byKey(const Key('bottom_nav')), findsNothing);
+    expect(find.byType(MapLibreMap), findsOneWidget);
+    await tester.tap(find.byKey(const Key('settings_close')));
+    await tester.pump();
+    expect(find.byKey(const Key('bottom_nav')), findsOneWidget);
+  });
+
+  testWidgets('settings menu opens a non-modal overlay over the same map', (tester) async {
+    await pumpShell(tester);
+    final map = tester.element(find.byType(MapLibreMap));
+    await tapNav(tester, 0);
+    final menu = find.byKey(const Key('settings_panel'));
+    await tester.tap(find.descendant(of: menu, matching: find.text('Настройки')));
+    await tester.pump();
+    expect(find.byKey(const Key('settings_panel')), findsNothing);
+    expect(find.byKey(const Key('settings_overlay')), findsOneWidget);
+    expect(tester.element(find.byType(MapLibreMap)), same(map));
+  });
+
+  testWidgets('options header gear opens settings while keeping the map mounted', (tester) async {
+    await pumpShell(tester);
+    final map = tester.element(find.byType(MapLibreMap));
+    await tapNav(tester, 0);
+    await tester.tap(find.byKey(const Key('menu_section_settings_ОПЦИИ')));
+    await tester.pump();
+
+    expect(find.byKey(const Key('settings_panel')), findsNothing);
+    expect(find.byKey(const Key('settings_overlay')), findsOneWidget);
+    expect(tester.element(find.byType(MapLibreMap)), same(map));
   });
 
   testWidgets('tapping the same icon again closes the panel', (tester) async {
@@ -144,11 +340,11 @@ void main() {
     }
   });
 
-  testWidgets('bottom nav background is half transparent and the body extends under it', (tester) async {
+  testWidgets('bottom nav defaults to no transparency and the body extends under it', (tester) async {
     await pumpShell(tester);
 
     final decoration = tester.widget<Container>(find.byKey(const Key('bottom_nav'))).decoration! as BoxDecoration;
-    expect(decoration.color!.a, closeTo(0.5, 0.01));
+    expect(decoration.color!.a, 1);
     expect(tester.widget<Scaffold>(find.byType(Scaffold).first).extendBody, isTrue);
   });
 
@@ -157,6 +353,58 @@ void main() {
     await tapNav(tester, 1);
 
     expect(tester.getSize(find.byKey(const Key('nav_indicator'))), const Size(48, 48));
+  });
+
+  testWidgets('exit confirmation only appears on map and handles both answers', (tester) async {
+    SharedPreferences.setMockInitialValues({});
+    final file = File('${fixture.root.path}/confirm_exit.json');
+    final settings = SettingsService(file: () async => file, preferences: SharedPreferences.getInstance);
+    await tester.runAsync(settings.initialize);
+    await tester.runAsync(() => settings.update((s) => s.copyWith(display: s.display.copyWith(confirmExit: true))));
+    addTearDown(settings.dispose);
+    final calls = <MethodCall>[];
+    TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger.setMockMethodCallHandler(
+      SystemChannels.platform,
+      (call) async {
+        calls.add(call);
+        return null;
+      },
+    );
+    addTearDown(
+      () => TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger.setMockMethodCallHandler(
+        SystemChannels.platform,
+        null,
+      ),
+    );
+    await pumpShell(tester, settings: settings);
+
+    await tapNav(tester, 1);
+    await tester.binding.handlePopRoute();
+    await tester.pumpAndSettle();
+    expect(find.byKey(const Key('maps_panel')), findsNothing);
+    expect(find.text('Выйти из приложения?'), findsNothing);
+
+    final container = ProviderScope.containerOf(tester.element(find.byType(HomeShell)));
+    container.read(settingsOverlayProvider.notifier).open();
+    await tester.pumpAndSettle();
+    await tester.binding.handlePopRoute();
+    await tester.pumpAndSettle();
+    expect(container.read(settingsOverlayProvider), isFalse);
+    expect(find.text('Выйти из приложения?'), findsNothing);
+
+    await tester.binding.handlePopRoute();
+    await tester.pumpAndSettle();
+    expect(find.text('Выйти из приложения?'), findsOneWidget);
+    await tester.tap(find.text('НЕТ'));
+    await tester.pumpAndSettle();
+    expect(calls.where((call) => call.method == 'SystemNavigator.pop'), isEmpty);
+    expect(find.byType(MapScreen), findsOneWidget);
+
+    await tester.binding.handlePopRoute();
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('ДА'));
+    await tester.pumpAndSettle();
+    expect(calls.where((call) => call.method == 'SystemNavigator.pop'), hasLength(1));
   });
 
   testWidgets('system back closes an open panel instead of leaving the app', (tester) async {
@@ -185,6 +433,102 @@ void main() {
     expect(tester.takeException(), isNull);
   });
 
+  for (final viewport in [const Size(360, 640), const Size(1024, 640)]) {
+    testWidgets('restyled menu and its popup fit and align at $viewport', (tester) async {
+      tester.view.physicalSize = viewport;
+      tester.view.devicePixelRatio = 1;
+      addTearDown(tester.view.reset);
+      final messenger = tester.binding.defaultBinaryMessenger;
+      messenger.setMockMethodCallHandler(SystemChannels.platform_views, (_) async => null);
+      addTearDown(() => messenger.setMockMethodCallHandler(SystemChannels.platform_views, null));
+      for (var id = 0; id < 32; id++) {
+        final channel = MethodChannel('plugins.flutter.io/maplibre_gl_$id');
+        messenger.setMockMethodCallHandler(channel, (_) async => null);
+        addTearDown(() => messenger.setMockMethodCallHandler(channel, null));
+      }
+      SharedPreferences.setMockInitialValues({});
+      final service = SettingsService(
+        file: () async => File('${fixture.root.path}/settings.json'),
+        preferences: SharedPreferences.getInstance,
+      );
+      addTearDown(service.dispose);
+      await tester.runAsync(service.initialize);
+      await pumpShell(tester, settings: service);
+
+      final nav = find.byKey(const Key('bottom_nav'));
+      final zoomIn = find.byKey(const Key('zoom_in_button'));
+      final zoomOut = find.byKey(const Key('zoom_out_button'));
+      final baseZoomSize = tester.getSize(zoomIn).width;
+      expect(baseZoomSize, MapRoundButton.defaultSize);
+      expect(tester.getRect(nav).left, 5);
+      final settingsIcon = find.descendant(of: find.byKey(const Key('nav_settings')), matching: find.byType(AppIcon));
+      final iconColor = tester.widget<AppIcon>(settingsIcon).color;
+      expect(iconColor, isNot(Colors.white));
+      expect(tester.widget<AppIcon>(settingsIcon).outlineColor, isNull);
+
+      const style = MenuBarStyle(position: 1, size: 6, transparency: 6, rounding: 0);
+      await tester.runAsync(
+        () => service.update(
+          (config) => config.copyWith(display: config.display.copyWith(menuBarStyle: style.copyWith(transparency: 5))),
+        ),
+      );
+      await tester.pumpAndSettle();
+      expect(tester.widget<AppIcon>(settingsIcon).color, iconColor);
+      expect(tester.widget<AppIcon>(settingsIcon).outlineColor, isNull);
+
+      await tester.runAsync(
+        () => service.update((config) => config.copyWith(display: config.display.copyWith(menuBarStyle: style))),
+      );
+      await tester.pumpAndSettle();
+      expect(tester.getRect(nav).right, viewport.width - 5);
+      expect(tester.getSize(nav).width, greaterThan(250));
+      final tray = tester.widget<Container>(nav);
+      final background = tray.decoration as BoxDecoration;
+      expect(background.color!.a, 0);
+      expect(background.borderRadius, BorderRadius.zero);
+      expect(tray.foregroundDecoration, isNull);
+      expect(tester.widget<AppIcon>(settingsIcon).color, Colors.white);
+      expect(tester.widget<AppIcon>(settingsIcon).outlineColor?.a, closeTo(.9, .001));
+      expect(tester.getSize(zoomIn).width, closeTo(baseZoomSize * style.scale, .001));
+      expect(tester.getSize(zoomOut), tester.getSize(zoomIn));
+      final zoomMaterial = find.descendant(of: zoomIn, matching: find.byType(Material)).first;
+      expect(tester.widget<Material>(zoomMaterial).color, Colors.white);
+      expect(tester.getRect(zoomOut).bottom, lessThan(tester.getRect(nav).top));
+
+      final centers = [for (final key in navKeys) tester.getCenter(find.byKey(Key(key))).dx];
+      expect(centers, orderedEquals([...centers]..sort((a, b) => b.compareTo(a))));
+      for (var i = 0; i < navKeys.length; i++) {
+        await tapNav(tester, i);
+        expect(find.byKey(Key(panelKeys[i])), findsOneWidget);
+        final arrow = find.byKey(const Key('menu_panel_arrow'));
+        expect(tester.getCenter(arrow).dx, closeTo(centers[i], .001));
+        await tapNav(tester, i);
+      }
+      await tapNav(tester, 0);
+      BorderRadiusGeometry? indicatorRadius() {
+        final indicator = tester.widget<Container>(find.byKey(const Key('nav_indicator')));
+        return (indicator.decoration as BoxDecoration).borderRadius;
+      }
+
+      final initialRadius = indicatorRadius();
+      expect(initialRadius, BorderRadius.circular(12));
+      final rounded = style.copyWith(rounding: MenuBarStyle.steps);
+      await tester.runAsync(
+        () => service.update((config) => config.copyWith(display: config.display.copyWith(menuBarStyle: rounded))),
+      );
+      await tester.pumpAndSettle();
+      final roundedBackground = tester.widget<Container>(nav).decoration as BoxDecoration;
+      expect(roundedBackground.borderRadius, BorderRadius.circular(rounded.cornerRadius));
+      expect(indicatorRadius(), initialRadius);
+
+      await tester.tap(find.text('Скрыть кнопки меню'));
+      await tester.pumpAndSettle();
+      expect(tester.getRect(nav).right, viewport.width - 5);
+      expect(tester.getCenter(settingsIcon).dx, closeTo(centers.first, .001));
+      expect(tester.takeException(), isNull);
+    });
+  }
+
   testWidgets('«Позиционирование» shows the geo-target icon', (tester) async {
     await pumpShell(tester);
     final picture = tester.widget<SvgPicture>(
@@ -196,6 +540,7 @@ void main() {
   testWidgets('opening a nav panel closes the crosshair card', (tester) async {
     await pumpShell(tester);
     await tester.tapAt(tester.getCenter(find.byType(MapLibreMap)));
+    await tester.pump(const Duration(milliseconds: 261));
     await tester.pumpAndSettle();
     expect(find.byKey(const Key('crosshair_menu')), findsOneWidget);
 
@@ -229,6 +574,9 @@ void main() {
   testWidgets('«Метки на экране» opens with the main menu above it; a tab there closes the sheet and opens the tab', (
     tester,
   ) async {
+    tester.view.physicalSize = const Size(640, 1024);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.reset);
     await pumpShell(tester);
     await tester.tap(find.byKey(const Key('nav_waypoints')));
     await tester.pumpAndSettle();
@@ -249,6 +597,58 @@ void main() {
     await tester.pumpAndSettle();
     expect(find.byType(OnScreenLandmarksPanel), findsNothing);
     expect(find.byKey(const Key('maps_panel')), findsOneWidget);
+  });
+
+  testWidgets('«Метки на экране» docks on the right in landscape without resizing the map', (tester) async {
+    const viewport = Size(1024, 640);
+    tester.view.physicalSize = viewport;
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.reset);
+    await pumpShell(tester);
+    final map = find.byKey(const Key('home_map_viewport'));
+    final mapRect = tester.getRect(map);
+    await tapNav(tester, 2);
+    await tester.tap(find.text('Метки на экране'));
+    await tester.pumpAndSettle();
+    final panel = find.byType(OnScreenLandmarksPanel);
+    final rect = tester.getRect(panel);
+    expect(rect.left, greaterThanOrEqualTo(viewport.width / 2));
+    expect(rect.right, viewport.width);
+    expect(rect.top, 0);
+    expect(tester.getRect(map), mapRect);
+    await tester.dragFrom(const Offset(200, 80), const Offset(0, 120));
+    await tester.pumpAndSettle();
+    expect(panel, findsNothing);
+  });
+
+  testWidgets('removing a mark from the on-screen list leaves the panel and the file intact', (tester) async {
+    final messenger = tester.binding.defaultBinaryMessenger;
+    messenger.setMockMethodCallHandler(SystemChannels.platform_views, (_) async => null);
+    addTearDown(() => messenger.setMockMethodCallHandler(SystemChannels.platform_views, null));
+    for (var id = 0; id < 32; id++) {
+      final channel = MethodChannel('plugins.flutter.io/maplibre_gl_$id');
+      messenger.setMockMethodCallHandler(channel, (_) async => null);
+      addTearDown(() => messenger.setMockMethodCallHandler(channel, null));
+    }
+    final path = (await tester.runAsync(() => createWaypoint(fixture.services, 'Точка', fixture.paths.landmarks)))!;
+    await pumpShell(tester);
+    await tapNav(tester, 2);
+    await tester.tap(find.text('Метки на экране'));
+    await tester.pumpAndSettle();
+    await tester.longPress(find.text('Точка'));
+    final menu = find.byKey(const Key('on_screen_item_menu'));
+    await pumpUntil(tester, menu);
+    expect(menu, findsOneWidget);
+    await tester.tap(find.byKey(const Key('item_menu_remove_from_screen')));
+    await tester.pumpAndSettle();
+    expect(find.byType(OnScreenLandmarksPanel), findsOneWidget);
+    expect(find.text('Точка'), findsNothing);
+    expect(fixture.services.onScreen.isOnScreen(path), isFalse);
+    expect(File(path).existsSync(), isTrue);
+    await tester.tap(find.byKey(const Key('on_screen_close')));
+    await tester.pumpAndSettle();
+    expect(find.byType(OnScreenLandmarksPanel), findsNothing);
+    expect(find.byType(HomeShell), findsOneWidget);
   });
 
   testWidgets('any touch on the map closes a map sheet and a menu panel — a drag too, not only a tap', (tester) async {

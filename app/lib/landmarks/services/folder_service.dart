@@ -91,8 +91,13 @@ class FolderService {
   }
 
   /// Создаёт подпапку [name] в [parent]. Неверное имя или такая папка уже
-  /// есть — [FolderException].
-  Future<String> createSubfolder(String parent, String name) async {
+  /// есть — [FolderException]. При [allowAutomaticName] пустое имя заменяется датой и временем.
+  Future<String> createSubfolder(String parent, String name, {bool allowAutomaticName = false}) async {
+    if (allowAutomaticName && name.trim().isEmpty) {
+      final [date, time] = DateTime.now().toIso8601String().split('T');
+      final timestamp = '$date, ${time.substring(0, 8).replaceAll(':', '-')}';
+      return FileNaming.writeUnique(parent, timestamp, ensureFolder);
+    }
     final clean = _checkName(name);
     final path = p.join(parent, clean);
     if (await FileSystemEntity.type(path, followLinks: false) != FileSystemEntityType.notFound) {

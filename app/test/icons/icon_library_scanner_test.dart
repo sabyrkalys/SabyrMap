@@ -1,5 +1,6 @@
 import 'package:app/icons/icon_library_scanner.dart';
 import 'package:app/mediafile/mediafile_subfolders.dart';
+import 'package:app/storage/storage_paths.dart';
 import 'package:file/memory.dart';
 import 'package:flutter_test/flutter_test.dart';
 
@@ -21,6 +22,14 @@ void main() {
   });
 
 
+  test('scanner uses the configured workspace root', () async {
+    final fs = MemoryFileSystem();
+    final scanner = IconLibraryScanner(fileSystem: fs, paths: () async => StoragePaths.forRoot('/workspace'));
+    expect((await scanner.resolveBaseDirectory()).path, '/workspace/custom-types');
+    expect(await scanner.scan(), isEmpty);
+    expect(fs.directory('/workspace/custom-types').existsSync(), isFalse);
+  });
+
   group('iconFileFormatForPath', () {
     test('recognizes svg', () {
       expect(iconFileFormatForPath('a/volcano.svg'), IconFileFormat.svg);
@@ -41,14 +50,14 @@ void main() {
   });
 
   group('IconLibraryScanner', () {
-    test('creates the folder when missing and returns an empty list', () async {
+    test('returns an empty list without creating a missing folder', () async {
       final fs = MemoryFileSystem();
       final scanner = IconLibraryScanner(fileSystem: fs, baseDirectoryPath: '/base/mediafile/custom-types');
 
       final result = await scanner.scan();
 
       expect(result, isEmpty);
-      expect(fs.directory('/base/mediafile/custom-types').existsSync(), isTrue);
+      expect(fs.directory('/base/mediafile/custom-types').existsSync(), isFalse);
     });
 
     test('lists supported files sorted by filename, ignoring unsupported ones', () async {

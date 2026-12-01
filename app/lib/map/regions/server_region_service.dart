@@ -271,5 +271,5 @@ class ServerRegionService {
 
 final serverRegionServiceProvider = Provider<ServerRegionService>((ref) => ServerRegionService(
       api: RegionsApi(baseUrl: AppConfig.apiBaseUrl),
-      mapsFolder: MediaFileFolderService(subfolder: kMapsSubfolder),
+      mapsFolder: MediaFileFolderService(subfolder: kMapsSubfolder, workspaceSubfolder: 'maps/regions'),
     ));

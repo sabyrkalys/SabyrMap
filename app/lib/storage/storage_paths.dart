@@ -17,6 +17,11 @@ class StoragePaths {
 
   static final p.Context _posix = p.posix;
   static Future<StoragePaths>? _cached;
+  static StoragePaths? _active;
+
+  static void activateWorkspace(StoragePaths paths) => _active = paths;
+
+  static bool get workspaceActive => _active != null;
 
   final String _appRoot;
 
@@ -27,6 +32,8 @@ class StoragePaths {
   /// 3. папка служебных данных приложения;
   /// 4. если ничего не доступно — [StorageException].
   static Future<StoragePaths> resolve() {
+    final active = _active;
+    if (active != null) return Future.value(active);
     final future = _cached ??= resolveWith([
       getExternalStorageDirectory,
       getApplicationDocumentsDirectory,
@@ -59,7 +66,10 @@ class StoragePaths {
 
   /// Сбросить кэш [resolve].
   @visibleForTesting
-  static void resetCache() => _cached = null;
+  static void resetCache() {
+    _cached = null;
+    _active = null;
+  }
 
   /// Папка, в которой лежит всё приложение: карты, метки, значки и прочее.
   static const String mediafileFolderName = 'mediafile';
@@ -73,10 +83,16 @@ class StoragePaths {
   String get logs => _posix.join(_appRoot, 'logs');
   String get maps => _posix.join(_appRoot, 'maps');
   String get pictures => _posix.join(_appRoot, 'pictures');
+  String get audio => _posix.join(_appRoot, 'audio');
 
   /// «Несортированные метки» — общая папка меток по умолчанию: сюда же
   /// импортируются внешние файлы.
   String get importDefault => _posix.join(landmarks, unsortedFolderName);
+
+  String get importedLandmarks => _posix.join(landmarks, 'Импортированные метки');
+  String get exportedLandmarks => _active?.appRoot == _appRoot
+      ? _posix.join(landmarks, 'exports')
+      : _posix.join(_appRoot, 'Exports');
 
   /// «Записанные треки» — куда рекордер пишет треки.
   String get recordedTracks => _posix.join(landmarks, recordedTracksFolderName);

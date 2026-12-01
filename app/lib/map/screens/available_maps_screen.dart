@@ -1,20 +1,28 @@
+import 'dart:math' as math;
+
 import 'package:collection/collection.dart';
-import 'package:file_picker/file_picker.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart' show PlatformException;
 import 'package:flutter_riverpod/flutter_riverpod.dart';
-import 'package:maplibre_gl/maplibre_gl.dart' show LatLngBounds;
+import 'package:maplibre_gl/maplibre_gl.dart' show LatLng, LatLngBounds;
+import 'package:path/path.dart' as p;
 import 'package:shared_preferences/shared_preferences.dart';
 
 import '../../app_icons.dart';
+import '../../app/landmark_services_provider.dart';
+import '../../explorer/landmark_file_dialog.dart';
+import '../../explorer/local_landmarks_screen.dart';
 import '../../format_bytes.dart';
+import '../../home/home_nav_scope.dart';
+import '../../landmarks/explorer/places/place_root.dart';
 import '../../landmarks/settings/settings_keys.dart';
-import '../../mediafile/mediafile_folder_screen.dart';
-import '../../mediafile/mediafile_folder_service.dart';
-import '../../mediafile/mediafile_root_screen.dart';
 import '../../mediafile/mediafile_subfolders.dart';
+import '../../share/document_import_classifier.dart';
+import '../../share/landmark_documents.dart';
+import '../../settings/settings_screen.dart';
 import '../../widgets/app_icon.dart';
 import '../catalog/catalog_repository.dart';
+import '../map_focus.dart';
 import '../models/map_models.dart';
 import '../regions/region_downloads.dart';
 import '../regions/server_region_dialog.dart';
@@ -27,10 +35,13 @@ import '../services/offline_service.dart';
 import '../services/tile_cache_stats.dart';
 import '../state/map_layers_controller.dart';
 import '../state/map_viewport.dart';
+import '../transfer/map_file_transfer.dart';
+import '../transfer/map_file_transfer_flow.dart';
 
 import 'available_maps/available_maps_models.dart';
 import 'available_maps/device_storage.dart';
 import 'available_maps/dropdown_menu.dart';
+import 'available_maps/downloads_browser.dart';
 import 'available_maps/map_card.dart';
 import 'available_maps/map_card_menu.dart';
 import 'available_maps/replace_screen_dialog.dart';
@@ -73,6 +84,13 @@ class _AvailableMapsScreenState extends ConsumerState<AvailableMapsScreen> {
   MapsFilter _filter = const MapsFilter();
   bool _isSearchActive = false;
   final _search = TextEditingController();
+  final _scroll = ScrollController();
+  bool _importing = false;
+  bool _showOwnMapsFirst = false;
+  String? _downloadsRoot;
+  String? _downloadsPath;
+
+  bool get _insideDownloads => _downloadsPath != _downloadsRoot;
 
   /// Lower-cased; maps and groups are matched by name against it.
   String get _searchQuery => _isSearchActive ? _search.text.trim().toLowerCase() : '';
@@ -127,7 +145,7 @@ class _AvailableMapsScreenState extends ConsumerState<AvailableMapsScreen> {
   /// «Показать»: карта заменяет всё на экране, кроме базовой карты мира —
   /// слои убираются. Если слои были, сначала предлагает сохранить их
   /// избранным набором.
-  Future<void> _show(MapSource source) async {
+  Future<void> _show(MapSource source, {List<double>? bounds, bool fromImport = false, bool focus = true}) async {
     if (!await _offerSaveScreen()) return;
     await _run(() async {
       final notifier = ref.read(mapLayersProvider.notifier);
@@ -137,6 +155,12 @@ class _AvailableMapsScreenState extends ConsumerState<AvailableMapsScreen> {
       final result = await notifier.setBase(source);
       if (!ref.read(mapLayersProvider).mapVisible) await notifier.setMapVisible(true);
       if (!result.ok) _message(result.problems.join('\n'));
+      if (focus && mounted && bounds != null) {
+        _focusBounds(bounds);
+      } else if (focus) {
+        _focusFile(source);
+      }
+      if (fromImport) HomeNavScope.current?.closeMenu?.call();
       if (mounted) Navigator.of(context).pop();
     });
   }
@@ -165,8 +189,21 @@ class _AvailableMapsScreenState extends ConsumerState<AvailableMapsScreen> {
 
   Future<void> _addOverlay(MapSource source) => _run(() async {
         await ref.read(mapLayersProvider.notifier).addOverlay(source);
+        _focusFile(source);
         if (widget.pickOverlay && mounted) Navigator.of(context).pop(true);
       });
+
+  void _focusFile(MapSource source) {
+    if (!mounted || !source.id.startsWith('local-${MapFileTransfer.installedPrefix}')) return;
+    final bounds = ref.read(localMapInfoProvider).value?[source.id]?.bbox;
+    if (bounds == null || bounds.length != 4 || bounds[0] >= bounds[2] || bounds[1] >= bounds[3]) return;
+    _focusBounds(bounds);
+  }
+
+  void _focusBounds(List<double> bounds) => ref.read(mapFocusProvider.notifier).fit(LatLngBounds(
+    southwest: LatLng(bounds[1], bounds[0]),
+    northeast: LatLng(bounds[3], bounds[2]),
+  ));
 
   /// An online map's cache: its saved areas and the tiles MapLibre kept
   /// while it was viewed ([templates]).
@@ -246,41 +283,235 @@ class _AvailableMapsScreenState extends ConsumerState<AvailableMapsScreen> {
         await ref.read(catalogProvider.notifier).reload();
       });
 
-  /// An app folder opens as a file list; «Мои загрузки» picks a .mbtiles
-  /// through the system picker and copies it into the maps folder.
   Future<void> _openFolder(DeviceFolder folder) async {
-    setState(() => _isDrawerOpen = false);
-    final subfolder = folder.subfolder;
-    if (subfolder == '') {
-      await Navigator.of(context).push(MaterialPageRoute<void>(builder: (_) => const MediaFileRootScreen()));
-    } else if (subfolder != null) {
-      await Navigator.of(context).push(
-        MaterialPageRoute<void>(
-          builder: (_) => MediaFileFolderScreen(
-            title: folder.name,
-            subfolder: subfolder,
-            allowedExtensions: kMediaFileSubfolders[subfolder]?.allowedExtensions ?? const [],
-          ),
-        ),
-      );
-    } else {
-      // FileType.any: Android doesn't know the .mbtiles MIME type.
-      final result = await FilePicker.pickFiles(type: FileType.any);
-      final path = result?.files.firstOrNull?.path;
-      if (path == null) return;
-      if (!path.toLowerCase().endsWith('.mbtiles')) {
-        _message('Нужен файл карты .mbtiles');
-        return;
-      }
-      try {
-        await MediaFileFolderService(subfolder: kMapsSubfolder).importFile(path);
-        _message('Карта добавлена в «Карты»');
-      } catch (_) {
-        _message('Не удалось скопировать файл');
-        return;
-      }
+    setState(() {
+      _isDrawerOpen = false;
+      _isDropdownOpen = false;
+      _downloadsPath = null;
+    });
+    final myMaps = folder == myMapsDeviceFolder;
+    if (!folder.sharedMedia && !myMaps) {
+      await _openDownloads();
+      return;
     }
+    final services = ref.read(landmarkServicesProvider);
+    final places = await services.placesProvider.listPlaces();
+    if (!mounted) return;
+    final place = places.firstWhereOrNull((place) => place.kind == PlaceRootKind.mediaFiles);
+    if (place == null && !myMaps) {
+      _message('Папка «Медиафайлы» недоступна');
+      return;
+    }
+    final root = myMaps ? (place == null ? services.paths.maps : p.join(place.path, kMapsSubfolder)) : place!.path;
+    final destination = await Navigator.of(context).push<Future<void> Function()>(
+      MaterialPageRoute(
+        builder: (mediaContext) {
+          void leave(Future<void> Function() next) => Navigator.of(mediaContext).pop(next);
+          return LocalLandmarksScreen(
+            initialFolder: root,
+            myMaps: myMaps,
+            onCloseBrowser: myMaps
+                ? () => leave(() async {
+                    HomeNavScope.current?.closeMenu?.call();
+                    if (mounted) Navigator.of(context).pop();
+                  })
+                : null,
+            onShowDeviceMaps: (sources, {bounds, required asOverlay}) async {
+              leave(() => _showDeviceMaps(sources, bounds: bounds, asOverlay: asOverlay || widget.pickOverlay));
+            },
+            drawerBuilder: (mediaContext, isOpen, onClose, onOpenRoot) => _buildDrawer(
+              isOpen: isOpen,
+              activeFolder: folder,
+              onSectionSelected: (section) => leave(() async => _selectSection(section)),
+              onFolderSelected: (selected) {
+                if (identical(selected, folder)) {
+                  onOpenRoot();
+                } else {
+                  leave(() => _openFolder(selected));
+                }
+              },
+              onClose: onClose,
+            ),
+          );
+        },
+      ),
+    );
+    if (!mounted) return;
+    if (destination != null) await destination();
     if (mounted) await ref.read(catalogProvider.notifier).reload();
+  }
+
+  Future<void> _showDeviceMaps(List<MapSource> sources, {List<double>? bounds, required bool asOverlay}) async {
+    if (sources.length == 1 && !asOverlay) {
+      await _show(sources.single, bounds: bounds, focus: bounds != null);
+      return;
+    }
+    if (!asOverlay && !await _offerSaveScreen()) return;
+    if (!mounted) return;
+    await _run(() async {
+      final layers = ref.read(mapLayersProvider.notifier);
+      MapSource? base;
+      if (!asOverlay) {
+        base = sources.firstWhereOrNull((source) => !source.isOverlayOnly);
+        final result = await layers.setBase(base ?? LayerManager.noMap);
+        if (!result.ok) _message(result.problems.join('\n'));
+        for (final layer in ref.read(mapLayersProvider).overlays) {
+          await layers.removeOverlay(layer.sourceId);
+        }
+        if (!ref.read(mapLayersProvider).mapVisible) await layers.setMapVisible(true);
+      }
+      var skipped = 0;
+      for (final source in sources) {
+        final current = ref.read(mapLayersProvider);
+        if (source.id == base?.id ||
+            source.id == current.baseSourceId ||
+            current.overlays.any((layer) => layer.sourceId == source.id)) {
+          continue;
+        }
+        if (current.overlays.length >= layers.maxOverlays) {
+          skipped++;
+          continue;
+        }
+        try {
+          await layers.addOverlay(source);
+        } on LayerException catch (error) {
+          if (sources.length == 1) rethrow;
+          debugPrint(error.message);
+          skipped++;
+        }
+      }
+      if (!mounted) return;
+      if (skipped > 0) _message('Не удалось добавить слоёв: $skipped из ${sources.length}');
+      if (bounds != null) _focusBounds(bounds);
+      HomeNavScope.current?.closeMenu?.call();
+      if (mounted) Navigator.of(context).pop(widget.pickOverlay ? true : null);
+    });
+  }
+
+  Future<void> _openDownloads() async {
+    final root = await ref.read(mapDownloadsDirectoryProvider.future);
+    if (!mounted) return;
+    if (root == null) {
+      await _importFromPicker();
+      return;
+    }
+    setState(() => _downloadsRoot = _downloadsPath = root);
+  }
+
+  Future<void> _importFromPicker({String? folder, String? path}) async {
+    if (_importing) return;
+    _importing = true;
+    try {
+      final installed = await MapFileTransferFlow.importFile(context, folder: folder, path: path);
+      if (!mounted || installed.isEmpty) return;
+      if (_downloadsPath != null) setState(() => _downloadsPath = null);
+      await _previewImport(installed);
+    } finally {
+      _importing = false;
+    }
+  }
+
+  Future<void> _openDownloadsInFiles() async {
+    final path = _downloadsPath;
+    if (path == null) return;
+    try {
+      await LandmarkDocuments.openFolderInFiles(path);
+    } on PlatformException {
+      _message('Не удалось открыть папку в приложении «Файлы»');
+    }
+  }
+
+  Future<void> _showDownloadsHelp() => showLandmarkFileDialog<void>(
+    context,
+    (dialog) => LandmarkFileDialog(
+      title: 'Файлы в папке',
+      content: const Text(
+        'Android может скрывать документы других приложений. '
+        'Нажмите «Импортировать…», чтобы выбрать карту в системном окне.',
+      ),
+      actions: [
+        TextButton(onPressed: () => Navigator.pop(dialog), child: const Text('Закрыть')),
+      ],
+    ),
+  );
+
+  Future<void> _previewImport(List<InstalledMapFile> installed) async {
+    if (installed.isEmpty) return;
+    await ref.read(catalogProvider.notifier).reload();
+    if (!mounted) return;
+    // Bounds are available immediately, including before localMapInfoProvider's reload.
+    final one = installed.length == 1 ? installed.single : null;
+    final canShowAll = installed.length > 1 &&
+        installed.every((e) => e.source.isOverlayOnly) &&
+        installed.length + ref.read(mapLayersProvider).overlays.length <= ref.read(mapLayersProvider.notifier).maxOverlays;
+    final selection = await showLandmarkFileDialog<List<InstalledMapFile>>(
+      context,
+      (dialog) => LandmarkFileDialog(
+        key: const Key('map_import_result'),
+        title: 'Импорт завершён',
+        content: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            for (final file in installed)
+              if (one != null)
+                Text(file.source.name)
+              else
+                ListTile(
+                  contentPadding: EdgeInsets.zero,
+                  leading: Icon(file.source.isOverlayOnly ? Icons.layers_outlined : Icons.map_outlined),
+                  title: Text(file.source.name),
+                  enabled: !widget.pickOverlay || file.source.canBeOverlay,
+                  onTap: () => Navigator.pop(dialog, [file]),
+                ),
+          ],
+        ),
+        actions: [
+          TextButton(onPressed: () => Navigator.pop(dialog), child: const Text('Обзор')),
+          if (canShowAll)
+            TextButton(onPressed: () => Navigator.pop(dialog, installed), child: const Text('Добавить все')),
+          if (one != null && (!widget.pickOverlay || one.source.canBeOverlay))
+            TextButton(
+              key: const Key('map_import_show'),
+              onPressed: () => Navigator.pop(dialog, [one]),
+              child: Text(widget.pickOverlay || one.source.isOverlayOnly ? 'Добавить как слой' : 'Показать'),
+            ),
+        ],
+      ),
+    );
+    if (!mounted) return;
+    if (selection == null) {
+      setState(() {
+        _section = MapsSection.available;
+        _filter = const MapsFilter();
+        _isSearchActive = false;
+        _openGroups = {..._openGroups, ownGroupId: true};
+        _showOwnMapsFirst = true;
+      });
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (mounted && _scroll.hasClients) _scroll.jumpTo(0);
+      });
+      return;
+    }
+    final file = selection.first;
+    if (selection.length == 1 && !widget.pickOverlay && !file.source.isOverlayOnly) {
+      return _show(file.source, bounds: file.bounds, fromImport: true);
+    }
+    await _run(() async {
+      final notifier = ref.read(mapLayersProvider.notifier);
+      for (final file in selection) {
+        await notifier.addOverlay(file.source);
+      }
+      if (!mounted) return;
+      final bounds = selection.map((file) => file.bounds).whereType<List<double>>();
+      if (bounds.isNotEmpty) {
+        _focusBounds(bounds.reduce((a, b) => [
+          math.min(a[0], b[0]), math.min(a[1], b[1]), math.max(a[2], b[2]), math.max(a[3], b[3]),
+        ]));
+      }
+      HomeNavScope.current?.closeMenu?.call();
+      Navigator.of(context).pop(true);
+    });
   }
 
   void _toggleGroup(String id) => setState(() => _openGroups = {..._openGroups, id: !(_openGroups[id] ?? false)});
@@ -297,12 +528,14 @@ class _AvailableMapsScreenState extends ConsumerState<AvailableMapsScreen> {
 
   void _selectSection(MapsSection section) => setState(() {
     _section = section;
+    _downloadsPath = null;
     _isDrawerOpen = false;
   });
 
   @override
   void dispose() {
     _search.dispose();
+    _scroll.dispose();
     super.dispose();
   }
 
@@ -320,6 +553,18 @@ class _AvailableMapsScreenState extends ConsumerState<AvailableMapsScreen> {
           _isSearchActive = true;
           _isDrawerOpen = false;
         });
+      case MapsMenuAction.settings:
+        await HomeNavScope.showSheet(
+          context,
+          (sheetContext) => SizedBox(
+            height: MediaQuery.sizeOf(sheetContext).height * .8,
+            child: SettingsScreen(onClose: () => Navigator.of(sheetContext).pop()),
+          ),
+        );
+      case MapsMenuAction.fileHelp:
+        await _showDownloadsHelp();
+      case MapsMenuAction.openFiles:
+        await _openDownloadsInFiles();
     }
   }
 
@@ -329,22 +574,44 @@ class _AvailableMapsScreenState extends ConsumerState<AvailableMapsScreen> {
     _isSearchActive = false;
   });
 
+  void _onBack(bool didPop, Object? result) {
+    final downloadsPath = _downloadsPath;
+    if (didPop) {
+      if (downloadsPath != null && !widget.pickOverlay) HomeNavScope.current?.closeMenu?.call();
+    } else if (_isSearchActive) {
+      _exitSearch();
+    } else if (downloadsPath != null) {
+      setState(() {
+        if (_isDrawerOpen || _isDropdownOpen) {
+          _isDrawerOpen = _isDropdownOpen = false;
+        } else if (_insideDownloads) {
+          _downloadsPath = p.dirname(downloadsPath);
+        }
+      });
+    }
+  }
+
   @override
   Widget build(BuildContext context) {
-    // System back leaves the search first, then the screen.
+    final downloadsPath = _downloadsPath;
+    final browsingDownloads = downloadsPath != null;
     return PopScope(
-      canPop: !_isSearchActive,
-      onPopInvokedWithResult: (didPop, _) {
-        if (!didPop) _exitSearch();
-      },
+      canPop: !_isSearchActive && (!browsingDownloads || !(_insideDownloads || _isDrawerOpen || _isDropdownOpen)),
+      onPopInvokedWithResult: _onBack,
       child: Scaffold(
         body: Column(
           children: [
             MapsAppBar(
-              title: widget.pickOverlay ? 'Добавить слой' : 'Онлайн-карты',
-              subtitle: _section.label,
+              title: browsingDownloads ? 'Карты на устройстве' : (widget.pickOverlay ? 'Добавить слой' : 'Онлайн-карты'),
+              subtitle: browsingDownloads ? p.basename(downloadsPath) : _section.label,
               onMenu: _toggleDrawer,
-              onClose: () => Navigator.of(context).maybePop(),
+              onClose: () {
+                if (browsingDownloads) {
+                  Navigator.of(context).pop();
+                } else {
+                  Navigator.of(context).maybePop();
+                }
+              },
               onMore: _toggleDropdown,
               search: _isSearchActive ? MapsSearch(controller: _search, onExit: _exitSearch) : null,
             ),
@@ -352,7 +619,18 @@ class _AvailableMapsScreenState extends ConsumerState<AvailableMapsScreen> {
               child: Stack(
                 children: [
                   Positioned.fill(
-                    child: _section == MapsSection.available
+                    child: browsingDownloads
+                        ? DownloadsBrowser(
+                            path: downloadsPath,
+                            classifier: DocumentImportClassifier(ref.watch(landmarkServicesProvider).formatRegistry),
+                            folders: ref.watch(landmarkServicesProvider).folders,
+                            onFolder: (path) => setState(() => _downloadsPath = path),
+                            onImport: () => _importFromPicker(folder: downloadsPath),
+                            onFile: (path) => _importFromPicker(path: path),
+                            onHelp: _showDownloadsHelp,
+                            onOpenFiles: _openDownloadsInFiles,
+                          )
+                        : _section == MapsSection.available
                         ? _mapList(bottomInset: MediaQuery.viewPaddingOf(context).bottom + 16)
                         : const Center(
                             child: Card(
@@ -361,11 +639,10 @@ class _AvailableMapsScreenState extends ConsumerState<AvailableMapsScreen> {
                           ),
                   ),
                   Positioned.fill(
-                    child: SideDrawer(
+                    child: _buildDrawer(
                       isOpen: _isDrawerOpen,
-                      activeSection: _section,
-                      storage: ref.watch(deviceStorageProvider).value,
-                      folders: deviceFolders,
+                      activeSection: browsingDownloads ? null : _section,
+                      activeFolder: browsingDownloads ? downloadsDeviceFolder : null,
                       onSectionSelected: _selectSection,
                       onFolderSelected: _openFolder,
                       onClose: () => setState(() => _isDrawerOpen = false),
@@ -374,6 +651,9 @@ class _AvailableMapsScreenState extends ConsumerState<AvailableMapsScreen> {
                   Positioned.fill(
                     child: MapsDropdownMenu(
                       isOpen: _isDropdownOpen,
+                      actions: browsingDownloads
+                          ? const [MapsMenuAction.settings, MapsMenuAction.fileHelp, MapsMenuAction.openFiles]
+                          : MapsDropdownMenu.catalogActions,
                       onSelected: _onMenuAction,
                       onDismiss: () => setState(() => _isDropdownOpen = false),
                     ),
@@ -387,6 +667,26 @@ class _AvailableMapsScreenState extends ConsumerState<AvailableMapsScreen> {
     );
   }
 
+  Widget _buildDrawer({
+    required bool isOpen,
+    MapsSection? activeSection,
+    DeviceFolder? activeFolder,
+    required ValueChanged<MapsSection> onSectionSelected,
+    required ValueChanged<DeviceFolder> onFolderSelected,
+    required VoidCallback onClose,
+  }) => Consumer(
+    builder: (context, ref, _) => SideDrawer(
+      isOpen: isOpen,
+      activeSection: activeSection,
+      activeFolder: activeFolder,
+      storage: ref.watch(deviceStorageProvider).value,
+      folders: deviceFolders,
+      onSectionSelected: onSectionSelected,
+      onFolderSelected: onFolderSelected,
+      onClose: onClose,
+    ),
+  );
+
   Future<void> _openCardMenu(
     MapSource source, {
     required bool active,
@@ -395,6 +695,7 @@ class _AvailableMapsScreenState extends ConsumerState<AvailableMapsScreen> {
     required int sizeBytes,
     required Set<String> cachedTemplates,
     required String sourceName,
+    required String? exchangePath,
   }) async {
     final action = await showMapCardMenu(
       context,
@@ -403,6 +704,7 @@ class _AvailableMapsScreenState extends ConsumerState<AvailableMapsScreen> {
       canOverlay: canOverlay,
       canClearCache: canClearCache,
       canShow: !source.isOverlayOnly,
+      canExport: exchangePath != null,
     );
     if (action == null || !mounted) return;
     switch (action) {
@@ -416,6 +718,8 @@ class _AvailableMapsScreenState extends ConsumerState<AvailableMapsScreen> {
         await LayerDetailsScreen.show(context, source.id, groupTitle: sourceName);
       case MapCardAction.clearCache:
         await _confirmClearCache(source, sizeBytes, cachedTemplates);
+      case MapCardAction.exportFile:
+        await MapFileTransferFlow.exportFile(context, source, exchangePath!);
     }
   }
 
@@ -525,6 +829,7 @@ class _AvailableMapsScreenState extends ConsumerState<AvailableMapsScreen> {
           sizeBytes: sizeBytes ?? cacheOf(source) + tileCache.bytesOf([source.id]),
           cachedTemplates: sizeBytes == null ? tileCache.templatesOf(source.id) : const {},
           sourceName: titles[groupFor((origin ?? source).id)]!,
+          exchangePath: localInfo[source.id]?.exchangePath,
         ),
       );
     }
@@ -598,7 +903,11 @@ class _AvailableMapsScreenState extends ConsumerState<AvailableMapsScreen> {
       }
     }
 
-    final groupIds = [...online.map((g) => g.id), ownGroupId];
+    final groupIds = [
+      if (_showOwnMapsFirst) ownGroupId,
+      ...online.map((g) => g.id),
+      if (!_showOwnMapsFirst) ownGroupId,
+    ];
     final groups = [
       for (final id in groupIds)
         if ((onlineCards[id] ?? const []).isNotEmpty || (downloaded[id] ?? const []).isNotEmpty)
@@ -626,7 +935,7 @@ class _AvailableMapsScreenState extends ConsumerState<AvailableMapsScreen> {
             children: [
               ...?onlineCards[id],
               if (downloaded[id] case final items?) ...[
-                _SectionLabel(key: Key('downloaded_label_$id'), text: 'Скачанные'),
+                _SectionLabel(key: Key('downloaded_label_$id'), text: id == ownGroupId ? 'Установленные' : 'Скачанные'),
                 ...items,
               ],
             ],
@@ -659,7 +968,7 @@ class _AvailableMapsScreenState extends ConsumerState<AvailableMapsScreen> {
               ? const Center(key: Key('maps_search_empty'), child: Text('Ничего не найдено'))
               : groups.isEmpty && _filter.isActive
               ? const Center(child: Text('Нет карт, подходящих под фильтр'))
-              : ListView(padding: EdgeInsets.only(bottom: bottomInset), children: groups),
+              : ListView(controller: _scroll, padding: EdgeInsets.only(bottom: bottomInset), children: groups),
         ),
       ],
     );

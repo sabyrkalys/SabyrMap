@@ -1,7 +1,10 @@
 import 'package:app/landmarks/import_export/formats/csv/csv_adapter.dart';
+import 'package:app/landmarks/import_export/formats/dxf/dxf_export_adapter.dart';
 import 'package:app/landmarks/import_export/formats/geojson/geojson_adapter.dart';
 import 'package:app/landmarks/import_export/formats/gpx/gpx_adapter.dart';
 import 'package:app/landmarks/import_export/formats/kml/kml_adapter.dart';
+import 'package:app/landmarks/import_export/formats/navigation_text_import.dart';
+import 'package:app/landmarks/import_export/formats/shapefile_import.dart';
 import 'package:app/landmarks/models/landmark_type.dart';
 
 import 'format_capability.dart';
@@ -31,14 +34,21 @@ class FormatRegistry {
   /// Форматы, в которые можно экспортировать объект типа [type].
   /// Decision: «для объекта» — значит для экспорта: так меню «Экспорт»
   /// показывает только подходящие форматы.
-  List<FormatDescriptor> forObject(LandmarkType type) => List.unmodifiable(
-    _byId.values.where((d) => d.canExport && d.supports(FormatCapability.exportOf(type))),
-  );
+  List<FormatDescriptor> forObject(LandmarkType type) =>
+      List.unmodifiable(_byId.values.where((d) => d.canExport && d.supports(FormatCapability.exportOf(type))));
 
-  /// GPX, KML/KMZ, CSV/TSV и GeoJSON.
-  static FormatRegistry buildDefault({KmlIconReader? readIcon}) => FormatRegistry()
-    ..register(GpxAdapter.descriptor())
-    ..register(KmlAdapter.descriptor(readIcon: readIcon))
-    ..register(CsvAdapter.descriptor())
-    ..register(GeoJsonAdapter.descriptor());
+  /// Основные форматы обмена метками.
+  static FormatRegistry buildDefault({KmlIconReader? readIcon}) {
+    final registry = FormatRegistry()
+      ..register(GpxAdapter.descriptor())
+      ..register(KmlAdapter.descriptor(readIcon: readIcon))
+      ..register(DxfExportAdapter.descriptor())
+      ..register(CsvAdapter.descriptor())
+      ..register(GeoJsonAdapter.descriptor())
+      ..register(ShapefileImport.descriptor());
+    for (final format in NavigationTextFormat.values) {
+      registry.register(format.descriptor());
+    }
+    return registry;
+  }
 }

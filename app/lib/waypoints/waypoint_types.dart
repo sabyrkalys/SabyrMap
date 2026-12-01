@@ -10,6 +10,9 @@ const Map<String, String> waypointTypeColors = {
   'point': '#43A047',
 };
 
+/// A dedicated category color. The generic category follows the map setting.
+String? waypointCategoryColor(String? type) => type == defaultWaypointType ? null : waypointTypeColors[type];
+
 const Map<String, String> waypointTypeLabels = {
   'generic': 'обычная',
   'camp': 'стоянка',

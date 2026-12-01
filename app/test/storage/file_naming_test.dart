@@ -39,6 +39,13 @@ void main() {
     expect(FileNaming.filename('Bunker', LandmarkType.waypoint), matches(RegExp(r'^bunker_\d+\.wpt$')));
   });
 
+  test('exports transliterate Russian and use a safe ASCII fallback', () {
+    expect(FileNaming.exportBasename('Ёжик на перевале'), 'Yozhik na perevale');
+    expect(FileNaming.exportBasename('Щука (2026)'), 'Shchuka (2026)');
+    expect(FileNaming.exportBasename('... 🏔'), 'untitled');
+    expect(FileNaming.exportBasename('Метки🚩/Ночь'), 'Metki_Noch');
+  });
+
   group('resolveCollision', () {
     late Directory dir;
     setUp(() => dir = Directory.systemTemp.createTempSync('naming_'));

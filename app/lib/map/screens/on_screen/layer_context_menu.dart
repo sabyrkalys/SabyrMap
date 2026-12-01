@@ -8,6 +8,7 @@ import '../../catalog/catalog_repository.dart';
 import '../../models/layer_look.dart';
 import '../../services/layer_manager.dart';
 import '../../state/map_layers_controller.dart';
+import '../../transfer/map_file_transfer_flow.dart';
 import '../compare/compare_mode_screen.dart';
 import '../compare/compare_select_dialog.dart';
 import '../layer_details/layer_details_screen.dart';
@@ -48,6 +49,8 @@ class LayerContextMenu extends ConsumerWidget {
     final hasMap = (state.baseSourceId ?? LayersPanel.defaultBaseId) != LayerManager.noMapId;
     final noMap = _isBase && !hasMap;
     final name = layerName(providers, realId);
+    final exchangePath = ref.watch(localMapInfoProvider).value?[realId]?.exchangePath;
+    final source = LayerCatalog(providers).source(realId);
     final ids = state.overlays.map((l) => l.sourceId).toList(); // снизу вверх
     final onMap = ids.contains(sourceId);
     // Перемещаются слои, ортофотопланы и выбранная карта — общий список
@@ -126,6 +129,14 @@ class LayerContextMenu extends ConsumerWidget {
           label: 'Детали',
           onTap: noMap ? null : () => openSheet((c) => LayerDetailsScreen.show(c, realId, layerMenuId: sourceId)),
         ),
+        if (exchangePath != null && source != null)
+          SheetMenuItem(
+            key: const Key('layer_menu_export_file'),
+            icon: Icons.file_upload_outlined,
+            color: SheetMenuColors.accent,
+            label: 'Экспортировать файл…',
+            onTap: () => openSheet((c) => MapFileTransferFlow.exportFile(c, source, exchangePath)),
+          ),
         // Сравнивают слои и карту между собой; одной карте сравнивать не с
         // чем — пункта нет, пока не добавлен ещё слой. Ортофотопланы —
         // группа территорий, а не один слой с адресом в каталоге — его нет

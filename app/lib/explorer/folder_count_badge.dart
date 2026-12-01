@@ -22,16 +22,15 @@ class FolderCounts {
     return '$n $word';
   }
 
-  /// Считает без подпапок и симлинков; файлы — только метки. Нет доступа —
-  /// нули.
-  static Future<FolderCounts> of(String path) async {
+  /// Считает содержимое текущего уровня без симлинков.
+  static Future<FolderCounts> of(String path, {bool countAllFiles = false}) async {
     var folders = 0;
     var files = 0;
     try {
       await for (final e in Directory(path).list(followLinks: false)) {
         if (e is Directory) {
           folders++;
-        } else if (e is File && LandmarkType.fromExtension(p.extension(e.path)) != null) {
+        } else if (e is File && (countAllFiles || LandmarkType.fromExtension(p.extension(e.path)) != null)) {
           files++;
         }
       }

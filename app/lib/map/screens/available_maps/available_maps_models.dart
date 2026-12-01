@@ -57,15 +57,11 @@ List<MapGroup> groupProviders(List<MapProvider> providers) {
 
 /// A folder under «КАРТЫ НА УСТРОЙСТВЕ» in the side drawer.
 class DeviceFolder {
-  const DeviceFolder({required this.name, required this.path, this.subfolder});
+  const DeviceFolder({required this.name, required this.path, this.sharedMedia = false});
 
   final String name;
   final String path;
-
-  /// Subfolder under mediafile; '' — mediafile itself, its subfolders
-  /// listed; null — not a folder of the app, a file is picked through the
-  /// system picker instead.
-  final String? subfolder;
+  final bool sharedMedia;
 }
 
 /// Space on the volume holding the maps folder.
@@ -113,9 +109,12 @@ class MapsFilter {
 
 /// Folders in the side panel under «Карты на устройстве».
 
+const downloadsDeviceFolder = DeviceFolder(name: 'Мои загрузки', path: 'Download/');
+
+const myMapsDeviceFolder = DeviceFolder(name: 'Мои карты', path: '$kMapsSubfolder/');
+
 const deviceFolders = [
-  DeviceFolder(name: 'Медиафайлы', path: 'mediafile/', subfolder: ''),
-  DeviceFolder(name: 'Карты', path: 'mediafile/$kMapsSubfolder/', subfolder: kMapsSubfolder),
-  DeviceFolder(name: 'Ортофото', path: 'mediafile/$kOrthophotoSubfolder/', subfolder: kOrthophotoSubfolder),
-  DeviceFolder(name: 'Мои загрузки', path: 'Download/ — выбрать файл .mbtiles'),
+  DeviceFolder(name: 'Медиафайлы', path: 'Android/media/', sharedMedia: true),
+  myMapsDeviceFolder,
+  downloadsDeviceFolder,
 ];

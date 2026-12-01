@@ -366,16 +366,22 @@ void main() {
     expect(roads.extraParams, {'overlayOnly': 'true'});
   });
 
-  test('every .mbtiles of the orthophoto folder is a territory under «Ортофотопланы»', () async {
+  test('shared and legacy orthophotos are territories of the same layer', () async {
     final fs = MemoryFileSystem();
     fs.file('/storage/orthophoto/Доброполье.mbtiles')
       ..createSync(recursive: true)
       ..writeAsBytesSync(List.filled(10, 1));
     fs.file('/storage/orthophoto/Авдеевка 2026.mbtiles').createSync();
     fs.file('/storage/orthophoto/readme.txt').createSync();
+    const shared = '/storage/shared/maps/orthophoto';
+    fs.file('$shared/Sheet.MBTILES').createSync(recursive: true);
+    fs.file('$shared/readme.txt').createSync();
     final repository = CatalogRepository(
       mapsFolder: MediaFileFolderService(subfolder: 'maps', fileSystem: fs, baseDirectoryPath: mapsDir),
       orthophotoFolder: MediaFileFolderService(subfolder: 'orthophoto', fileSystem: fs, baseDirectoryPath: '/storage/orthophoto'),
+      sharedOrthophotoFolder: MediaFileFolderService(
+        subfolder: 'maps/orthophoto', fileSystem: fs, baseDirectoryPath: shared,
+      ),
       httpClient: MockClient((_) async => http.Response('', 404)),
       userSources: userStore,
       fileSystem: fs,
@@ -386,13 +392,62 @@ void main() {
     expect(ortho.name, 'Ортофотопланы');
     // Nameless: orthophoto territories are shown all at once, never picked
     // by name — and the file name is often a real, sensitive place name.
-    expect(ortho.sources.map((s) => s.name), ['', '']);
-    final dobro = ortho.sources.last;
+    expect(ortho.sources.map((s) => s.name), ['', '', '']);
+    final dobro = ortho.sources[1];
     expect(dobro.id, 'ortho-Доброполье.mbtiles');
     expect(dobro.tileUrlTemplate, 'mbtiles:///storage/orthophoto/Доброполье.mbtiles');
     expect(dobro.format, TileFormat.raster);
     expect(dobro.canBeOverlay, isTrue);
     expect((await repository.localMapInfo())['ortho-Доброполье.mbtiles']!.sizeBytes, 10);
+    final newSheet = ortho.sources.last;
+    expect(newSheet.tileUrlTemplate, 'mbtiles://$shared/Sheet.MBTILES');
+    expect((await repository.localMapInfo())[newSheet.id]?.path, '$shared/Sheet.MBTILES');
+    expect((await repository.localMapInfo()).keys, contains(dobro.id));
+  });
+
+  test('workspace orthophotos appear while incomplete copies remain hidden', () async {
+    final fs = MemoryFileSystem();
+    const workspace = '/storage/workspace/maps/orthophoto';
+    fs.file('$workspace/ready.mbtiles').createSync(recursive: true);
+    fs.file('$workspace/partial.mbtiles').createSync();
+    fs.file('$workspace/partial.mbtiles.sabyr-incomplete').createSync();
+    final repository = CatalogRepository(
+      mapsFolder: MediaFileFolderService(subfolder: 'maps', fileSystem: fs, baseDirectoryPath: mapsDir),
+      orthophotoFolder: MediaFileFolderService(subfolder: 'ortho', fileSystem: fs, baseDirectoryPath: '/old'),
+      sharedOrthophotoFolder: MediaFileFolderService(subfolder: 'ortho', fileSystem: fs, baseDirectoryPath: '/shared'),
+      workspaceOrthophotoFolder: MediaFileFolderService(subfolder: 'ortho', fileSystem: fs, baseDirectoryPath: workspace),
+      httpClient: MockClient((_) async => http.Response('', 404)),
+      userSources: userStore,
+      fileSystem: fs,
+    );
+    final files = await repository.orthophotoFiles();
+    expect(files.keys, ['ortho-workspace:ready.mbtiles']);
+    expect(files.values.single.path, '$workspace/ready.mbtiles');
+  });
+
+  test('background normalization refreshes the catalog after manual map copy', () async {
+    final fs = MemoryFileSystem();
+    const workspace = '/storage/workspace/maps/orthophoto';
+    final repository = CatalogRepository(
+      mapsFolder: MediaFileFolderService(subfolder: 'maps', fileSystem: fs, baseDirectoryPath: mapsDir),
+      orthophotoFolder: MediaFileFolderService(subfolder: 'ortho', fileSystem: fs, baseDirectoryPath: '/old'),
+      sharedOrthophotoFolder: MediaFileFolderService(subfolder: 'ortho', fileSystem: fs, baseDirectoryPath: '/shared'),
+      workspaceOrthophotoFolder: MediaFileFolderService(subfolder: 'ortho', fileSystem: fs, baseDirectoryPath: workspace),
+      normalizeWorkspaceOrthophotos: () async {
+        fs.file('$workspace/copied.mbtiles').createSync(recursive: true);
+        return ['$workspace/copied.mbtiles'];
+      },
+      httpClient: MockClient((_) async => http.Response('', 404)),
+      userSources: userStore,
+      fileSystem: fs,
+    );
+    final container = ProviderContainer(overrides: [catalogRepositoryProvider.overrideWithValue(repository)]);
+    addTearDown(container.dispose);
+    await container.read(catalogProvider.future);
+    await pumpEventQueue();
+    final providers = container.read(catalogProvider).value!;
+    expect(providers.singleWhere((p) => p.id == CatalogRepository.orthophotoProviderId).sources.single.tileUrlTemplate,
+        'mbtiles://$workspace/copied.mbtiles');
   });
 
   test('no orthophoto files, no «Ортофотопланы»', () async {

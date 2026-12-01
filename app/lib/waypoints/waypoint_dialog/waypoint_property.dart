@@ -26,6 +26,20 @@ const List<WaypointProperty> waypointProperties = [
   WaypointProperty(type: WaypointPropertyType.description, title: 'Описание', icon: Icons.article_sharp),
 ];
 
+const List<WaypointProperty> mediaEditProperties = [
+  WaypointProperty(type: WaypointPropertyType.icon, title: 'Иконка', icon: Icons.flag_sharp),
+  WaypointProperty(type: WaypointPropertyType.color, title: 'Цвет', icon: Icons.palette_sharp),
+  WaypointProperty(type: WaypointPropertyType.image, title: 'Изображение', icon: Icons.photo_camera_sharp),
+  WaypointProperty(type: WaypointPropertyType.gallery, title: 'Галерея', icon: Icons.photo_library_sharp),
+  WaypointProperty(type: WaypointPropertyType.audio, title: 'Аудио', icon: Icons.volume_up_sharp),
+  WaypointProperty(type: WaypointPropertyType.style, title: 'Стиль', icon: Icons.text_fields_sharp),
+  WaypointProperty(type: WaypointPropertyType.course, title: 'Азимут', icon: Icons.explore_sharp),
+  WaypointProperty(type: WaypointPropertyType.comment, title: 'Комментарий', icon: Icons.edit_sharp),
+  WaypointProperty(type: WaypointPropertyType.website, title: 'Сайт', icon: Icons.link_sharp),
+  WaypointProperty(type: WaypointPropertyType.keywords, title: 'Ключевые слова', icon: Icons.local_offer_sharp),
+  WaypointProperty(type: WaypointPropertyType.description, title: 'Описание', icon: Icons.article_sharp),
+];
+
 /// «Ещё...» пути: как у набора, без иконки.
 const List<WaypointProperty> trackProperties = [
   WaypointProperty(type: WaypointPropertyType.color, title: 'Цвет', icon: Icons.palette_sharp),

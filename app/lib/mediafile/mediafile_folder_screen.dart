@@ -16,26 +16,40 @@ class MediaFileFolderScreen extends StatefulWidget {
     required this.subfolder,
     required this.allowedExtensions,
     this.service,
+    this.onImport,
+    this.onFileTap,
+    this.readOnly = false,
   });
 
   final String title;
   final String subfolder;
+
   /// Empty — any file.
   final List<String> allowedExtensions;
   final MediaFileFolderService? service;
+  final Future<bool> Function(BuildContext, String)? onImport;
+  final Future<bool> Function(BuildContext, String)? onFileTap;
+  final bool readOnly;
 
   @override
   State<MediaFileFolderScreen> createState() => _MediaFileFolderScreenState();
 }
 
 class _MediaFileFolderScreenState extends State<MediaFileFolderScreen> {
-  late final MediaFileFolderService _service =
-      widget.service ?? MediaFileFolderService(subfolder: widget.subfolder);
+  late final MediaFileFolderService _service = widget.service ?? MediaFileFolderService(subfolder: widget.subfolder);
   late Future<_Contents> _future = _load();
 
   /// Subfolders first (each opens as its own list), then the files.
-  Future<_Contents> _load() async =>
-      (folders: [for (final dir in await _service.listDirectories()) dir.basename], files: await _service.list());
+  Future<_Contents> _load() async => (
+    folders: [
+      for (final dir in await _service.listDirectories())
+        if (!dir.basename.startsWith('.')) dir.basename,
+    ],
+    files: [
+      for (final file in await _service.list())
+        if (!widget.readOnly || widget.allowedExtensions.contains(file.fileName.toLowerCase().split('.').last)) file,
+    ],
+  );
 
   void _reload() {
     final next = _load();
@@ -45,20 +59,34 @@ class _MediaFileFolderScreenState extends State<MediaFileFolderScreen> {
   }
 
   Future<void> _openFolder(String name) async {
-    await Navigator.of(context).push(
-      MaterialPageRoute<void>(
+    final imported = await Navigator.of(context).push<bool>(
+      MaterialPageRoute<bool>(
         builder: (_) => MediaFileFolderScreen(
           title: name,
           subfolder: widget.subfolder.isEmpty ? name : '${widget.subfolder}/$name',
           allowedExtensions: widget.allowedExtensions,
           service: _service.child(name),
+          onImport: widget.onImport,
+          onFileTap: widget.onFileTap,
+          readOnly: widget.readOnly,
         ),
       ),
     );
-    if (mounted) _reload();
+    if (!mounted) return;
+    if (imported == true) {
+      Navigator.of(context).pop(true);
+    } else {
+      _reload();
+    }
   }
 
   Future<void> _import() async {
+    if (widget.onImport case final onImport?) {
+      final directory = await _service.path();
+      if (!mounted) return;
+      await _transfer(onImport, directory);
+      return;
+    }
     // FileType.any + own check: Android greys out files whose MIME type it
     // doesn't know (.mbtiles) under a custom filter.
     final result = await FilePicker.pickFiles(type: FileType.any);
@@ -67,9 +95,9 @@ class _MediaFileFolderScreenState extends State<MediaFileFolderScreen> {
     final extension = path.split('.').last.toLowerCase();
     if (widget.allowedExtensions.isNotEmpty && !widget.allowedExtensions.contains(extension)) {
       if (mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(content: Text('Подходят файлы: ${widget.allowedExtensions.join(', ')}')),
-        );
+        ScaffoldMessenger.of(
+          context,
+        ).showSnackBar(SnackBar(content: Text('Подходят файлы: ${widget.allowedExtensions.join(', ')}')));
       }
       return;
     }
@@ -79,10 +107,21 @@ class _MediaFileFolderScreenState extends State<MediaFileFolderScreen> {
       _reload();
     } catch (e) {
       if (mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          const SnackBar(content: Text('Не удалось импортировать файл')),
-        );
+        ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Не удалось импортировать файл')));
       }
+    }
+  }
+
+  bool _transferring = false;
+
+  Future<void> _transfer(Future<bool> Function(BuildContext, String) operation, String path) async {
+    if (_transferring) return;
+    _transferring = true;
+    try {
+      final imported = await operation(context, path);
+      if (imported && mounted) Navigator.of(context).pop(true);
+    } finally {
+      _transferring = false;
     }
   }
 
@@ -104,9 +143,7 @@ class _MediaFileFolderScreenState extends State<MediaFileFolderScreen> {
       _reload();
     } catch (e) {
       if (mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          const SnackBar(content: Text('Не удалось удалить файл')),
-        );
+        ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Не удалось удалить файл')));
       }
     }
   }
@@ -117,13 +154,28 @@ class _MediaFileFolderScreenState extends State<MediaFileFolderScreen> {
       appBar: AppBar(
         title: Text(widget.title),
         actions: [
-          IconButton(
-            key: const Key('mediafile_import_button'),
-            icon: const AppIcon(AppIcons.upload),
-            onPressed: _import,
-          ),
+          if (!widget.readOnly)
+            IconButton(
+              key: const Key('mediafile_import_button'),
+              icon: const AppIcon(AppIcons.upload),
+              onPressed: _import,
+            ),
         ],
       ),
+      bottomNavigationBar: widget.readOnly
+          ? SafeArea(
+              minimum: const EdgeInsets.all(12),
+              child: Align(
+                heightFactor: 1,
+                child: OutlinedButton.icon(
+                  key: const Key('mediafile_import_button'),
+                  onPressed: _import,
+                  icon: const Icon(Icons.file_open_outlined),
+                  label: const Text('Импортировать…'),
+                ),
+              ),
+            )
+          : null,
       body: FutureBuilder<_Contents>(
         future: _future,
         builder: (context, snapshot) {
@@ -154,11 +206,15 @@ class _MediaFileFolderScreenState extends State<MediaFileFolderScreen> {
                 key: Key('mediafile_entry_${entry.fileName}'),
                 title: Text(entry.fileName),
                 subtitle: Text(formatBytes(entry.sizeBytes)),
-                trailing: IconButton(
-                  key: Key('mediafile_delete_${entry.fileName}'),
-                  icon: const AppIcon(AppIcons.trash),
-                  onPressed: () => _delete(entry.fileName),
-                ),
+                leading: widget.readOnly ? const Icon(Icons.map_outlined) : null,
+                onTap: widget.onFileTap == null ? null : () => _transfer(widget.onFileTap!, entry.path),
+                trailing: !widget.readOnly
+                    ? IconButton(
+                        key: Key('mediafile_delete_${entry.fileName}'),
+                        icon: const AppIcon(AppIcons.trash),
+                        onPressed: () => _delete(entry.fileName),
+                      )
+                    : null,
               );
             },
           );

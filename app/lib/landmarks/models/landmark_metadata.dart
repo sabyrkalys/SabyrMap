@@ -34,6 +34,7 @@ class LandmarkMetadata {
 
   static const String waypointPhotoKey = 'waypoint_photo_jpeg';
   static const String waypointAudioKey = 'waypoint_audio_m4a';
+  static const String waypointCourseKey = 'waypoint_course_deg';
 
   static const String nameKey = 'name';
   static const String commentKey = 'comment';
@@ -91,6 +92,8 @@ class LandmarkMetadata {
   String? get iconId => _typed<String>(iconKey);
   String? get userIcon => _typed<String>(userIconKey);
   String? get kind => _typed<String>(kindKey);
+  String? get website => _typed<String>(websiteKey);
+  String? get keywords => _typed<String>(keywordsKey);
   int? get createdAtMs => _typed<int>(createdAtKey);
   int? get updatedAtMs => _typed<int>(updatedAtKey);
 

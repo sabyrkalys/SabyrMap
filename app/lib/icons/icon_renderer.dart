@@ -22,7 +22,10 @@ const int kIconCanvasSize = 48;
 const double kIconLogicalSize = 28;
 
 /// Bitmap side, in physical pixels, for a screen with [devicePixelRatio].
-int iconCanvasPixels(double devicePixelRatio) => (kIconLogicalSize * devicePixelRatio).round().clamp(kIconCanvasSize, 512);
+int iconCanvasPixels(double devicePixelRatio) =>
+    (kIconLogicalSize * devicePixelRatio).round().clamp(kIconCanvasSize, 512);
+
+typedef IconEffects = ({bool outline, bool shadow});
 
 /// Renders [icon] to a [size]×[size] PNG. Raster (`png`/`jpg`/`jpeg`) input
 /// is aspect-fit and centered, unmodified in color. SVG input is tinted a
@@ -31,47 +34,62 @@ int iconCanvasPixels(double devicePixelRatio) => (kIconLogicalSize * devicePixel
 /// feature targets -- and its empty margins are trimmed, so the drawing
 /// itself fills the square (map symbols often sit in a large blank canvas).
 ///
-/// [glow] adds a light white glow around the drawing so it stays visible on
-/// a dark or busy map; the drawing shrinks a little to leave it room.
-Future<Uint8List> renderIconBytes(IconFile icon, String? colorHex, {int size = kIconCanvasSize, bool glow = false}) {
-  if (icon.format == IconFileFormat.raster) return _renderRaster(icon, size, glow);
-  return _renderSvg(icon, colorHex, size, glow);
+/// Map icons pass [effects] to reserve space for the outline and shadow.
+/// Toggling the effects keeps the drawing itself at the same size.
+Future<Uint8List> renderIconBytes(
+  IconFile icon,
+  String? colorHex, {
+  int size = kIconCanvasSize,
+  IconEffects? effects,
+}) async {
+  final defaultMargin = icon.format == IconFileFormat.svg ? 0.03 : 0.0;
+  final margin = size * (effects == null ? defaultMargin : kIconGlowMargin);
+  if (icon.format == IconFileFormat.raster) return _renderRaster(icon, size, margin, effects);
+  return _renderSvg(SvgStringLoader(await File(icon.path).readAsString()), colorHex, size, margin, effects);
 }
 
-/// Share of the side kept free around the drawing for the glow.
+Future<Uint8List> renderMediaMarkerBytes(String icon, int size) => _renderSvg(
+  SvgAssetLoader('assets/icons/$icon.svg'),
+  '#212121',
+  size,
+  size * kIconGlowMargin,
+  (outline: false, shadow: true),
+);
+
+/// Share of the side kept free around the drawing for its outline and shadow.
 const double kIconGlowMargin = 0.12;
 
-/// Draws [src] from [image] into [dst]; with [glow], a blurred white copy of
-/// its outline first.
-void _drawWithGlow(ui.Canvas canvas, ui.Image image, Rect src, Rect dst, int size, bool glow) {
-  final paint = ui.Paint()..filterQuality = ui.FilterQuality.high;
-  if (glow) {
-    // A soft white rim: the outline drawn white many times around the
-    // drawing, on three rings with fading opacity -- a hand-made blur.
-    // Decision: no layer blur/colour filters; the device's renderer drops
-    // a saveLayer that has both, and the glow vanished on the phone.
-    final spread = size * 0.05;
-    for (final (ring, alpha) in [(1.0, 0x40), (0.66, 0x55), (0.33, 0x70)]) {
-      final ringPaint = ui.Paint()
-        ..filterQuality = ui.FilterQuality.high
-        ..colorFilter = ui.ColorFilter.mode(Color.fromARGB(alpha, 255, 255, 255), ui.BlendMode.srcIn);
-      for (var i = 0; i < 16; i++) {
-        final angle = i * math.pi / 8;
-        final r = spread * ring;
-        canvas.drawImageRect(image, src, dst.shift(Offset(r * math.cos(angle), r * math.sin(angle))), ringPaint);
-      }
+void _drawIcon(ui.Canvas canvas, ui.Image image, Rect src, Rect dst, int size, IconEffects? effects) {
+  if (effects?.shadow ?? false) {
+    // Draw translucent copies of the silhouette to soften the shadow edge.
+    final spread = size * 0.08;
+    for (final (ring, alpha) in [(1.0, 0x22), (0.66, 0x44), (0.33, 0x55)]) {
+      _drawIconRim(canvas, image, src, dst, spread * ring, Color.fromARGB(alpha, 255, 255, 255));
     }
   }
-  canvas.drawImageRect(image, src, dst, paint);
+  if (effects?.outline ?? false) {
+    _drawIconRim(canvas, image, src, dst, size * 0.028, const Color(0xFF212121));
+  }
+  canvas.drawImageRect(image, src, dst, ui.Paint()..filterQuality = ui.FilterQuality.high);
 }
 
-Future<Uint8List> _renderRaster(IconFile icon, int size, bool glow) async {
+void _drawIconRim(ui.Canvas canvas, ui.Image image, Rect src, Rect dst, double radius, Color color) {
+  final paint = ui.Paint()
+    ..filterQuality = ui.FilterQuality.high
+    ..colorFilter = ui.ColorFilter.mode(color, ui.BlendMode.srcIn);
+  for (var i = 0; i < 16; i++) {
+    final angle = i * math.pi / 8;
+    canvas.drawImageRect(image, src, dst.shift(Offset(radius * math.cos(angle), radius * math.sin(angle))), paint);
+  }
+}
+
+Future<Uint8List> _renderRaster(IconFile icon, int size, double margin, IconEffects? effects) async {
   final bytes = await File(icon.path).readAsBytes();
   final codec = await ui.instantiateImageCodec(bytes);
   final frame = await codec.getNextFrame();
   final image = frame.image;
 
-  final inner = glow ? size * (1 - 2 * kIconGlowMargin) : size.toDouble();
+  final inner = size - 2 * margin;
   final longestSide = image.width > image.height ? image.width : image.height;
   final scale = inner / longestSide;
   final w = image.width * scale;
@@ -79,23 +97,22 @@ Future<Uint8List> _renderRaster(IconFile icon, int size, bool glow) async {
 
   final recorder = ui.PictureRecorder();
   final canvas = ui.Canvas(recorder, Rect.fromLTWH(0, 0, size.toDouble(), size.toDouble()));
-  _drawWithGlow(
+  _drawIcon(
     canvas,
     image,
     Rect.fromLTWH(0, 0, image.width.toDouble(), image.height.toDouble()),
     Rect.fromLTWH((size - w) / 2, (size - h) / 2, w, h),
     size,
-    glow,
+    effects,
   );
   image.dispose();
 
   return _encode(recorder, size);
 }
 
-Future<Uint8List> _renderSvg(IconFile icon, String? colorHex, int size, bool glow) async {
-  final svgString = await File(icon.path).readAsString();
+Future<Uint8List> _renderSvg(SvgLoader loader, String? colorHex, int size, double margin, IconEffects? effects) async {
   final tint = colorFromHex(colorHex ?? '#000000');
-  final pictureInfo = await vg.loadPicture(SvgStringLoader(svgString), null);
+  final pictureInfo = await vg.loadPicture(loader, null);
 
   // Draw the whole SVG canvas at twice the target size, find the drawn part
   // and fit that part into the target square.
@@ -119,19 +136,17 @@ Future<Uint8List> _renderSvg(IconFile icon, String? colorHex, int size, bool glo
   final full = await recorder.endRecording().toImage(work, work);
 
   final bounds = await _drawnBounds(full) ?? Rect.fromLTWH(0, 0, work.toDouble(), work.toDouble());
-  // A thin margin so antialiased edges are not cut; a wider one for the glow.
-  final margin = size * (glow ? kIconGlowMargin : 0.03);
   final fit = (size - 2 * margin) / (bounds.width > bounds.height ? bounds.width : bounds.height);
   final dstW = bounds.width * fit;
   final dstH = bounds.height * fit;
   final out = ui.PictureRecorder();
-  _drawWithGlow(
+  _drawIcon(
     ui.Canvas(out, Rect.fromLTWH(0, 0, size.toDouble(), size.toDouble())),
     full,
     bounds,
     Rect.fromLTWH((size - dstW) / 2, (size - dstH) / 2, dstW, dstH),
     size,
-    glow,
+    effects,
   );
   full.dispose();
   return _encode(out, size);

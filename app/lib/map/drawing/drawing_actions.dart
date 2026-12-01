@@ -20,7 +20,7 @@ import '../map_focus.dart';
 import '../map_target.dart';
 import 'shape_dialogs.dart';
 
-/// «Новая метка»: лист типов; путевая точка — диалог точки в прицеле;
+/// «Новая метка»: путевая точка открывает форму, медиаточки — захват в прицеле.
 /// маршрут, путь, область, набор — рисование на карте (панель покажет
 /// карта); круг и текст — диалог, объект встаёт в прицел. Общий вход для
 /// меню МЕТКИ и карточки прицела; [onDrawingStarted] — меню закрывается,
@@ -77,6 +77,8 @@ Future<void> openNewMarker(
   switch (type.id) {
     case MarkerTypeIds.waypoint:
       await createWaypointAtCrosshair(context, ref, iconScanner: iconScanner);
+    case MarkerTypeIds.photo || MarkerTypeIds.audio:
+      await createMediaWaypoint(context, photo: type.id == MarkerTypeIds.photo);
     case MarkerTypeIds.circle:
       onDrawingStarted?.call();
       await createCircleAtCrosshair(host, container);

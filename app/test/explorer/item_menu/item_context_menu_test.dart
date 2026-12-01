@@ -76,7 +76,7 @@ void main() {
       'Скрыть',
       'Задать целью',
       'Поделиться',
-      'Экспортировать как...',
+      'Экспортировать как…',
       'Копировать',
       'Вырезать',
       'Выбрать',
@@ -127,7 +127,7 @@ void main() {
   testWidgets('landmark file: open and rename', (tester) async {
     await start(tester);
     await openMenu(tester, LandmarkType.ldkFile);
-    expectLabels(['Поход', 'Открыть', 'Скрыть', 'Поделиться', 'Экспортировать как...', 'Переименовать', 'Удалить']);
+    expectLabels(['Поход', 'Открыть', 'Скрыть', 'Поделиться', 'Экспортировать как…', 'Переименовать', 'Удалить']);
     expect(inMenu('Детали'), findsNothing);
     expect(inMenu('Изменить цвет'), findsNothing);
     await h.dispose(tester);
@@ -174,7 +174,7 @@ void main() {
     await pick(tester, 'color');
     expect(find.byKey(const Key('color_picker_sheet')), findsOneWidget);
     await h.tap(tester, find.byKey(const Key('color_ff1565c0')));
-    await tester.pumpAndSettle();
+    await pumpUntil(tester, find.text('Цвет изменён'));
     final file = await tester.runAsync(() => h.f.services.repository.load(paths[LandmarkType.track]!));
     expect(file!.content.userMetadata.colorValue, 0xFF1565C0);
     expect(find.text('Цвет изменён'), findsOneWidget);

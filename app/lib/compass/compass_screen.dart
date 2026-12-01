@@ -4,6 +4,9 @@ import 'dart:math' as math;
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../map/geo_utils.dart';
+import '../settings/settings_model.dart';
+import '../settings/settings_service.dart';
 import 'compass_source.dart';
 
 /// Cardinal/intercardinal label for a heading in degrees [0, 360).
@@ -62,31 +65,40 @@ class _CompassScreenState extends ConsumerState<CompassScreen> {
         child: _unavailable
             ? const Text('Компас недоступен на этом устройстве')
             : heading == null
-                ? const CircularProgressIndicator(key: Key('compass_loading'))
-                : Column(
-                    mainAxisSize: MainAxisSize.min,
-                    children: [
-                      SizedBox(
-                        width: 240,
-                        height: 240,
-                        child: Transform.rotate(
-                          angle: -heading * (math.pi / 180),
-                          child: Icon(
-                            Icons.navigation,
-                            key: const Key('compass_needle'),
-                            size: 240,
-                            color: Theme.of(context).colorScheme.secondary,
-                          ),
-                        ),
+            ? const CircularProgressIndicator(key: Key('compass_loading'))
+            : Column(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  SizedBox(
+                    width: 240,
+                    height: 240,
+                    child: Transform.rotate(
+                      angle: -heading * (math.pi / 180),
+                      child: Icon(
+                        Icons.navigation,
+                        key: const Key('compass_needle'),
+                        size: 240,
+                        color: Theme.of(context).colorScheme.secondary,
                       ),
-                      const SizedBox(height: 24),
-                      Text(
-                        '${heading.round()}° ${cardinalLabel(heading)}',
+                    ),
+                  ),
+                  const SizedBox(height: 24),
+                  ListenableBuilder(
+                    listenable: ref.watch(settingsServiceProvider),
+                    builder: (context, _) {
+                      final units = ref.read(settingsServiceProvider).value.units;
+                      final value = units.bearing == BearingUnit.degrees
+                          ? '${heading.round()}°'
+                          : formatBearing(heading, units, languageCode: Localizations.localeOf(context).languageCode);
+                      return Text(
+                        '$value ${cardinalLabel(heading)}',
                         key: const Key('compass_heading_text'),
                         style: Theme.of(context).textTheme.headlineSmall,
-                      ),
-                    ],
+                      );
+                    },
                   ),
+                ],
+              ),
       ),
     );
   }

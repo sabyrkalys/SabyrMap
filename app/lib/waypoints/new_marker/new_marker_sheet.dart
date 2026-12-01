@@ -1,19 +1,42 @@
 import 'package:flutter/material.dart';
 
+import '../../widgets/quick_entrance.dart';
 import 'marker_type.dart';
 import 'marker_type_item.dart';
 import 'section_header.dart';
 
-/// Opens the «Новая метка» sheet. Completes with the chosen type, or null
-/// when it was closed with «ОТМЕНА», a swipe down or a tap outside.
+/// Opens the centered picker and completes with the selected type.
 Future<MarkerType?> showNewMarkerSheet(BuildContext context) {
-  return showModalBottomSheet<MarkerType>(
+  return showGeneralDialog<MarkerType>(
     context: context,
-    isScrollControlled: true,
-    useSafeArea: true,
-    backgroundColor: NewMarkerSheet.background,
-    shape: const RoundedRectangleBorder(borderRadius: BorderRadius.vertical(top: Radius.circular(16))),
-    builder: (context) => NewMarkerSheet(onMarkerTypeSelected: (type) => Navigator.of(context).pop(type)),
+    useRootNavigator: false,
+    barrierDismissible: true,
+    barrierLabel: MaterialLocalizations.of(context).modalBarrierDismissLabel,
+    barrierColor: Colors.black45,
+    transitionDuration: MediaQuery.disableAnimationsOf(context) ? Duration.zero : QuickEntrance.duration,
+    transitionBuilder: (context, animation, _, child) => FadeTransition(
+      opacity: animation.drive(CurveTween(curve: QuickEntrance.curve)),
+      child: child,
+    ),
+    pageBuilder: (context, _, _) {
+      final shortSide = MediaQuery.sizeOf(context).shortestSide;
+      final width = shortSide * .86;
+      return SafeArea(
+        minimum: EdgeInsets.symmetric(horizontal: shortSide * .025, vertical: shortSide * .047),
+        child: Dialog(
+          constraints: BoxConstraints(maxWidth: width),
+          insetPadding: EdgeInsets.zero,
+          backgroundColor: NewMarkerSheet.background,
+          shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
+          clipBehavior: Clip.antiAlias,
+          child: SizedBox(
+            key: const Key('new_marker_sheet'),
+            width: width,
+            child: NewMarkerSheet(onMarkerTypeSelected: (type) => Navigator.of(context).pop(type)),
+          ),
+        ),
+      );
+    },
   );
 }
 
@@ -32,35 +55,44 @@ class NewMarkerSheet extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return SafeArea(
-      top: false,
-      child: SingleChildScrollView(
-        key: const Key('new_marker_sheet'),
-        padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 16),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.stretch,
-          children: [
-            const Padding(
-              padding: EdgeInsets.only(bottom: 20),
-              child: Text('Новая метка', style: TextStyle(fontSize: 22, fontWeight: FontWeight.w500)),
-            ),
-            for (final (category, label) in _sections) ...[
-              SectionHeader(label: label),
-              for (final type in types.where((t) => t.category == category))
-                MarkerTypeItem(type: type, onTap: () => onMarkerTypeSelected(type)),
-            ],
-            Align(
-              alignment: Alignment.centerRight,
-              child: TextButton(
-                key: const Key('new_marker_cancel'),
-                onPressed: () => Navigator.of(context).pop(),
-                style: TextButton.styleFrom(foregroundColor: cancelColor),
-                child: const Text('ОТМЕНА', style: TextStyle(fontWeight: FontWeight.w600, letterSpacing: 0.5)),
-              ),
-            ),
-          ],
+    return Column(
+      mainAxisSize: MainAxisSize.min,
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        const Padding(
+          padding: EdgeInsets.fromLTRB(20, 14, 20, 4),
+          child: Text('Новая метка', style: TextStyle(fontSize: 20, fontWeight: FontWeight.w600)),
         ),
-      ),
+        Flexible(
+          child: ListView(
+            shrinkWrap: true,
+            padding: const EdgeInsets.symmetric(horizontal: 16),
+            children: [
+              for (final (category, label) in _sections) ...[
+                SectionHeader(label: label),
+                for (final type in types.where((t) => t.category == category && t.parentId == null)) ...[
+                  MarkerTypeItem(type: type, compact: true, onTap: () => onMarkerTypeSelected(type)),
+                  for (final child in types.where((t) => t.parentId == type.id))
+                    MarkerTypeItem(type: child, compact: true, onTap: () => onMarkerTypeSelected(child)),
+                ],
+              ],
+            ],
+          ),
+        ),
+        const Divider(height: 1),
+        Padding(
+          padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 4),
+          child: Align(
+            alignment: AlignmentDirectional.centerEnd,
+            child: TextButton(
+              key: const Key('new_marker_cancel'),
+              onPressed: () => Navigator.of(context).pop(),
+              style: TextButton.styleFrom(foregroundColor: cancelColor),
+              child: const Text('ОТМЕНА', style: TextStyle(fontWeight: FontWeight.w600, letterSpacing: 0.5)),
+            ),
+          ),
+        ),
+      ],
     );
   }
 }

@@ -10,7 +10,7 @@ import 'package:app/landmarks/import_export/registry/export_adapter.dart';
 import 'package:app/landmarks/import_export/registry/format_capability.dart';
 import 'package:app/landmarks/import_export/registry/format_descriptor.dart';
 import 'package:app/landmarks/import_export/registry/import_adapter.dart';
-import 'package:app/landmarks/models/landmark_object.dart';
+import 'package:app/landmarks/models/landmark_file.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:path/path.dart' as p;
@@ -57,20 +57,43 @@ void main() {
       }),
     );
     await tester.tap(find.byKey(const Key('host_button')));
-    await pumpUntil(tester, find.byKey(const Key('ldk_export_formats')));
   }
 
   Future<void> dispose(WidgetTester tester) => tester.runAsync(() async => f.root.deleteSync(recursive: true));
 
-  testWidgets('step 1 lists the exporters of the format registry', (tester) async {
-    await start(tester, () => createLdk(f.services, 'Поход'));
-    expect(find.text('Экспортировать как...'), findsOneWidget);
-    final exporters = f.services.formatRegistry.exporters;
-    expect(exporters, isNotEmpty);
-    for (final format in exporters) {
-      expect(find.byKey(Key('ldk_export_format_${format.id}')), findsOneWidget, reason: format.id);
-      expect(find.text(format.extensions.join(', ')), findsOneWidget);
+  testWidgets('mixed container shows the external formats and photo options', (tester) async {
+    tester.view.devicePixelRatio = 1;
+    tester.view.physicalSize = const Size(1024, 640);
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
+    await start(
+      tester,
+      () => f.services.repository.save(
+        LandmarkFile.of(
+          LdkFileObject(
+            userMetadata: named('Поход'),
+            objects: [
+              wpt('Перевал', 42.8, 74.5),
+              TrackObject(
+                segments: [
+                  TrackSegment(locations: [loc(42.8, 74.5), loc(42.9, 74.6)]),
+                ],
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+    await pumpUntil(tester, find.byKey(const Key('ldk_export_formats')));
+    expect(find.text('Экспортировать как'), findsOneWidget);
+    for (final format in ['gpx', 'kml', 'kmz', 'dxf']) {
+      expect(find.byKey(Key('ldk_export_format_$format')).hitTestable(), findsOneWidget);
     }
+    await tester.tap(find.byKey(const Key('ldk_export_options_button')));
+    await tester.pumpAndSettle();
+    expect(find.text('Размер фотографий в KMZ'), findsOneWidget);
+    await tester.tap(find.text('OK'));
+    await tester.pumpAndSettle();
     await tester.tap(find.byKey(const Key('ldk_export_cancel')));
     await tester.pumpAndSettle();
     expect(finished, isTrue);
@@ -78,60 +101,42 @@ void main() {
     await dispose(tester);
   });
 
-  testWidgets('an empty .ldk → «Формат не поддерживает содержимое файла»', (tester) async {
+  testWidgets('a file with no exportable objects shows a message', (tester) async {
     await start(tester, () => createLdk(f.services, 'Поход'));
-    await tester.tap(find.byKey(const Key('ldk_export_format_gpx')));
     await pumpUntil(tester, find.text(LandmarkExportFlow.unsupported));
-    expect(find.text(LandmarkExportFlow.unsupported), findsOneWidget);
-    expect(find.byKey(const Key('ldk_export_options')), findsNothing);
+    expect(find.byKey(const Key('ldk_export_formats')), findsNothing);
     expect(result, isNull);
     await dispose(tester);
   });
 
-  testWidgets('steps 2–4: options, folder picker, export, result', (tester) async {
+  testWidgets('GPX writes directly to the exports directory with open and share actions', (tester) async {
+    tester.view.devicePixelRatio = 1;
+    tester.view.physicalSize = const Size(640, 1024);
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
     await start(tester, () => createWaypoint(f.services, 'Перевал', f.paths.importDefault));
-
+    await pumpUntil(tester, find.byKey(const Key('ldk_export_format_gpx')));
     await tester.tap(find.byKey(const Key('ldk_export_format_gpx')));
-    await pumpUntil(tester, find.byKey(const Key('ldk_export_options')));
-    expect(find.byKey(const Key('ldk_export_option_includeWaypoints')), findsOneWidget);
-    expect(find.byKey(const Key('ldk_export_option_includeSegments')), findsOneWidget);
-    await tester.tap(find.byKey(const Key('ldk_export_option_includeSegments')));
-    await tester.pumpAndSettle();
-    await tester.tap(find.byKey(const Key('ldk_export_options_next')));
-    await pumpUntil(tester, find.byKey(const Key('folder_picker_dialog')));
-
-    // Открыта папка файла; поднимаемся в «Мои метки» и создаём папку.
-    expect(find.text('Мои метки / Несортированные метки'), findsOneWidget);
-    await tester.tap(find.byKey(const Key('folder_picker_up')));
-    await pumpUntil(tester, find.byKey(const Key('folder_picker_Несортированные метки')));
-    await tester.tap(find.byKey(const Key('folder_picker_create')));
-    await tester.pumpAndSettle();
-    await tester.enterText(find.byKey(const Key('folder_picker_new_name')), 'Экспорт');
-    await tester.runAsync(() => tester.tap(find.byKey(const Key('folder_picker_new_ok'))));
-    await pumpUntil(tester, find.text('Мои метки / Экспорт'));
-    await tester.tap(find.byKey(const Key('folder_picker_choose')));
     await pumpUntil(tester, find.byKey(const Key('ldk_export_result')));
 
-    final target = p.join(f.paths.landmarks, 'Экспорт');
     for (final key in ['ldk_export_share', 'ldk_export_open', 'ldk_export_ok']) {
-      expect(find.byKey(Key(key)), findsOneWidget);
+      expect(find.byKey(Key(key)).hitTestable(), findsOneWidget);
     }
-    final shown = tester.widget<SelectableText>(
-      find.descendant(of: find.byKey(const Key('ldk_export_result')), matching: find.byType(SelectableText)),
-    );
+    final shown = tester.widget<SelectableText>(find.byType(SelectableText));
     await tester.tap(find.byKey(const Key('ldk_export_ok')));
     await tester.pumpAndSettle();
-    expect(find.byKey(const Key('ldk_export_result')), findsNothing);
     expect(result!.success, isTrue);
     expect(shown.data, result!.filePath);
-    expect(p.dirname(result!.filePath!), target);
-    expect(p.extension(result!.filePath!), '.gpx');
-    final gpx = await tester.runAsync(() => File(result!.filePath!).readAsString());
-    expect(gpx, contains('Перевал'));
+    expect(result!.filePath, p.join(f.paths.exportedLandmarks, 'Pereval.gpx'));
+    expect(File(result!.filePath!).readAsStringSync(), contains('Перевал'));
     await dispose(tester);
   });
 
-  testWidgets('a format without options skips step 2', (tester) async {
+  testWidgets('registered exporters can save without format-specific UI', (tester) async {
+    tester.view.devicePixelRatio = 1;
+    tester.view.physicalSize = const Size(640, 1024);
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
     await start(tester, () async {
       f.services.formatRegistry.register(
         FormatDescriptor(
@@ -144,15 +149,16 @@ void main() {
       );
       return createWaypoint(f.services, 'Перевал', f.paths.landmarks);
     });
-    await tester.ensureVisible(find.byKey(const Key('ldk_export_format_names')));
+    final row = find.byKey(const Key('ldk_export_format_names'));
+    await pumpUntil(tester, row);
+    await tester.ensureVisible(row);
     await tester.pumpAndSettle();
-    await tester.tap(find.byKey(const Key('ldk_export_format_names')));
-    await pumpUntil(tester, find.byKey(const Key('folder_picker_dialog')));
-    expect(find.byKey(const Key('ldk_export_options')), findsNothing);
-    await tester.tap(find.byKey(const Key('folder_picker_cancel')));
+    expect(row.hitTestable(), findsOneWidget);
+    await tester.tap(row);
+    await pumpUntil(tester, find.byKey(const Key('ldk_export_result')));
+    await tester.tap(find.byKey(const Key('ldk_export_ok')));
     await tester.pumpAndSettle();
-    expect(finished, isTrue);
-    expect(result, isNull);
+    expect(File(result!.filePath!).readAsStringSync(), 'Перевал');
     await dispose(tester);
   });
 }

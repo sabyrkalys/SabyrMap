@@ -1,6 +1,9 @@
+import 'dart:typed_data';
+
 import 'package:app/landmarks/map_data/landmark_features.dart';
 import 'package:app/landmarks/models/landmark_file.dart';
 import 'package:app/map/landmark_layer.dart';
+import 'package:app/settings/settings_model.dart';
 import 'package:app/waypoints/waypoint_types.dart';
 import 'package:flutter_test/flutter_test.dart';
 
@@ -9,22 +12,71 @@ LandmarkLocation _loc(double lat, double lon) => LandmarkLocation(latitude: lat,
 Map<String, dynamic> _props(Map<String, dynamic> feature) => feature['properties'] as Map<String, dynamic>;
 
 void main() {
-  group('paintColor', () {
-    test('a point takes its own colour first, then the colour of its waypoint type', () {
-      expect(LandmarkLayer.paintColor({'role': 'point', 'type': 'waypoint', 'color': '#123456'}), '#123456');
-      expect(LandmarkLayer.paintColor({'role': 'point', 'type': 'waypoint', 'kind': 'danger'}), waypointTypeColors['danger']);
-      expect(
-        LandmarkLayer.paintColor({'role': 'point', 'type': 'waypoint', 'kind': 'nonsense'}),
-        waypointTypeColors[defaultWaypointType],
-      );
-    });
+  test('the configured color and opacity apply to unstyled points, fills and lines', () {
+    (String, double) style(String role, {String? kind, String? color}) =>
+        LandmarkLayer.paintStyle({'role': role, 'kind': kind, 'color': color}, 0x8042AD1B);
+    for (final role in ['point', 'line', 'fill']) {
+      expect(style(role), ('#42AD1B', 128 / 255));
+      expect(style(role, color: '#123456'), ('#123456', 1.0));
+    }
+    expect(style('point', kind: defaultWaypointType), ('#42AD1B', 128 / 255));
+    expect(style('point', kind: 'nonsense'), ('#42AD1B', 128 / 255));
+    expect(style('point', kind: 'danger'), (waypointTypeColors['danger'], 1.0));
+    expect(style('label'), (LandmarkLayer.defaultLabelColor, 1.0));
+  });
 
-    test('lines, fills and points of a route fall back to the shape colour; text to the label colour', () {
-      expect(LandmarkLayer.paintColor({'role': 'line', 'type': 'route'}), LandmarkLayer.defaultShapeColor);
-      expect(LandmarkLayer.paintColor({'role': 'fill', 'type': 'area'}), LandmarkLayer.defaultShapeColor);
-      expect(LandmarkLayer.paintColor({'role': 'point', 'type': 'route'}), LandmarkLayer.defaultShapeColor);
-      expect(LandmarkLayer.paintColor({'role': 'label', 'type': 'text'}), LandmarkLayer.defaultLabelColor);
-    });
+  test('recording bounds and statistics are independently filtered without hiding track waypoints', () {
+    LandmarkLocation sample(double lon, int seconds, int elevation) => LandmarkLocation(
+      latitude: 48,
+      longitude: lon,
+      values: [
+        LocationValue(type: LocationValueType.utcTime, value: seconds * 1000),
+        LocationValue(type: LocationValueType.elevation, value: elevation * 1000),
+      ],
+    );
+    final track = TrackObject(
+      segments: [
+        const TrackSegment(),
+        TrackSegment(locations: [sample(0, 1, 200), sample(0, 91, 200), sample(.001, 151, 250)]),
+        TrackSegment(locations: [sample(.05, 500, 180), sample(.051, 510, 230)]),
+        const TrackSegment(),
+      ],
+      waypoints: [WaypointObject(location: _loc(48, .03))],
+    );
+    final features = LandmarkFeatures.of('/m/t.trk', track);
+    final bounds = features.map(_props).where((p) => p['role'] == 'trackTime');
+    expect(bounds.map((p) => p['time']), [1000, 510000]);
+    final events = {
+      for (final f in features.where((f) => _props(f)['role'] == 'trackEvent'))
+        _props(f)['event']: (_props(f)['value'], (f['geometry'] as Map)['coordinates']),
+    };
+    expect(events, hasLength(4));
+    expect(events['pause']!.$1, 90000);
+    expect(events['pause']!.$2, [0.0, 48.0]);
+    expect(events['minimumElevation']!.$1, 180.0);
+    expect(events['minimumElevation']!.$2, [.05, 48.0]);
+    expect(events['maximumElevation']!.$1, 250.0);
+    expect(events['maximumElevation']!.$2, [.001, 48.0]);
+    expect((events['maximumSpeed']!.$2 as List).first, .051);
+
+    List<Object?> roles({required bool bounds, required bool events}) => LandmarkLayer.prepare(
+      features,
+      (_, _) => null,
+      trackTimeBounds: bounds,
+      trackEvents: events,
+    ).features.map((f) => _props(f)['role']).toList();
+
+    expect(roles(bounds: false, events: false), ['line', 'line', 'point']);
+    expect(roles(bounds: true, events: false), ['line', 'line', 'point', 'trackTime', 'trackTime']);
+    expect(roles(bounds: false, events: true), [
+      'line',
+      'line',
+      'point',
+      'trackEvent',
+      'trackEvent',
+      'trackEvent',
+      'trackEvent',
+    ]);
   });
 
   group('prepare', () {
@@ -64,7 +116,62 @@ void main() {
       expect(_props(prepared.features[0])['icon_image'], 'img-camp.png');
       expect(_props(prepared.features[1]).containsKey('icon_image'), isFalse);
       expect(_props(prepared.features[2]).containsKey('icon_image'), isFalse);
-      expect(asked, ['camp.png ${waypointTypeColors[defaultWaypointType]}']);
+      expect(asked, ['camp.png #9145E7']);
+    });
+
+    test('media points get the built-in camera or microphone unless they have a custom icon', () {
+      WaypointObject point({bool photo = false, bool audio = false, String? icon}) => WaypointObject(
+        location: _loc(1, 2),
+        userMetadata: LandmarkMetadata(
+          entries: {
+            if (photo) LandmarkMetadata.waypointPhotoKey: Uint8List.fromList([1]),
+            if (audio) LandmarkMetadata.waypointAudioKey: Uint8List.fromList([2]),
+            LandmarkMetadata.userIconKey: ?icon,
+          },
+        ),
+      );
+      final features = [
+        ...LandmarkFeatures.of('/plain.wpt', point()),
+        ...LandmarkFeatures.of('/photo.wpt', point(photo: true)),
+        ...LandmarkFeatures.of('/custom.wpt', point(photo: true, icon: 'camp.png')),
+        ...LandmarkFeatures.of('/missing.wpt', point(photo: true, icon: 'missing.png')),
+        ...LandmarkFeatures.of('/audio.wpt', point(audio: true)),
+        ...LandmarkFeatures.of('/both.wpt', point(photo: true, audio: true)),
+        ...LandmarkFeatures.of('/custom-audio.wpt', point(audio: true, icon: 'camp.png')),
+      ];
+      final result = LandmarkLayer.prepare(
+        features,
+        (name, _) => name == 'camp.png' ? 'camp' : null,
+        photoIconImage: 'camera',
+        audioIconImage: 'microphone',
+      );
+      expect(
+        [for (final feature in result.features) _props(feature)['icon_image']],
+        [null, 'camera', 'camp', 'camera', 'microphone', 'camera', 'camp'],
+      );
+      expect(result.features[1]['properties'], containsPair('waypoint_photo', true));
+      expect(result.features[1]['properties'], isNot(contains(LandmarkMetadata.waypointPhotoKey)));
+      expect(result.features[4]['properties'], containsPair('waypoint_audio', true));
+      expect(result.features[4]['properties'], isNot(contains(LandmarkMetadata.waypointAudioKey)));
+    });
+
+    test('a track segment with its own color keeps it when the default changes', () {
+      final track = TrackObject(
+        segments: [
+          TrackSegment(locations: [_loc(1, 2), _loc(2, 3)]),
+          TrackSegment(
+            locations: [_loc(3, 4), _loc(4, 5)],
+            userMetadata: const LandmarkMetadata(entries: {LandmarkMetadata.colorKey: 0xFFDC1800}),
+          ),
+        ],
+      );
+      final prepared = LandmarkLayer.prepare(
+        LandmarkFeatures.of('/m/track.trk', track),
+        (_, _) => null,
+        markerColorArgb: 0x802BAA11,
+      );
+      expect(prepared.features.map((f) => _props(f)['paint_color']), ['#2BAA11', '#DC1800']);
+      expect(prepared.features.map((f) => _props(f)['paint_opacity']), [128 / 255, 1]);
     });
 
     test('a missing icon file leaves the point a plain dot', () {
@@ -75,6 +182,52 @@ void main() {
       );
       expect(_props(prepared.features.single).containsKey('icon_image'), isFalse);
     });
+  });
+
+  test('marker presets resize points, icons and lines together without shrinking the touch area', () {
+    Map<String, dynamic> properties(MarkerSize size, String layer) =>
+        LandmarkLayer.styleProperties(size)[layer]!.toJson();
+    final baseline = properties(MarkerSize.medium, LandmarkLayer.lineLayerId);
+    expect(baseline['line-width'], 3);
+    for (final (index, size) in MarkerSize.values.indexed) {
+      final scale = LandmarkLayer.sizeScale(size);
+      if (index > 0) expect(scale, greaterThan(LandmarkLayer.sizeScale(MarkerSize.values[index - 1])));
+      final line = properties(size, LandmarkLayer.lineLayerId);
+      expect(line['line-width'], 3 * scale);
+      expect(line['line-color'], baseline['line-color']);
+      expect(line['line-cap'], 'round');
+      final dot = properties(size, LandmarkLayer.dotLayerId);
+      expect((dot['circle-radius'] as List).last, 4.5 * scale);
+      expect(dot['circle-stroke-width'], 0.5 * scale);
+      final icon = properties(size, LandmarkLayer.iconLayerId);
+      expect(icon['icon-size'], scale);
+      expect(icon['icon-allow-overlap'], isTrue);
+      final label = properties(size, LandmarkLayer.labelLayerId);
+      expect((label['text-size'] as List).last, scale);
+      expect(label['text-field'], ['get', 'text']);
+      expect(properties(size, LandmarkLayer.hitLayerId)['circle-radius'], greaterThanOrEqualTo(12));
+    }
+  });
+
+  test('landmark outlines and shadows control separate layers and preserve the map geometry', () {
+    for (final outlines in [false, true]) {
+      for (final shadows in [false, true]) {
+        final style = LandmarkLayer.styleProperties(MarkerSize.medium, outlines: outlines, shadows: shadows);
+        Map<String, dynamic> paint(String layer) => style[layer]!.toJson();
+
+        expect(paint(LandmarkLayer.lineOutlineLayerId)['line-opacity'], outlines ? isA<List>() : 0);
+        expect(paint(LandmarkLayer.dotLayerId)['circle-stroke-width'], outlines ? 0.5 : 0);
+        expect(paint(LandmarkLayer.trackTimeDotLayerId)['circle-stroke-width'], outlines ? 1.25 : 0);
+        expect(paint(LandmarkLayer.lineShadowLayerId)['line-opacity'], shadows ? isA<List>() : 0);
+        expect(paint(LandmarkLayer.haloLayerId)['circle-opacity'], shadows ? isA<List>() : 0);
+        expect(paint(LandmarkLayer.trackEventShadowLayerId)['circle-opacity'], shadows ? isA<List>() : 0);
+        expect(paint(LandmarkLayer.lineLayerId)['line-width'], 3);
+        expect(paint(LandmarkLayer.outlineLayerId)['line-width'], 2);
+        expect(paint(LandmarkLayer.labelLayerId)['text-halo-width'], 1.5);
+      }
+    }
+    expect(LandmarkLayer.tappableLayerIds, isNot(contains(LandmarkLayer.lineOutlineLayerId)));
+    expect(LandmarkLayer.tappableLayerIds, isNot(contains(LandmarkLayer.lineShadowLayerId)));
   });
 
   test('a tap on the larger invisible circle under a point finds the point', () {

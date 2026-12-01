@@ -10,6 +10,13 @@ class Settings(BaseSettings):
     AUTH_DISABLED: bool = False
     SINGLE_USER_EMAIL: str = "alpinequest.dev@example.com"
 
+    # Apex is optional; the secret and trusted certificate stay on the server.
+    APEX_SSO_URL: str = ""
+    APEX_SSO_CLIENT_ID: str = ""
+    APEX_SSO_KEY_FILE: str = ""
+    APEX_SSO_CA_FILE: str = ""
+    APEX_SSO_TLS_NAME: str = ""
+
     # Map server. PUBLIC_HOST is the name clients use; tiles are behind nginx
     # at https://PUBLIC_HOST/tiles unless TILES_PUBLIC_URL says otherwise
     # (dev: Martin directly at http://localhost:3000).
@@ -39,7 +46,7 @@ class Settings(BaseSettings):
         return (self.TILES_PUBLIC_URL or f"https://{self.PUBLIC_HOST}/tiles").rstrip("/")
 
     class Config:
-        env_file = ".env"
+        env_file = (".env", "sso-secrets/settings.env")
 
 
 settings = Settings()

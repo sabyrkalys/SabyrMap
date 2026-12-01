@@ -1,6 +1,7 @@
 import 'dart:io';
 
 import 'package:app/map/transfer/workspace_orthophoto_import.dart';
+import 'package:app/map/transfer/mbtiles_candidate.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:path/path.dart' as p;
 
@@ -90,6 +91,29 @@ void main() {
     expect(await importer().recoverCompleted(), 0);
     expect(await marker.exists(), isTrue);
     expect(await File(p.join(target.path, 'Field.mbtiles')).readAsString(), 'partial');
+  });
+
+  test('manual disguised maps are copied once across repeated scans', () async {
+    await target.create(recursive: true);
+    final disguised = File(p.join(target.path, 'Field.mbtiles.mp3'));
+    await disguised.writeAsBytes([...MbtilesCandidate.sqliteHeader, 1, 2, 3]);
+    final service = importer(validate: (_) async {});
+    final first = await service.normalizeManual(quietPeriod: Duration.zero);
+    final second = await service.normalizeManual(quietPeriod: Duration.zero);
+    expect(first, hasLength(1));
+    expect(second, first);
+    expect(await disguised.exists(), isTrue);
+    expect(await File(first.single).readAsBytes(), await disguised.readAsBytes());
+    expect(await File(p.join(target.path, 'Field_1.mbtiles')).exists(), isFalse);
+  });
+
+  test('manual normalization ignores invalid and very recent files', () async {
+    await target.create(recursive: true);
+    await File(p.join(target.path, 'fake.mbtiles.jpg')).writeAsString('not sqlite');
+    await File(p.join(target.path, 'recent.mbtiles.mp3')).writeAsBytes(MbtilesCandidate.sqliteHeader);
+    final result = await importer(validate: (_) async {}).normalizeManual();
+    expect(result, isEmpty);
+    expect(await File(p.join(target.path, 'recent.mbtiles.mp3')).exists(), isTrue);
   });
 
 }

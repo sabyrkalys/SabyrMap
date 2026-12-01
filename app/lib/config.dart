@@ -6,6 +6,9 @@ class AppConfig {
     defaultValue: 'http://10.0.2.2:8500',
   );
 
+  /// Public registration identifier, configured per deployment.
+  static const String apexClientId = String.fromEnvironment('APEX_CLIENT_ID');
+
   /// Our server's map catalog (GET /maps): the maps it serves and which of
   /// them can be saved as offline regions.
   static String get mapsCatalogUrl => '$apiBaseUrl/maps';

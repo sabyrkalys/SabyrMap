@@ -13,7 +13,7 @@ void main() {
     'Поделиться',
   ];
 
-  Future<List<String>> pump(WidgetTester tester, {bool hasTarget = false}) async {
+  Future<List<String>> pump(WidgetTester tester, {bool hasTarget = false, Widget? landmarkShortcut}) async {
     final calls = <String>[];
     await tester.pumpWidget(
       MaterialApp(
@@ -21,6 +21,7 @@ void main() {
           body: Center(
             child: CrosshairMenu(
               hasTarget: hasTarget,
+              landmarkShortcut: landmarkShortcut,
               onSetTarget: () => calls.add('set'),
               onRemoveTarget: () => calls.add('remove'),
               onNewWaypoint: () => calls.add('new'),
@@ -36,7 +37,7 @@ void main() {
 
   double top(WidgetTester tester, Finder f) => tester.getTopLeft(f).dy;
 
-  testWidgets('icon row on top, then the three items in order', (tester) async {
+  testWidgets('shortcuts sit beside the marker and tools actions', (tester) async {
     await pump(tester);
 
     final pin = find.byKey(const Key('crosshair_menu_pin'));
@@ -44,10 +45,13 @@ void main() {
     expect(find.byKey(const Key('crosshair_menu_camera')), findsOneWidget);
     expect(find.byKey(const Key('crosshair_menu_info')), findsOneWidget);
     expect(find.byKey(const Key('crosshair_menu_share')), findsOneWidget);
-    expect(top(tester, pin), lessThan(top(tester, find.text('Задать цель'))));
-    expect(top(tester, find.text('Задать цель')), lessThan(top(tester, find.text('Новая метка...'))));
-    expect(top(tester, find.text('Новая метка...')), lessThan(top(tester, find.text('Инструменты...'))));
-    expect(find.byType(Divider), findsOneWidget);
+    final marker = find.text('Новая метка...');
+    final tools = find.text('Инструменты...');
+    expect(top(tester, find.text('Задать цель')), lessThan(top(tester, marker)));
+    expect(top(tester, marker), lessThan(top(tester, tools)));
+    expect(tester.getCenter(pin).dy, closeTo(tester.getCenter(marker).dy, 0.5));
+    expect(tester.getCenter(pin).dx, greaterThan(tester.getTopRight(marker).dx));
+    expect(tester.getCenter(find.byKey(const Key('crosshair_menu_info'))).dy, closeTo(tester.getCenter(tools).dy, 0.5));
   });
 
   testWidgets('pin, camera and share are disabled placeholders', (tester) async {
@@ -76,6 +80,19 @@ void main() {
     expect(calls, ['remove', 'waypoint']);
   });
 
+  testWidgets('a landmark under the crosshair remains accessible with an active target', (tester) async {
+    var opened = false;
+    await pump(
+      tester,
+      hasTarget: true,
+      landmarkShortcut: ListTile(title: const Text('Метка у прицела'), onTap: () => opened = true),
+    );
+    expect(find.text('Убрать цель'), findsOneWidget);
+    expect(find.text('Метка у прицела'), findsOneWidget);
+    await tester.tap(find.text('Метка у прицела'));
+    expect(opened, isTrue);
+  });
+
   testWidgets('«Инструменты...» shows the tools list and back returns', (tester) async {
     await pump(tester);
     await tester.tap(find.text('Инструменты...'));
@@ -96,10 +113,11 @@ void main() {
     await pump(tester);
     final card = find.byKey(const Key('crosshair_menu'));
     final triangle = find.byKey(const Key('crosshair_menu_triangle'));
-    expect(tester.getSize(triangle), const Size(16, 8));
+    final rowHeight = CrosshairMenu.rowHeightOf(tester.element(card));
+    expect(tester.getSize(triangle).height, closeTo(rowHeight * .35, 0.01));
     expect(tester.getTopLeft(triangle).dy, tester.getBottomLeft(card).dy);
     expect(tester.getCenter(triangle).dx, tester.getCenter(card).dx);
-    expect(tester.getSize(card).width, lessThanOrEqualTo(320));
+    expect(tester.getSize(card).height, closeTo(3 * rowHeight, 0.01));
   });
 
   testWidgets('info icon is active and calls back', (tester) async {

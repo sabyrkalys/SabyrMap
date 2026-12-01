@@ -1,12 +1,23 @@
+import 'dart:io';
+import 'dart:typed_data';
+
+import 'package:file_picker/file_picker.dart';
+import 'package:flutter/foundation.dart' show compute;
+import 'package:image/image.dart' as image;
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:maplibre_gl/maplibre_gl.dart' show LatLng;
 
 import '../../app/landmark_services_provider.dart';
 import '../../icons/icon_library_scanner.dart';
+import '../../l10n/app_localizations.dart';
+import '../../landmarks/models/landmark_file.dart';
+import '../../map/coordinate_format.dart';
 import '../../map/map_crosshair.dart';
+import '../../settings/settings_service.dart';
 import '../waypoint_color.dart';
 import '../waypoint_color_picker.dart';
+import '../waypoint_media.dart';
 import '../waypoint_types.dart';
 import '../icon_picker/icon_item.dart';
 import '../icon_picker/icon_picker_sheet.dart';
@@ -37,6 +48,27 @@ Future<WaypointData?> showWaypointDialog(
     context: context,
     builder: (_) => WaypointDialog(iconScanner: iconScanner, pointLabel: pointLabel, fixedPoint: fixedPoint),
   );
+}
+
+Future<WaypointData?> showMediaWaypointEditor(BuildContext context, WaypointObject point) {
+  final labels = AppLocalizations.of(context) ?? lookupAppLocalizations(const Locale('ru'));
+  return showDialog<WaypointData>(
+    context: context,
+    builder: (_) => WaypointDialog(
+      title: labels.waypointEditParameters,
+      titleIcon: point.userMetadata.waypointPhoto?.isNotEmpty == true
+          ? Icons.camera_alt_outlined
+          : Icons.mic_none_outlined,
+      fixedPoint: LatLng(point.location.latitude, point.location.longitude),
+      properties: mediaEditProperties,
+      existingMediaPoint: point,
+    ),
+  );
+}
+
+Uint8List? _jpegFromGallery(Uint8List bytes) {
+  final decoded = image.decodeImage(bytes);
+  return decoded == null ? null : image.encodeJpg(image.bakeOrientation(decoded), quality: 94);
 }
 
 /// Opens «Набор точек»: the waypoint dialog without coordinates (the
@@ -89,10 +121,13 @@ class WaypointDialog extends ConsumerStatefulWidget {
     this.showCoordinates = true,
     this.properties = waypointProperties,
     this.showIcon = true,
+    this.existingMediaPoint,
   });
 
   /// The flag button (the icon); a path has none.
   final bool showIcon;
+
+  final WaypointObject? existingMediaPoint;
 
   final IconLibraryScanner? iconScanner;
   final String pointLabel;
@@ -112,6 +147,17 @@ class WaypointDialog extends ConsumerStatefulWidget {
 
 class _WaypointDialogState extends ConsumerState<WaypointDialog> {
   final _name = TextEditingController();
+  final _course = TextEditingController();
+  Uint8List? _photo;
+  Uint8List? _audio;
+  bool _courseVisible = false;
+  String? _courseError;
+
+  bool get _editingMedia => widget.existingMediaPoint != null;
+  late final bool _audioEditor =
+      widget.existingMediaPoint?.userMetadata.waypointPhoto?.isNotEmpty != true &&
+      widget.existingMediaPoint?.userMetadata.waypointAudio?.isNotEmpty == true;
+  AppLocalizations get _labels => AppLocalizations.of(context) ?? lookupAppLocalizations(const Locale('ru'));
   bool _coordsExpanded = false;
 
   // Coordinates typed in «Координаты»; null follows the crosshair (or the target).
@@ -136,6 +182,36 @@ class _WaypointDialogState extends ConsumerState<WaypointDialog> {
   @override
   void initState() {
     super.initState();
+    if (widget.existingMediaPoint case final point?) {
+      final metadata = point.userMetadata;
+      _name.text = metadata.name ?? '';
+      _type = metadata.kind ?? defaultWaypointType;
+      _colorValue = metadata.colorValue;
+      if (_colorValue case final color?) _hex.text = argbHex(color);
+      _system = CoordsSystem.wgs84;
+      final file = metadata.userIcon;
+      final icon = metadata.iconId;
+      if (file != null || icon != null) {
+        _icon = MarkerIcon(
+          id: file == null ? icon! : '${MarkerIcon.filePrefix}$file',
+          label: file ?? icon!,
+          fileName: file,
+        );
+        _iconLabel.text = _icon!.label;
+      }
+      _comment.text = metadata.comment ?? '';
+      _description.text = metadata.description ?? '';
+      _website.text = metadata.website ?? '';
+      _keywords.text = metadata.keywords ?? '';
+      _course.text = metadata.entries[LandmarkMetadata.waypointCourseKey]?.toString() ?? '';
+      _commentVisible = _comment.text.isNotEmpty;
+      _descriptionVisible = _description.text.isNotEmpty;
+      _websiteVisible = _website.text.isNotEmpty;
+      _keywordsVisible = _keywords.text.isNotEmpty;
+      _courseVisible = _course.text.isNotEmpty;
+      _photo = metadata.waypointPhoto;
+      _audio = metadata.waypointAudio;
+    }
     // Leaving the field with something that isn't a colour puts the colour back.
     _hexFocus.addListener(() {
       if (!_hexFocus.hasFocus) _restoreHex();
@@ -163,6 +239,7 @@ class _WaypointDialogState extends ConsumerState<WaypointDialog> {
   @override
   void dispose() {
     _name.dispose();
+    _course.dispose();
     _iconLabel.dispose();
     _hex.dispose();
     _hexFocus.dispose();
@@ -177,9 +254,14 @@ class _WaypointDialogState extends ConsumerState<WaypointDialog> {
     super.dispose();
   }
 
-  Color get _effectiveColor => _colorValue != null
-      ? Color(_colorValue!)
-      : colorFromHex(waypointTypeColors[_type] ?? waypointTypeColors[defaultWaypointType]!);
+  Color _typeColor(String type) {
+    final category = waypointCategoryColor(type);
+    return category == null
+        ? Color(ref.read(settingsServiceProvider).value.display.markerColorArgb)
+        : colorFromHex(category);
+  }
+
+  Color get _effectiveColor => _colorValue == null ? _typeColor(_type) : Color(_colorValue!);
 
   Future<void> _pickIcon() async {
     final result = await showMarkerIconSheet(context, currentIconId: _icon?.id, scanner: widget.iconScanner);
@@ -235,7 +317,7 @@ class _WaypointDialogState extends ConsumerState<WaypointDialog> {
               onPressed: () => Navigator.of(context).pop(type),
               child: Row(
                 children: [
-                  CircleAvatar(radius: 8, backgroundColor: colorFromHex(waypointTypeColors[type]!)),
+                  CircleAvatar(radius: 8, backgroundColor: _typeColor(type)),
                   const SizedBox(width: 12),
                   Text(waypointTypeLabels[type] ?? type, style: const TextStyle(fontSize: 16)),
                   if (type == _type) ...[const Spacer(), const Icon(Icons.check_sharp, size: 20)],
@@ -275,14 +357,111 @@ class _WaypointDialogState extends ConsumerState<WaypointDialog> {
         _show(() => _descriptionVisible = true, _descriptionFocus);
       case WaypointPropertyType.comment:
         _show(() => _commentVisible = true, _commentFocus);
-      case WaypointPropertyType.image ||
-          WaypointPropertyType.gallery ||
-          WaypointPropertyType.audio ||
-          WaypointPropertyType.course:
-        // Not stored by the app or the server yet.
-        debugPrint('Property selected: $selected');
+      case WaypointPropertyType.image:
+        if (_editingMedia) await _capture(photo: true);
+      case WaypointPropertyType.gallery:
+        if (_editingMedia) await _pickGallery();
+      case WaypointPropertyType.audio:
+        if (_editingMedia) await _capture(photo: false);
+      case WaypointPropertyType.course:
+        if (_editingMedia) setState(() => _courseVisible = true);
     }
   }
+
+  Future<void> _capture({required bool photo}) async {
+    final bytes = await captureWaypointMedia(context, photo: photo);
+    if (!mounted || bytes == null || bytes.isEmpty) return;
+    setState(() {
+      if (photo) {
+        _photo = bytes;
+      } else {
+        _audio = bytes;
+      }
+    });
+  }
+
+  Future<void> _pickGallery() async {
+    try {
+      final picked = (await FilePicker.pickFiles(type: FileType.image))?.files.singleOrNull;
+      if (!mounted || picked == null) return;
+      final file = picked.path;
+      if (file == null || picked.size > 24 * 1024 * 1024) throw const FormatException();
+      final jpeg = await compute(_jpegFromGallery, await File(file).readAsBytes());
+      if (jpeg == null) throw const FormatException();
+      if (mounted) setState(() => _photo = jpeg);
+    } on Exception {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(_labels.waypointPhotoOpenFailed)));
+      }
+    }
+  }
+
+  Widget _editableMedia() => Column(
+    children: [
+      if (!_audioEditor || _photo != null)
+        Row(
+          children: [
+            Expanded(
+              child: TextButton.icon(
+                key: const Key('waypoint_editor_open_photo'),
+                onPressed: _photo == null ? null : () => openWaypointPhoto(context, _photo!),
+                icon: const Icon(Icons.image_outlined),
+                label: Text(_labels.waypointPhotoImage, overflow: TextOverflow.ellipsis),
+              ),
+            ),
+            if (_photo != null)
+              IconButton(
+                tooltip: _labels.waypointDetachPhoto,
+                onPressed: () => setState(() => _photo = null),
+                icon: const Icon(Icons.clear),
+              ),
+          ],
+        ),
+      if (!_audioEditor || _photo != null)
+        Row(
+          mainAxisAlignment: MainAxisAlignment.end,
+          children: [
+            IconButton(
+              key: const Key('waypoint_editor_gallery'),
+              tooltip: _labels.waypointPickGallery,
+              onPressed: _pickGallery,
+              icon: const Icon(Icons.photo_library_outlined),
+            ),
+            IconButton(
+              key: const Key('waypoint_editor_capture'),
+              tooltip: _labels.longPressPhoto,
+              onPressed: () => _capture(photo: true),
+              icon: const Icon(Icons.photo_camera_outlined),
+            ),
+          ],
+        ),
+      if (_audioEditor || _audio != null)
+        Row(
+          children: [
+            Expanded(
+              child: TextButton.icon(
+                key: const Key('waypoint_editor_play_audio'),
+                onPressed: _audio == null ? null : () => showWaypointAudio(context, _audio!),
+                icon: const Icon(Icons.play_circle_outline),
+                label: Text(_labels.waypointEditAudio, overflow: TextOverflow.ellipsis),
+              ),
+            ),
+            IconButton(
+              key: const Key('waypoint_editor_record_audio'),
+              tooltip: _labels.waypointRecordAgain,
+              onPressed: () => _capture(photo: false),
+              icon: const Icon(Icons.mic_none_outlined),
+            ),
+            if (_audio != null)
+              IconButton(
+                tooltip: _labels.waypointDetachAudio,
+                onPressed: () => setState(() => _audio = null),
+                icon: const Icon(Icons.clear),
+              ),
+          ],
+        ),
+    ],
+  );
 
   /// The point the waypoint goes to; [watch] in build, so the shown
   /// coordinates follow the map.
@@ -339,7 +518,17 @@ class _WaypointDialogState extends ConsumerState<WaypointDialog> {
                 const Icon(Icons.my_location_sharp, size: 20, color: _iconColor),
                 const SizedBox(width: 12),
                 Expanded(
-                  child: Text(_coordsTitle, style: const TextStyle(fontSize: 16, color: _textColor)),
+                  child: Text(
+                    _editingMedia && point != null
+                        ? formatMapCoordinates(
+                            point.latitude,
+                            point.longitude,
+                            ref.read(settingsServiceProvider).value.display.coordinateSystem,
+                            precision: ref.read(settingsServiceProvider).value.display.coordinatePrecision,
+                          )
+                        : _coordsTitle,
+                    style: const TextStyle(fontSize: 16, color: _textColor),
+                  ),
                 ),
                 AnimatedRotation(
                   key: const Key('waypoint_dialog_coords_chevron'),
@@ -633,23 +822,34 @@ class _WaypointDialogState extends ConsumerState<WaypointDialog> {
     );
   }
 
-  void _ok() => Navigator.of(context).pop(
-    WaypointData(
-      name: _name.text.trim(),
-      point: _enteredPoint,
-      groupId: _groupId,
-      iconId: _icon?.fileName,
-      markerIconId: _icon == null || _icon!.isFile ? null : _icon!.id,
-      iconLabel: _icon == null ? null : _iconLabel.text.trim(),
-      colorValue: _colorValue,
-      type: _type,
-      // «Описание» is the waypoint's note on the server.
-      note: _descriptionVisible ? _description.text.trim() : '',
-      comment: _commentVisible ? _comment.text.trim() : null,
-      website: _websiteVisible ? _website.text.trim() : null,
-      keywords: _keywordsVisible ? _keywords.text.trim() : null,
-    ),
-  );
+  void _ok() {
+    final text = _course.text.trim().replaceAll(',', '.');
+    final course = double.tryParse(text);
+    if (_courseVisible && text.isNotEmpty && (course == null || !course.isFinite || course < 0 || course >= 360)) {
+      setState(() => _courseError = _labels.waypointInvalidCourse);
+      return;
+    }
+    Navigator.of(context).pop(
+      WaypointData(
+        name: _name.text.trim(),
+        point: _enteredPoint,
+        groupId: _groupId,
+        iconId: _icon?.fileName,
+        markerIconId: _icon == null || _icon!.isFile ? null : _icon!.id,
+        iconLabel: _icon == null ? null : _iconLabel.text.trim(),
+        colorValue: _colorValue,
+        type: _type,
+        // «Описание» is the waypoint's note on the server.
+        note: _descriptionVisible ? _description.text.trim() : '',
+        comment: _commentVisible ? _comment.text.trim() : null,
+        website: _websiteVisible ? _website.text.trim() : null,
+        keywords: _keywordsVisible ? _keywords.text.trim() : null,
+        photo: _photo,
+        audio: _audio,
+        course: course,
+      ),
+    );
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -704,8 +904,18 @@ class _WaypointDialogState extends ConsumerState<WaypointDialog> {
             ),
             const SizedBox(height: 20),
             if (widget.showCoordinates) ...[_coordsSection(), const SizedBox(height: 16)],
-            _groupSection(),
-            const SizedBox(height: 24),
+            if (_editingMedia) _editableMedia() else _groupSection(),
+            SizedBox(height: _editingMedia ? 16 : 24),
+            if (_courseVisible)
+              TextField(
+                key: const Key('waypoint_editor_course'),
+                controller: _course,
+                keyboardType: const TextInputType.numberWithOptions(decimal: true),
+                decoration: InputDecoration(labelText: _labels.waypointEditCourse, errorText: _courseError),
+                onChanged: (_) {
+                  if (_courseError != null) setState(() => _courseError = null);
+                },
+              ),
             if (_icon case final icon?) ...[_iconRow(icon), const SizedBox(height: 16)],
             if (_colorValue case final color?) ...[_colorRow(Color(color)), const SizedBox(height: 16)],
             if (_commentVisible) ...[_commentField(), const SizedBox(height: 16)],

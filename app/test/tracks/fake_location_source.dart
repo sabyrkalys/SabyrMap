@@ -20,6 +20,9 @@ class FakeLocationSource implements LocationSource {
   Future<bool> ensurePermission() async => permissionGranted;
 
   @override
+  Future<bool> hasPermission() async => permissionGranted;
+
+  @override
   Stream<TrackPoint> positionStream({required int distanceFilterMeters}) {
     lastDistanceFilterMeters = distanceFilterMeters;
     return _controller.stream;

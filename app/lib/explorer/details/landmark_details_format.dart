@@ -1,3 +1,6 @@
+import '../../map/geo_utils.dart';
+import '../../settings/settings_model.dart';
+
 /// Значения полей детализации: «1,49 кБ», «12,40 км», «2 ч 05 мин».
 abstract final class DetailsFormat {
   static String _comma(double v, int digits) => v.toStringAsFixed(digits).replaceAll('.', ',');
@@ -19,7 +22,7 @@ abstract final class DetailsFormat {
   static String dateTimeMs(int ms) => dateTime(DateTime.fromMillisecondsSinceEpoch(ms));
 
   /// «850 м», «12,40 км».
-  static String distance(double meters) => meters < 1000 ? '${meters.round()} м' : '${_comma(meters / 1000, 2)} км';
+  static String distance(double meters, {UnitSettings units = const UnitSettings()}) => formatDistance(meters, units);
 
   /// «2 ч 05 мин», «14 мин».
   static String duration(int ms) {
@@ -28,15 +31,16 @@ abstract final class DetailsFormat {
     return d.inHours > 0 ? '${d.inHours} ч $minutes мин' : '${d.inMinutes} мин';
   }
 
-  static String elevation(double meters) => '${meters.round()} м';
+  static String elevation(double meters, {UnitSettings units = const UnitSettings()}) =>
+      units.distance == DistanceUnit.metricAuto ? '${meters.round()} м' : formatElevation(meters, units);
 
   /// «850 м²», «1,25 км²».
-  static String area(double squareMeters) =>
-      squareMeters < 1e6 ? '${squareMeters.round()} м²' : '${_comma(squareMeters / 1e6, 2)} км²';
+  static String area(double squareMeters, {UnitSettings units = const UnitSettings()}) => formatArea(squareMeters, units.area);
 
   /// «4,2 км/ч».
   static String speed(double metersPerSecond) => '${_comma(metersPerSecond * 3.6, 1)} км/ч';
 
   /// «45°».
-  static String azimuth(double degrees) => '${degrees.round()}°';
+  static String azimuth(double degrees, {UnitSettings units = const UnitSettings()}) =>
+      units.bearing == BearingUnit.degrees ? '${degrees.round()}°' : formatBearing(degrees, units);
 }

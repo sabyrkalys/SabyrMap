@@ -1,6 +1,8 @@
 import 'dart:io';
 
 import 'package:app/storage/storage_paths.dart';
+import 'package:app/share/landmark_documents.dart';
+import 'package:app/storage/workspace_media_root.dart';
 import 'package:flutter/foundation.dart';
 import 'package:path/path.dart' as p;
 import 'package:path_provider/path_provider.dart';
@@ -13,13 +15,24 @@ typedef DirectoryLookup = Future<String?> Function();
 /// Корневые разделы проводника: «Мои метки», «Мои загрузки», «Память
 /// устройства».
 class PlacesProvider {
-  PlacesProvider(this._paths, {@visibleForTesting DirectoryLookup? downloads, @visibleForTesting DirectoryLookup? device})
-    : _downloads = downloads ?? _systemDownloads,
-      _device = device ?? _externalStorage;
+  PlacesProvider(
+    this._paths, {
+    @visibleForTesting DirectoryLookup? downloads,
+    @visibleForTesting DirectoryLookup? device,
+    @visibleForTesting DirectoryLookup? sharedMedia,
+  }) : _downloads = downloads ?? _systemDownloads,
+       _device = device ?? _externalStorage,
+       _sharedMedia = sharedMedia ?? _workspaceMedia;
 
   final StoragePaths _paths;
   final DirectoryLookup _downloads;
   final DirectoryLookup _device;
+  final DirectoryLookup _sharedMedia;
+
+  static Future<String?> _workspaceMedia() async {
+    if (Platform.isAndroid) return const WorkspaceMediaRoot().resolve();
+    return LandmarkDocuments.sharedMediaDirectory();
+  }
 
   /// Общая папка загрузок Android.
   static const String androidDownloads = '/storage/emulated/0/Download';
@@ -32,6 +45,8 @@ class PlacesProvider {
   Future<List<PlaceRoot>> listPlaces() async {
     final candidates = [
       PlaceRoot(id: 'landmarks', title: 'Мои метки', path: _paths.landmarks, kind: PlaceRootKind.landmarks),
+      if (await _safe(_sharedMedia) case final path?)
+        PlaceRoot(id: 'mediafiles', title: 'Медиафайлы', path: path, kind: PlaceRootKind.mediaFiles),
       if (await _safe(_downloads) case final path?)
         PlaceRoot(id: 'downloads', title: 'Мои загрузки', path: path, kind: PlaceRootKind.downloads),
       if (await _safe(_device) case final path?)

@@ -51,7 +51,7 @@ void main() {
         reason: labels[i],
       );
     }
-    expect(find.text('47.99580, 37.81465'), findsOneWidget);
+    expect(find.text('47.995800° N 37.814650° E'), findsOneWidget);
     expect(find.text('0.9° З'), findsOneWidget); // convergence −0.88°
     expect(find.byKey(const Key('point_info_sunrise_icon')), findsOneWidget);
     expect(find.byKey(const Key('point_info_sunset_icon')), findsOneWidget);
@@ -60,7 +60,7 @@ void main() {
 
   testWidgets('coordinates follow the СК-42 setting', (tester) async {
     await pump(tester, sk42: true);
-    expect(find.text('X = 5318741 Y = 7411649'), findsOneWidget);
+    expect(find.text('X = 5318741  Y = 7411649'), findsOneWidget);
   });
 
   testWidgets('declination row shows a value with a side letter', (tester) async {
@@ -105,4 +105,3 @@ void main() {
     expect(coordinates, declination, reason: 'coordinates must not wrap onto a second line');
   });
 }
-

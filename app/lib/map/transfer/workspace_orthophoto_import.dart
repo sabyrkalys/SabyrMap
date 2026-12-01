@@ -9,6 +9,7 @@ import '../../landmarks/repository/file_naming.dart';
 import '../../storage/workspace_media_root.dart';
 import 'map_file_transfer.dart';
 import 'mbtiles_candidate.dart';
+import 'mbtiles_discovery.dart';
 
 typedef OrthophotoCopy = Future<void> Function(String source, String destination);
 typedef OrthophotoValidate = Future<void> Function(String path);
@@ -37,9 +38,12 @@ class WorkspaceOrthophotoImport {
 
   static Future<void> _validateMap(String path) async {
     await MapFileTransfer.inspectMbtiles(path);
+    final valid = await const MethodChannel('sabyrmap/mbtiles')
+        .invokeMethod<bool>('validateIntegrity', {'path': path});
+    if (valid != true) throw const FormatException('База карты повреждена');
   }
 
-  Future<String> install(String source, String originalName) async {
+  Future<String> install(String source, String originalName, {bool reuseIdentical = false}) async {
     final name = MbtilesCandidate.normalizedName(originalName);
     if (name == null) throw const FormatException('Выбранный файл не является картой формата MBTiles');
     await _validate(source);
@@ -59,7 +63,19 @@ class WorkspaceOrthophotoImport {
       } on PathExistsException {
         continue;
       }
-      if (await FileSystemEntity.type(file.path, followLinks: false) != FileSystemEntityType.notFound) {
+      final existing = await FileSystemEntity.type(file.path, followLinks: false);
+      if (existing != FileSystemEntityType.notFound) {
+        if (reuseIdentical && existing == FileSystemEntityType.file && await file.length() == size &&
+            await sha256.bind(file.openRead()).first == digest &&
+            await sha256.bind(sourceFile.openRead()).first == digest) {
+          try {
+            await _validate(file.path);
+            await marker.delete();
+            return file.path;
+          } on Exception {
+            // An unrelated file with the same name remains untouched.
+          }
+        }
         await marker.delete();
         continue;
       }
@@ -83,6 +99,27 @@ class WorkspaceOrthophotoImport {
       await marker.delete();
       return file.path;
     }
+  }
+
+  /// Finds disguised files in the orthophoto directory and creates verified,
+  /// correctly named copies. Sources remain in place. Recent files are deferred.
+  /// Call only when no import or manual copy is in progress.
+  Future<List<String>> normalizeManual({Duration quietPeriod = const Duration(minutes: 2)}) async {
+    final directory = Directory(p.join(await _root(), 'maps', 'orthophoto'));
+    final candidates = await MbtilesDiscovery(quietPeriod: quietPeriod).scan(directory);
+    final installed = <String>[];
+    for (final candidate in candidates) {
+      if (candidate.status != MbtilesDiscoveryStatus.candidate ||
+          candidate.path.toLowerCase().endsWith('.mbtiles')) {
+        continue;
+      }
+      try {
+        installed.add(await install(candidate.path, p.basename(candidate.path), reuseIdentical: true));
+      } on Exception {
+        // Keep both the source and any incomplete copy for later inspection.
+      }
+    }
+    return installed;
   }
 
   /// Recover only complete, verified copies. Never removes incomplete files.

@@ -32,7 +32,11 @@ void main() {
     final text = utf8.decode(
       serializer.serialize(
         [waypoint],
-        const ExportOptions(extras: {CsvSerializer.columns: ['latitude', 'longitude', 'colour']}),
+        const ExportOptions(
+          extras: {
+            CsvSerializer.columns: ['latitude', 'longitude', 'colour'],
+          },
+        ),
         onWarning: warnings.add,
       ),
     );
@@ -42,12 +46,15 @@ void main() {
 
   test('unix time format, semicolon, no headers', () {
     expect(
-      write([waypoint], {
-        CsvSerializer.timeFormat: 'unix',
-        CsvSerializer.separator: ';',
-        CsvSerializer.headersInFirstRow: false,
-        CsvSerializer.columns: ['name', 'time'],
-      }),
+      write(
+        [waypoint],
+        {
+          CsvSerializer.timeFormat: 'unix',
+          CsvSerializer.separator: ';',
+          CsvSerializer.headersInFirstRow: false,
+          CsvSerializer.columns: ['name', 'time'],
+        },
+      ),
       'Camp, north;$t\n',
     );
   });
@@ -61,20 +68,34 @@ void main() {
       ],
     );
     expect(
-      write([track], {CsvSerializer.columns: ['segment', 'latitude']}),
+      write(
+        [track],
+        {
+          CsvSerializer.columns: ['segment', 'latitude'],
+        },
+      ),
       'segment,latitude\n0,1\n0,2\n1,3\n',
     );
   });
 
   test('round-trip through the parser', () {
-    final back = const CsvParser().parse(serializer.serialize([waypoint], const ExportOptions()), const ImportOptions());
+    final back = const CsvParser().parse(
+      serializer.serialize([waypoint], const ExportOptions()),
+      const ImportOptions(),
+    );
     expect(back.single, waypoint);
   });
 
   test('cp1251 charset and unsupported types', () {
     final warnings = <String>[];
     final bytes = serializer.serialize(
-      [WaypointObject(location: loc(1, 2), userMetadata: const LandmarkMetadata(entries: {'name': 'Лагерь'})), const AreaObject()],
+      [
+        WaypointObject(
+          location: loc(1, 2),
+          userMetadata: const LandmarkMetadata(entries: {'name': 'Лагерь'}),
+        ),
+        CircleObject(center: loc(1, 2), radiusMeters: 50),
+      ],
       const ExportOptions(charset: 'cp1251'),
       onWarning: warnings.add,
     );

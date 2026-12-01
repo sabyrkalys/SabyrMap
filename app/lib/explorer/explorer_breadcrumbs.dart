@@ -8,6 +8,12 @@ abstract final class ExplorerBreadcrumbs {
     if (place == null) return p.basename(folder);
     if (p.equals(place.path, folder)) return place.title;
     if (!p.isWithin(place.path, folder)) return p.basename(folder);
-    return [place.title, ...p.split(p.relative(folder, from: place.path))].join(' / ');
+    final titles = [place.title];
+    var parent = place.path;
+    for (final name in p.split(p.relative(folder, from: place.path))) {
+      titles.add(place.folderTitle(name, parentPath: parent));
+      parent = p.join(parent, name);
+    }
+    return titles.join(' / ');
   }
 }

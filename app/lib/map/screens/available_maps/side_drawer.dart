@@ -9,7 +9,8 @@ class SideDrawer extends StatelessWidget {
   const SideDrawer({
     super.key,
     required this.isOpen,
-    required this.activeSection,
+    this.activeSection,
+    this.activeFolder,
     required this.storage,
     required this.folders,
     required this.onSectionSelected,
@@ -18,7 +19,8 @@ class SideDrawer extends StatelessWidget {
   });
 
   final bool isOpen;
-  final MapsSection activeSection;
+  final MapsSection? activeSection;
+  final DeviceFolder? activeFolder;
   final StorageUsage? storage;
   final List<DeviceFolder> folders;
   final ValueChanged<MapsSection> onSectionSelected;
@@ -79,6 +81,7 @@ class SideDrawer extends StatelessWidget {
                       for (final folder in folders)
                         ListTile(
                           key: Key('drawer_folder_${folder.name}'),
+                          selected: folder == activeFolder,
                           leading: const Icon(Icons.folder_outlined),
                           title: Text(folder.name),
                           subtitle: Text(folder.path, maxLines: 1, overflow: TextOverflow.ellipsis),

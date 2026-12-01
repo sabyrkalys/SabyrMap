@@ -5,7 +5,14 @@ enum MarkerCategory { local, tool }
 
 /// One row of the «Новая метка» sheet.
 class MarkerType {
-  const MarkerType({required this.id, required this.title, this.subtitle, required this.icon, required this.category});
+  const MarkerType({
+    required this.id,
+    required this.title,
+    this.subtitle,
+    required this.icon,
+    required this.category,
+    this.parentId,
+  });
 
   final String id;
   final String title;
@@ -14,11 +21,14 @@ class MarkerType {
   final String? subtitle;
   final IconData icon;
   final MarkerCategory category;
+  final String? parentId;
 }
 
 /// Ids the map screen acts on; the other types are not implemented yet.
 abstract final class MarkerTypeIds {
   static const waypoint = 'waypoint';
+  static const photo = 'photo';
+  static const audio = 'audio';
   static const route = 'route';
   static const area = 'area';
   static const path = 'path';
@@ -37,8 +47,20 @@ const List<MarkerType> markerTypes = [
     icon: Icons.location_on_sharp,
     category: MarkerCategory.local,
   ),
-  MarkerType(id: 'photo', title: 'Фототочка', icon: Icons.photo_camera_sharp, category: MarkerCategory.local),
-  MarkerType(id: 'audio', title: 'Аудиоточка', icon: Icons.volume_up_sharp, category: MarkerCategory.local),
+  MarkerType(
+    id: MarkerTypeIds.photo,
+    title: 'Фототочка',
+    icon: Icons.photo_camera_sharp,
+    category: MarkerCategory.local,
+    parentId: MarkerTypeIds.waypoint,
+  ),
+  MarkerType(
+    id: MarkerTypeIds.audio,
+    title: 'Аудиоточка',
+    icon: Icons.volume_up_sharp,
+    category: MarkerCategory.local,
+    parentId: MarkerTypeIds.waypoint,
+  ),
   MarkerType(
     id: MarkerTypeIds.set,
     title: 'Набор точек',

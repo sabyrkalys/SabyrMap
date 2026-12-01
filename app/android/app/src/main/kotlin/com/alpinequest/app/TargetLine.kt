@@ -1,181 +1,216 @@
 package com.alpinequest.app
 
-import java.util.Collections
-import java.util.IdentityHashMap
-import kotlin.math.hypot
+import android.graphics.Canvas
+import android.graphics.Color
+import android.graphics.DashPathEffect
+import android.graphics.Paint
+import android.graphics.PointF
+import android.os.Looper
+import android.view.View
+import android.widget.FrameLayout
 import org.maplibre.android.geometry.LatLng
 import org.maplibre.android.maps.MapLibreMap
 import org.maplibre.android.maps.MapView
-import org.maplibre.android.maps.Style
-import org.maplibre.android.style.layers.CircleLayer
-import org.maplibre.android.style.layers.LineLayer
-import org.maplibre.android.style.layers.Property
-import org.maplibre.android.style.layers.PropertyFactory
-import org.maplibre.android.style.sources.GeoJsonSource
-import org.maplibre.geojson.LineString
-import org.maplibre.geojson.Point
+import java.lang.ref.WeakReference
 
-/**
- * The «Задать цель» line from the map's centre (the crosshair) to the target,
- * and the target dot, drawn by MapLibre itself. The crosshair end is moved
- * from the map's own camera listener. That listener hears of a move only
- * after its frame is drawn, so on fast flings the line's crosshair end
- * trails by a frame or two: while the map moves faster than [HIDE_SPEED]
- * the line is hidden (the dot stays), and it is back once the map slows
- * below [SHOW_SPEED] or stops.
- */
+/** A screen-space target line; the crosshair endpoint remains at the view center. */
 class TargetLine(
-    private val color: String = COLOR,
+    color: String = "#C82995",
     private val showDot: Boolean = true,
     prefix: String = "sabyrmap-target",
 ) {
-    private val lineSource = "$prefix-line"
-    private val dotSource = "$prefix-dot"
-    private val casingLayer = "$prefix-line-casing"
-    private val lineLayer = "$prefix-line"
-    private val dotLayer = "$prefix-dot"
+    private data class Style(
+        val color: Int,
+        val width: Float = 2.5f,
+        val pattern: String = "solid",
+        val dash: Float = 8f,
+        val gap: Float = 4f,
+        val dotRadius: Float = 7f,
+    )
+    private val defaultStyle = Style(Color.parseColor(color))
+    private var style = defaultStyle
+    private val overlayTag = "$prefix-screen-overlay"
+    private val overlays = mutableListOf<WeakReference<TargetOverlay>>()
+    private var geometrySink: ((Map<String, Any?>) -> Unit)? = null
 
-    private var target: LatLng? = null
+    fun setGeometrySink(sink: ((Map<String, Any?>) -> Unit)?) {
+        geometrySink = sink
+        forEachOverlay { it.resetGeometry(); it.requestRefresh() }
+    }
 
-    // Map centre and time the map's speed is measured from.
-    private var lastCenter: LatLng? = null
-    private var lastMoveNanos = 0L
-    private var lineHidden = false
+    fun updateStyle(values: Map<*, *>) {
+        fun number(key: String, fallback: Float, low: Float, high: Float): Float {
+            val value = (values[key] as? Number)?.toFloat() ?: return fallback
+            return if (value.isFinite() && value in low..high) value else fallback
+        }
+        val parsedColor = try { Color.parseColor(values["color"] as? String ?: "") } catch (_: Exception) { style.color }
+        val pattern = (values["pattern"] as? String)?.takeIf { it in setOf("solid", "dashed", "dotted") } ?: style.pattern
+        style = Style(parsedColor, number("width_dp", style.width, .5f, 12f), pattern,
+            number("dash_dp", style.dash, 1f, 40f), number("gap_dp", style.gap, 1f, 40f),
+            number("dot_radius_dp", style.dotRadius, 1f, 24f))
+        forEachOverlay { it.applyStyle(style) }
+    }
 
-    // Slow measurements in a row since the line was hidden.
-    private var slowCount = 0
-    private val hooked: MutableSet<MapLibreMap> = Collections.newSetFromMap(IdentityHashMap())
+    fun setVisible(visible: Boolean) = forEachOverlay {
+        it.showLine = visible
+        it.requestRefresh()
+    }
 
-    /** Shows the target at [target] on the map of [view], or removes it (null). */
-    fun set(view: MapView, target: LatLng?) {
-        this.target = target
+    fun setMeasurement(x: Double?, y: Double?) = forEachOverlay {
+        it.measurement = if (x != null && y != null) PointF(x.toFloat(), y.toFloat()) else null
+        it.requestRefresh()
+    }
+
+    fun reset() {
+        style = defaultStyle
+        forEachOverlay { it.applyStyle(style) }
+    }
+
+    private fun forEachOverlay(action: (TargetOverlay) -> Unit) {
+        val iterator = overlays.iterator()
+        while (iterator.hasNext()) {
+            val overlay = iterator.next().get()
+            if (overlay == null) iterator.remove() else action(overlay)
+        }
+    }
+
+    fun set(view: MapView, target: LatLng?, showLine: Boolean = true, showLabel: Boolean = false) {
         view.getMapAsync { map ->
-            if (hooked.add(map)) {
-                map.addOnCameraMoveListener {
-                    hideLineWhileFast(view, map)
-                    apply(map)
-                }
-                map.addOnCameraIdleListener {
-                    lastCenter = null
-                    slowCount = 0
-                    setLineHidden(map, false)
-                }
-                // A new style comes without our layers.
-                view.addOnDidFinishLoadingStyleListener { apply(map) }
+            val existing = view.findViewWithTag<TargetOverlay>(overlayTag)
+            val overlay = existing ?: TargetOverlay(view, map, style, showDot) { geometrySink?.invoke(it) }.also {
+                it.tag = overlayTag
+                overlays.add(WeakReference(it))
+                view.addView(it, FrameLayout.LayoutParams(FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.MATCH_PARENT))
+                map.addOnCameraMoveListener { it.requestRefresh() }
+                map.addOnCameraIdleListener { it.requestRefresh() }
+                view.addOnDidFinishRenderingFrameListener(MapView.OnDidFinishRenderingFrameListener { _, _, _ ->
+                    if (it.target != null) it.requestRefresh()
+                })
             }
-            apply(map)
+            overlay.target = target
+            overlay.showLine = showLine
+            overlay.emitGeometry = showDot
+            overlay.requestRefresh()
         }
     }
 
-    private fun apply(map: MapLibreMap) {
-        val style = map.style ?: return
-        if (!style.isFullyLoaded) return
-        val target = target
-        if (target == null) {
-            remove(style)
-            return
+    private class TargetOverlay(
+        view: MapView,
+        map: MapLibreMap,
+        initial: Style,
+        private val showDot: Boolean,
+        private val onGeometry: (Map<String, Any?>) -> Unit,
+    ) : View(view.context) {
+        private val mapRef = WeakReference(map)
+        private val density = resources.displayMetrics.density
+        private var refreshPending = false
+        private var style = initial
+        private var lastGeometry: Map<String, Any?>? = null
+        var measurement: PointF? = null
+        var target: LatLng? = null
+        var showLine = true
+        var emitGeometry = false
+        private val casing = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            color = Color.argb(153, 255, 255, 255)
+            this.style = Paint.Style.STROKE
+            strokeCap = Paint.Cap.ROUND
         }
-        val center = map.cameraPosition.target ?: return
-        val line = LineString.fromLngLats(
-            listOf(Point.fromLngLat(center.longitude, center.latitude), Point.fromLngLat(target.longitude, target.latitude)),
-        )
-        val dot = Point.fromLngLat(target.longitude, target.latitude)
-        val lines = style.getSourceAs<GeoJsonSource>(lineSource)
-        val dots = style.getSourceAs<GeoJsonSource>(dotSource)
-        if (lines != null && dots != null) {
-            lines.setGeoJson(line)
-            dots.setGeoJson(dot)
-            return
+        private val line = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            this.style = Paint.Style.STROKE
+            strokeCap = Paint.Cap.ROUND
         }
-        remove(style)
-        style.addSource(GeoJsonSource(lineSource, line))
-        style.addSource(GeoJsonSource(dotSource, dot))
-        style.addLayer(
-            LineLayer(casingLayer, lineSource).withProperties(
-                PropertyFactory.visibility(if (lineHidden) Property.NONE else Property.VISIBLE),
-                PropertyFactory.lineColor("#FFFFFF"),
-                PropertyFactory.lineOpacity(0.6f),
-                PropertyFactory.lineWidth(LINE_WIDTH + 2),
-                PropertyFactory.lineCap(Property.LINE_CAP_ROUND),
-            ),
-        )
-        style.addLayer(
-            LineLayer(lineLayer, lineSource).withProperties(
-                PropertyFactory.visibility(if (lineHidden) Property.NONE else Property.VISIBLE),
-                PropertyFactory.lineColor(color),
-                PropertyFactory.lineWidth(LINE_WIDTH),
-                PropertyFactory.lineCap(Property.LINE_CAP_ROUND),
-            ),
-        )
-        if (showDot) {
-            style.addLayer(
-                CircleLayer(dotLayer, dotSource).withProperties(
-                    PropertyFactory.circleColor(color),
-                    PropertyFactory.circleRadius(DOT_RADIUS),
-                ),
-            )
+        private val measurePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            color = Color.rgb(0, 137, 123)
+            style = Paint.Style.STROKE
+            strokeWidth = 2.5f * density
+            pathEffect = DashPathEffect(floatArrayOf(8f * density, 5f * density), 0f)
         }
-    }
-
-    /**
-     * Hides the line while the map moves fast. The speed (dp/s) is measured
-     * over at least [MIN_WINDOW_NANOS]: camera moves sometimes come in bursts
-     * a few milliseconds apart, and over such a gap the speed jumps. The line
-     * is hidden at once, and shown again only after [SHOW_AFTER] slow
-     * measurements in a row, so it doesn't flash between two flings.
-     */
-    private fun hideLineWhileFast(view: MapView, map: MapLibreMap) {
-        val center = map.cameraPosition.target ?: return
-        val now = System.nanoTime()
-        val previous = lastCenter
-        if (previous == null || now - lastMoveNanos > MAX_WINDOW_NANOS) {
-            lastCenter = center
-            lastMoveNanos = now
-            return
+        private val dot = Paint(Paint.ANTI_ALIAS_FLAG).apply { this.style = Paint.Style.FILL }
+        private val dotOutline = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            color = Color.rgb(35, 37, 38)
+            this.style = Paint.Style.STROKE
+            strokeWidth = density
         }
-        if (now - lastMoveNanos < MIN_WINDOW_NANOS) return
-        val elapsed = (now - lastMoveNanos) / 1e9
-        lastCenter = center
-        lastMoveNanos = now
-        val moved = map.projection.toScreenLocation(previous)
-        val pixels = hypot(moved.x - view.width / 2f, moved.y - view.height / 2f)
-        val speed = pixels / view.resources.displayMetrics.density / elapsed
-        if (speed > HIDE_SPEED) {
-            slowCount = 0
-            setLineHidden(map, true)
-        } else if (speed < SHOW_SPEED && ++slowCount >= SHOW_AFTER) {
-            setLineHidden(map, false)
+
+        init {
+            isClickable = false
+            isFocusable = false
+            importantForAccessibility = IMPORTANT_FOR_ACCESSIBILITY_NO
+            setWillNotDraw(false)
+            applyStyle(initial)
         }
-    }
 
-    private fun setLineHidden(map: MapLibreMap, hidden: Boolean) {
-        if (hidden == lineHidden) return
-        lineHidden = hidden
-        val style = map.style ?: return
-        val visibility = PropertyFactory.visibility(if (hidden) Property.NONE else Property.VISIBLE)
-        for (layer in listOf(casingLayer, lineLayer)) style.getLayer(layer)?.setProperties(visibility)
-    }
+        fun resetGeometry() { lastGeometry = null }
 
-    private fun remove(style: Style) {
-        for (layer in listOf(dotLayer, lineLayer, casingLayer)) style.removeLayer(layer)
-        for (source in listOf(lineSource, dotSource)) style.removeSource(source)
-    }
+        fun applyStyle(next: Style) {
+            val patternChanged = next.pattern != style.pattern || next.dash != style.dash ||
+                next.gap != style.gap || next.width != style.width
+            style = next
+            casing.strokeWidth = (next.width + 2) * density
+            casing.alpha = 153 * Color.alpha(next.color) / 255
+            line.strokeWidth = next.width * density
+            line.color = next.color
+            dot.color = next.color
+            if (patternChanged || line.pathEffect == null) {
+                val intervals = when (next.pattern) {
+                    "dashed" -> floatArrayOf(next.dash * density, next.gap * density)
+                    "dotted" -> floatArrayOf(.01f * density, next.gap * density)
+                    else -> null
+                }
+                val effect = intervals?.let { DashPathEffect(it, 0f) }
+                line.pathEffect = effect
+                casing.pathEffect = effect
+            }
+            requestRefresh()
+        }
 
-    companion object {
-        // Same as targetColor in map_overlays.dart.
-        private const val COLOR = "#E0218A"
-        // Thin, so a frame of lag at the crosshair end on fast flings hides
-        // under the crosshair.
-        private const val LINE_WIDTH = 2.5f
+        fun requestRefresh() {
+            if (Looper.myLooper() != Looper.getMainLooper()) { post { requestRefresh() }; return }
+            if (refreshPending) return
+            refreshPending = true
+            postOnAnimation {
+                refreshPending = false
+                emitTargetGeometry()
+                invalidate()
+            }
+        }
 
-        // dp/s. Below SHOW_SPEED a frame of lag stays under the crosshair.
-        private const val HIDE_SPEED = 200f
-        private const val SHOW_SPEED = 120f
-        private const val SHOW_AFTER = 3
-        private const val MIN_WINDOW_NANOS = 8_000_000L
-        private const val MAX_WINDOW_NANOS = 200_000_000L
+        private fun emitTargetGeometry() {
+            if (!showDot) return
+            val position = target
+            val map = mapRef.get()
+            val geometry: Map<String, Any?> = if (!emitGeometry || position == null || map == null || width <= 0 || height <= 0) {
+                mapOf("visible" to false)
+            } else {
+                val point = map.projection.toScreenLocation(position)
+                val visible = point.x.isFinite() && point.y.isFinite() && point.x >= 0 && point.x < width && point.y >= 0 && point.y < height
+                mapOf("visible" to visible, "x" to point.x / density, "y" to point.y / density,
+                    "latitude" to position.latitude, "longitude" to position.longitude)
+            }
+            if (geometry != lastGeometry) {
+                lastGeometry = geometry
+                onGeometry(geometry)
+            }
+        }
 
-        // 14 dp, a bit larger than the crosshair.
-        private const val DOT_RADIUS = 7f
+        override fun onDraw(canvas: Canvas) {
+            super.onDraw(canvas)
+            measurement?.let { point ->
+                canvas.drawLine(width / 2f, height / 2f, point.x * density, point.y * density, measurePaint)
+                canvas.drawCircle(point.x * density, point.y * density, 5f * density, measurePaint)
+            }
+            val position = target ?: return
+            if (!showLine) return
+            val map = mapRef.get() ?: return
+            val point = map.projection.toScreenLocation(position)
+            if (!point.x.isFinite() || !point.y.isFinite()) return
+            canvas.drawLine(width / 2f, height / 2f, point.x, point.y, casing)
+            canvas.drawLine(width / 2f, height / 2f, point.x, point.y, line)
+            if (showDot) {
+                val radius = style.dotRadius * density
+                canvas.drawCircle(point.x, point.y, radius, dot)
+                canvas.drawCircle(point.x, point.y, radius, dotOutline)
+            }
+        }
     }
 }

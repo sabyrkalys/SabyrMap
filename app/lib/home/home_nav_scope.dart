@@ -38,6 +38,31 @@ class MapSheetOpen extends Notifier<bool> {
 
 final mapSheetOpenProvider = NotifierProvider<MapSheetOpen, bool>(MapSheetOpen.new);
 
+class MapHudVisibility extends Notifier<bool> {
+  @override
+  bool build() => true;
+  void toggle() => state = !state;
+}
+
+final mapHudVisibleProvider = NotifierProvider<MapHudVisibility, bool>(MapHudVisibility.new);
+
+class MapTemporaryHudHidden extends Notifier<bool> {
+  @override
+  bool build() => false;
+  void set(bool value) => state = value;
+}
+
+final mapTemporaryHudHiddenProvider = NotifierProvider<MapTemporaryHudHidden, bool>(MapTemporaryHudHidden.new);
+
+class ScreenLock extends Notifier<bool> {
+  @override
+  bool build() => false;
+
+  void set(bool locked) => state = locked;
+}
+
+final screenLockProvider = NotifierProvider<ScreenLock, bool>(ScreenLock.new);
+
 /// Главный экран для шторок над картой: открыть немодальную шторку у
 /// нижнего края ([showSheet]) с главным меню и кнопками карты над ней.
 class HomeNavScope extends InheritedWidget {
@@ -47,6 +72,8 @@ class HomeNavScope extends InheritedWidget {
     required this.select,
     required this.openSheet,
     required this.isMapOnTop,
+    this.openDockedSheet,
+    this.closeMenu,
     required super.child,
   });
 
@@ -54,9 +81,11 @@ class HomeNavScope extends InheritedWidget {
   /// меню и кнопки карты); карта под ней живая. Завершается, когда шторку
   /// закрыли.
   final Future<void> Function(WidgetBuilder builder) openSheet;
+  final Future<void> Function(WidgetBuilder builder)? openDockedSheet;
 
   /// Карта сейчас на экране (поверх неё нет другого экрана).
   final bool Function() isMapOnTop;
+  final VoidCallback? closeMenu;
 
   /// Текущее меню [HomeShell] — для шторок, открытых не изнутри него
   /// (например, от контекста навигатора).
@@ -71,10 +100,16 @@ class HomeNavScope extends InheritedWidget {
   /// Шторка над картой: немодальная, если карта на экране ([openSheet]):
   /// касание карты закрывает её и тут же двигает карту. Иначе (из «Всех
   /// меток», в тестах без [HomeShell]) — обычная модальная шторка [panel].
-  static Future<void> showSheet(BuildContext context, WidgetBuilder panel, {Color? background}) {
+  static Future<void> showSheet(
+    BuildContext context,
+    WidgetBuilder panel, {
+    Color? background,
+    bool dockInLandscape = false,
+  }) {
     final scope = maybeOf(context) ?? current;
     if (scope != null && scope.isMapOnTop()) {
-      return scope.openSheet((sheetContext) => _body(sheetContext, panel, background));
+      final open = dockInLandscape ? scope.openDockedSheet ?? scope.openSheet : scope.openSheet;
+      return open((sheetContext) => _body(sheetContext, panel, background));
     }
     return showModalBottomSheet<void>(
       context: context,

@@ -1,5 +1,7 @@
+import '../../../mediafile/mediafile_subfolders.dart';
+
 /// Вид корневого раздела проводника.
-enum PlaceRootKind { landmarks, downloads, deviceFolder, custom }
+enum PlaceRootKind { landmarks, downloads, deviceFolder, mediaFiles, custom }
 
 /// Корневой раздел в левом меню проводника.
 class PlaceRoot {
@@ -11,6 +13,21 @@ class PlaceRoot {
   /// Абсолютный путь папки раздела.
   final String path;
   final PlaceRootKind kind;
+
+  String folderTitle(String name, {String? parentPath}) {
+    if (kind != PlaceRootKind.mediaFiles) return name;
+    return switch (name) {
+      'maps' => 'Карты',
+      'pictures' => 'Изображения',
+      kOrthophotoSubfolder => 'Ортофотопланы',
+      'landmarks' => 'Метки',
+      'audio' => 'Аудио',
+      'backups' => 'Резервные копии',
+      'icons' => 'Значки',
+      'exports' => parentPath == path ? 'Экспорт' : 'Экспортированные метки',
+      _ => name,
+    };
+  }
 
   @override
   bool operator ==(Object other) =>

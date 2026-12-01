@@ -153,18 +153,23 @@ class LayerChangeResult {
 
 /// Looks sources and providers up by id.
 class LayerCatalog {
-  LayerCatalog(List<MapProvider> providers)
-      : _providerOf = {
-          for (final p in providers)
-            for (final s in p.sources) s.id: p,
-        },
-        _sources = {
-          for (final p in providers)
-            for (final s in p.sources) s.id: s,
-        };
+  LayerCatalog(List<MapProvider> providers) {
+    replace(providers);
+  }
 
-  final Map<String, MapProvider> _providerOf;
-  final Map<String, MapSource> _sources;
+  final _providerOf = <String, MapProvider>{};
+  final _sources = <String, MapSource>{};
+
+  void replace(List<MapProvider> providers) {
+    _providerOf.clear();
+    _sources.clear();
+    for (final provider in providers) {
+      for (final source in provider.sources) {
+        _providerOf[source.id] = provider;
+        _sources[source.id] = source;
+      }
+    }
+  }
 
   MapSource? source(String id) => _sources[id];
 
@@ -273,6 +278,7 @@ class LayerManager {
     return jsonDecode(text) as Map<String, dynamic>;
   }
   final LayerCatalog _catalog;
+  void updateCatalog(List<MapProvider> providers) => _catalog.replace(providers);
   final MapStyleResolver _styles;
   final int maxRasterOverlays;
 
@@ -831,22 +837,36 @@ class LayerManager {
       return layer;
     }
 
-    final url = await _styles.tileUrl(source);
-    await _host.addRasterSource(
-      source.id,
-      tileUrl: url,
-      tileSize: tileSize,
-      attribution: source.attribution,
-      minZoom: source.minZoom,
-      maxZoom: source.maxZoom,
-    );
-    await _host.addRasterLayer(
-      source.id,
-      layerIdOf(source.id),
-      opacity: visible ? clamped : 0.0,
-      color: _colorOf(source.id),
-      belowLayerId: below,
-    );
+    try {
+      if (source.image != null || source.tms) {
+        await _host.addStyleSource(source.id, await _styles.rasterSource(source));
+      } else {
+        await _host.addRasterSource(
+          source.id,
+          tileUrl: await _styles.tileUrl(source),
+          tileSize: source.tileSize,
+          attribution: source.attribution,
+          minZoom: source.minZoom,
+          maxZoom: source.maxZoom,
+        );
+      }
+      try {
+        await _host.addRasterLayer(
+          source.id,
+          layerIdOf(source.id),
+          opacity: visible ? clamped : 0.0,
+          color: _colorOf(source.id),
+          belowLayerId: below,
+        );
+      } catch (_) {
+        await _host.removeSource(source.id);
+        rethrow;
+      }
+    } on LayerException {
+      rethrow;
+    } catch (_) {
+      throw LayerException('Не удалось подключить слой «${source.name}»');
+    }
     _overlays
       ..add(layer)
       ..sort((a, b) => a.zIndex.compareTo(b.zIndex));
@@ -885,7 +905,7 @@ class MapStyleResolver {
       if (url == null || url.isEmpty) throw LayerException('У карты «${source.name}» нет адреса стиля');
       return url;
     }
-    return jsonEncode(_rasterStyle(source, await tileUrl(source)));
+    return jsonEncode(_rasterStyle(source, await rasterSource(source)));
   }
 
   /// [styleOf], but for a preview snapshot (map_previews.dart): an
@@ -948,23 +968,29 @@ class MapStyleResolver {
     return template;
   }
 
-  Map<String, dynamic> _rasterStyle(MapSource source, String tileUrl) => {
-        'version': 8,
-        'glyphs': LayerManager.glyphsUrl,
-        'sources': {
-          source.id: {
+  Future<Map<String, dynamic>> rasterSource(MapSource source) async {
+    final image = source.image;
+    if (image != null) return image.styleSource;
+    final url = await tileUrl(source);
+    return {
             'type': 'raster',
-            if (isTilesetUrl(tileUrl))
-              'url': tileUrl
+            if (isTilesetUrl(url))
+              'url': url
             else ...{
-              'tiles': [tileUrl],
+              'tiles': [url],
               'minzoom': source.minZoom,
               'maxzoom': source.maxZoom,
+              if (source.tms) 'scheme': 'tms',
             },
-            'tileSize': LayerManager.tileSize,
+            'tileSize': source.tileSize,
             if (source.attribution != null) 'attribution': source.attribution,
-          },
-        },
+    };
+  }
+
+  Map<String, dynamic> _rasterStyle(MapSource source, Map<String, dynamic> rasterSource) => {
+        'version': 8,
+        'glyphs': LayerManager.glyphsUrl,
+        'sources': {source.id: rasterSource},
         'layers': [
           {
             'id': 'background',

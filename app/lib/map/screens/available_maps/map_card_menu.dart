@@ -1,9 +1,10 @@
 import 'package:flutter/material.dart';
 
 import '../../../app_icons.dart';
+import '../../../explorer/landmark_file_dialog.dart';
 import '../../../widgets/app_icon.dart';
 
-enum MapCardAction { remove, show, addOverlay, details, clearCache }
+enum MapCardAction { remove, show, addOverlay, details, clearCache, exportFile }
 
 const Color _teal = Color(0xFF00897B);
 
@@ -18,27 +19,18 @@ Future<MapCardAction?> showMapCardMenu(
   required bool canOverlay,
   required bool canClearCache,
   bool canShow = true,
+  bool canExport = false,
 }) {
-  return showGeneralDialog<MapCardAction>(
-    context: context,
-    barrierDismissible: true,
-    barrierLabel: MaterialLocalizations.of(context).modalBarrierDismissLabel,
-    barrierColor: Colors.black54,
-    transitionDuration: const Duration(milliseconds: 180),
-    pageBuilder: (context, _, _) => MapCardMenu(
+  return showLandmarkFileDialog<MapCardAction>(
+    context,
+    (_) => MapCardMenu(
       mapName: mapName,
       active: active,
       canOverlay: canOverlay,
       canClearCache: canClearCache,
       canShow: canShow,
+      canExport: canExport,
     ),
-    transitionBuilder: (context, animation, _, child) {
-      final curved = CurvedAnimation(parent: animation, curve: Curves.easeOutCubic);
-      return FadeTransition(
-        opacity: curved,
-        child: ScaleTransition(scale: Tween(begin: 0.92, end: 1.0).animate(curved), child: child),
-      );
-    },
   );
 }
 
@@ -50,12 +42,14 @@ class MapCardMenu extends StatelessWidget {
     required this.canOverlay,
     required this.canClearCache,
     this.canShow = true,
+    this.canExport = false,
   });
 
   final String mapName;
   final bool active;
   final bool canOverlay;
   final bool canClearCache;
+  final bool canExport;
 
   /// False for a map that is only a layer (дороги без спутника).
   final bool canShow;
@@ -63,75 +57,85 @@ class MapCardMenu extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
-    final width = (MediaQuery.sizeOf(context).width * 0.8).clamp(0.0, 384.0);
+    final size = MediaQuery.sizeOf(context);
+    final width = size.shortestSide * .82;
     void pick(MapCardAction action) => Navigator.of(context).pop(action);
-    return Center(
-      child: Material(
-        key: const Key('map_card_menu'),
-        color: theme.colorScheme.surface,
-        elevation: 8,
-        borderRadius: BorderRadius.circular(16),
-        child: SizedBox(
-          width: width,
-          child: Padding(
-            padding: const EdgeInsets.all(20),
-            child: Column(
-              mainAxisSize: MainAxisSize.min,
-              crossAxisAlignment: CrossAxisAlignment.stretch,
-              children: [
-                Text(
-                  mapName,
-                  style: theme.textTheme.titleLarge?.copyWith(color: theme.colorScheme.onSurface),
-                  maxLines: 2,
-                  overflow: TextOverflow.ellipsis,
-                ),
-                const SizedBox(height: 12),
-                if (active)
-                  _Item(
-                    action: MapCardAction.remove,
-                    icon: const AppIcon(AppIcons.layers, color: _teal),
-                    label: 'Убрать',
-                    onTap: pick,
-                  )
-                else ...[
-                  _Item(
-                    action: MapCardAction.show,
-                    icon: const AppIcon(AppIcons.eye, color: _teal),
-                    label: 'Показать',
-                    bold: true,
-                    onTap: canShow ? pick : null,
+    return SafeArea(
+      child: Center(
+        child: Material(
+          key: const Key('map_card_menu'),
+          color: theme.colorScheme.surface,
+          elevation: 8,
+          borderRadius: BorderRadius.circular(16),
+          child: SizedBox(
+            width: width,
+            child: SingleChildScrollView(
+              padding: const EdgeInsets.all(20),
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  Text(
+                    mapName,
+                    style: theme.textTheme.titleLarge?.copyWith(color: theme.colorScheme.onSurface),
+                    maxLines: 2,
+                    overflow: TextOverflow.ellipsis,
                   ),
+                  const SizedBox(height: 12),
+                  if (active)
+                    _Item(
+                      action: MapCardAction.remove,
+                      icon: const AppIcon(AppIcons.layers, color: _teal),
+                      label: 'Убрать',
+                      onTap: pick,
+                    )
+                  else ...[
+                    _Item(
+                      action: MapCardAction.show,
+                      icon: const AppIcon(AppIcons.eye, color: _teal),
+                      label: 'Показать',
+                      bold: true,
+                      onTap: canShow ? pick : null,
+                    ),
+                    _Item(
+                      action: MapCardAction.addOverlay,
+                      icon: const AppIcon(AppIcons.layers, color: _teal),
+                      label: 'Добавить как слой',
+                      onTap: canOverlay ? pick : null,
+                    ),
+                  ],
                   _Item(
-                    action: MapCardAction.addOverlay,
-                    icon: const AppIcon(AppIcons.layers, color: _teal),
-                    label: 'Добавить как слой',
-                    onTap: canOverlay ? pick : null,
+                    action: MapCardAction.details,
+                    icon: const Icon(Icons.image_search, color: _teal),
+                    label: 'Детали',
+                    onTap: pick,
+                  ),
+                  if (canExport)
+                    _Item(
+                      action: MapCardAction.exportFile,
+                      icon: const Icon(Icons.file_upload_outlined, color: _teal),
+                      label: 'Экспортировать файл…',
+                      onTap: pick,
+                    ),
+                  if (canClearCache)
+                    _Item(
+                      action: MapCardAction.clearCache,
+                      icon: AppIcon(AppIcons.trash, color: theme.colorScheme.error),
+                      label: 'Очистить кэш',
+                      onTap: pick,
+                    ),
+                  const SizedBox(height: 8),
+                  Align(
+                    alignment: Alignment.centerRight,
+                    child: TextButton(
+                      key: const Key('map_card_menu_cancel'),
+                      style: TextButton.styleFrom(foregroundColor: _teal),
+                      onPressed: () => Navigator.of(context).pop(),
+                      child: const Text('Отмена'),
+                    ),
                   ),
                 ],
-                _Item(
-                  action: MapCardAction.details,
-                  icon: const Icon(Icons.image_search, color: _teal),
-                  label: 'Детали',
-                  onTap: pick,
-                ),
-                if (canClearCache)
-                  _Item(
-                    action: MapCardAction.clearCache,
-                    icon: AppIcon(AppIcons.trash, color: theme.colorScheme.error),
-                    label: 'Очистить кэш',
-                    onTap: pick,
-                  ),
-                const SizedBox(height: 8),
-                Align(
-                  alignment: Alignment.centerRight,
-                  child: TextButton(
-                    key: const Key('map_card_menu_cancel'),
-                    style: TextButton.styleFrom(foregroundColor: _teal),
-                    onPressed: () => Navigator.of(context).pop(),
-                    child: const Text('Отмена'),
-                  ),
-                ),
-              ],
+              ),
             ),
           ),
         ),
@@ -164,7 +168,10 @@ class _Item extends StatelessWidget {
           padding: const EdgeInsets.symmetric(vertical: 12, horizontal: 4),
           child: Row(
             children: [
-              SizedBox(width: 24, child: IconTheme(data: const IconThemeData(size: 24), child: icon)),
+              SizedBox(
+                width: 24,
+                child: IconTheme(data: const IconThemeData(size: 24), child: icon),
+              ),
               const SizedBox(width: 16),
               Expanded(
                 child: Text(

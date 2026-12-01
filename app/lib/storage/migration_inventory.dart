@@ -5,7 +5,8 @@ import 'package:path/path.dart' as p;
 
 /// One explicitly mapped source tree. No files are moved by the inventory.
 class MigrationTree {
-  const MigrationTree(this.source, this.destination);
+  const MigrationTree(this.source, this.destination, {this.mapRelative});
+  final String Function(String)? mapRelative;
   final Directory source;
   final Directory destination;
 }
@@ -91,8 +92,12 @@ class MigrationInventory {
         final entryType = await FileSystemEntity.type(entity.path, followLinks: false);
         if (entryType == FileSystemEntityType.directory) continue;
         if (entryType != FileSystemEntityType.file) throw FileSystemException('Unsupported source entry', entity.path);
-        final relative = p.relative(entity.path, from: source);
+        final sourceRelative = p.relative(entity.path, from: source);
+        final relative = mapping.mapRelative?.call(sourceRelative) ?? sourceRelative;
         final target = p.join(destination, relative);
+        if (!p.isWithin(destination, p.normalize(target))) {
+          throw FileSystemException('Unsafe destination path', target);
+        }
         await _checkDestination(destination, relative);
         await inspect(File(entity.path), target);
       }

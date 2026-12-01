@@ -53,6 +53,23 @@ void main() {
     expect(p.isWithin(root.path, o.imagePath), isTrue);
   });
 
+  test('KMZ metadata keeps original href and binding in layer draw order without extracting images', () async {
+    const document =
+        '<kml xmlns:gx="http://www.google.com/kml/ext/2.2">'
+        '<Document><author><name>Field team</name></author>'
+        '<GroundOverlay><drawOrder>2</drawOrder><Icon><href>files/scan.jpg</href></Icon><LatLonBox/></GroundOverlay>'
+        '<GroundOverlay><drawOrder>1</drawOrder><Icon><href>files/quad.png</href></Icon><gx:LatLonQuad/></GroundOverlay>'
+        '</Document></kml>';
+    final archive = Archive()..addFile(ArchiveFile.bytes('doc.kml', utf8.encode(document)));
+    final kmz = File(p.join(root.path, 'metadata.kmz'))..writeAsBytesSync(ZipEncoder().encodeBytes(archive));
+    final metadata = await KmlOverlayParser.readMetadata(kmz.path);
+    expect(metadata, [
+      (href: 'files/quad.png', binding: 'KML_LATLONQUAD', author: 'Field team'),
+      (href: 'files/scan.jpg', binding: 'KML_LATLONBOX', author: 'Field team'),
+    ]);
+    expect(root.listSync().map((file) => file.path), [kmz.path]);
+  });
+
   test('broken KML, KMZ without kml, missing file → FormatException', () async {
     File(p.join(root.path, 'bad.kml')).writeAsStringSync('<kml><GroundOverlay>');
     await expectLater(parser.parse(p.join(root.path, 'bad.kml')), throwsFormatException);

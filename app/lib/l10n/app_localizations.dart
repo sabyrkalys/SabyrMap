@@ -1,0 +1,1922 @@
+import 'dart:async';
+
+import 'package:flutter/foundation.dart';
+import 'package:flutter/widgets.dart';
+import 'package:flutter_localizations/flutter_localizations.dart';
+import 'package:intl/intl.dart' as intl;
+
+import 'app_localizations_en.dart';
+import 'app_localizations_ru.dart';
+
+// ignore_for_file: type=lint
+
+/// Callers can lookup localized strings with an instance of AppLocalizations
+/// returned by `AppLocalizations.of(context)`.
+///
+/// Applications need to include `AppLocalizations.delegate()` in their app's
+/// `localizationDelegates` list, and the locales they support in the app's
+/// `supportedLocales` list. For example:
+///
+/// ```dart
+/// import 'l10n/app_localizations.dart';
+///
+/// return MaterialApp(
+///   localizationsDelegates: AppLocalizations.localizationsDelegates,
+///   supportedLocales: AppLocalizations.supportedLocales,
+///   home: MyApplicationHome(),
+/// );
+/// ```
+///
+/// ## Update pubspec.yaml
+///
+/// Please make sure to update your pubspec.yaml to include the following
+/// packages:
+///
+/// ```yaml
+/// dependencies:
+///   # Internationalization support.
+///   flutter_localizations:
+///     sdk: flutter
+///   intl: any # Use the pinned version from flutter_localizations
+///
+///   # Rest of dependencies
+/// ```
+///
+/// ## iOS Applications
+///
+/// iOS applications define key application metadata, including supported
+/// locales, in an Info.plist file that is built into the application bundle.
+/// To configure the locales supported by your app, you’ll need to edit this
+/// file.
+///
+/// First, open your project’s ios/Runner.xcworkspace Xcode workspace file.
+/// Then, in the Project Navigator, open the Info.plist file under the Runner
+/// project’s Runner folder.
+///
+/// Next, select the Information Property List item, select Add Item from the
+/// Editor menu, then select Localizations from the pop-up menu.
+///
+/// Select and expand the newly-created Localizations item then, for each
+/// locale your application supports, add a new item and select the locale
+/// you wish to add from the pop-up menu in the Value field. This list should
+/// be consistent with the languages listed in the AppLocalizations.supportedLocales
+/// property.
+abstract class AppLocalizations {
+  AppLocalizations(String locale)
+    : localeName = intl.Intl.canonicalizedLocale(locale.toString());
+
+  final String localeName;
+
+  static AppLocalizations? of(BuildContext context) {
+    return Localizations.of<AppLocalizations>(context, AppLocalizations);
+  }
+
+  static const LocalizationsDelegate<AppLocalizations> delegate =
+      _AppLocalizationsDelegate();
+
+  /// A list of this localizations delegate along with the default localizations
+  /// delegates.
+  ///
+  /// Returns a list of localizations delegates containing this delegate along with
+  /// GlobalMaterialLocalizations.delegate, GlobalCupertinoLocalizations.delegate,
+  /// and GlobalWidgetsLocalizations.delegate.
+  ///
+  /// Additional delegates can be added by appending to this list in
+  /// MaterialApp. This list does not have to be used at all if a custom list
+  /// of delegates is preferred or required.
+  static const List<LocalizationsDelegate<dynamic>> localizationsDelegates =
+      <LocalizationsDelegate<dynamic>>[
+        delegate,
+        GlobalMaterialLocalizations.delegate,
+        GlobalCupertinoLocalizations.delegate,
+        GlobalWidgetsLocalizations.delegate,
+      ];
+
+  /// A list of this localizations delegate's supported locales.
+  static const List<Locale> supportedLocales = <Locale>[
+    Locale('en'),
+    Locale('ru'),
+  ];
+
+  /// No description provided for @settingsTitle.
+  ///
+  /// In ru, this message translates to:
+  /// **'Настройки'**
+  String get settingsTitle;
+
+  /// No description provided for @targetTab.
+  ///
+  /// In ru, this message translates to:
+  /// **'Цель и линия'**
+  String get targetTab;
+
+  /// No description provided for @unitsTab.
+  ///
+  /// In ru, this message translates to:
+  /// **'Единицы'**
+  String get unitsTab;
+
+  /// No description provided for @displayTab.
+  ///
+  /// In ru, this message translates to:
+  /// **'Отображение'**
+  String get displayTab;
+
+  /// No description provided for @advancedTab.
+  ///
+  /// In ru, this message translates to:
+  /// **'Дополнительно'**
+  String get advancedTab;
+
+  /// No description provided for @search.
+  ///
+  /// In ru, this message translates to:
+  /// **'Поиск настроек'**
+  String get search;
+
+  /// No description provided for @preview.
+  ///
+  /// In ru, this message translates to:
+  /// **'Предпросмотр'**
+  String get preview;
+
+  /// No description provided for @lineVisible.
+  ///
+  /// In ru, this message translates to:
+  /// **'Линия до цели'**
+  String get lineVisible;
+
+  /// No description provided for @lineColor.
+  ///
+  /// In ru, this message translates to:
+  /// **'Цвет линии'**
+  String get lineColor;
+
+  /// No description provided for @lineWidth.
+  ///
+  /// In ru, this message translates to:
+  /// **'Толщина линии'**
+  String get lineWidth;
+
+  /// No description provided for @linePattern.
+  ///
+  /// In ru, this message translates to:
+  /// **'Стиль линии'**
+  String get linePattern;
+
+  /// No description provided for @solid.
+  ///
+  /// In ru, this message translates to:
+  /// **'Сплошная'**
+  String get solid;
+
+  /// No description provided for @dashed.
+  ///
+  /// In ru, this message translates to:
+  /// **'Штриховая'**
+  String get dashed;
+
+  /// No description provided for @dotted.
+  ///
+  /// In ru, this message translates to:
+  /// **'Пунктир'**
+  String get dotted;
+
+  /// No description provided for @unitsDistance.
+  ///
+  /// In ru, this message translates to:
+  /// **'Формат расстояния'**
+  String get unitsDistance;
+
+  /// No description provided for @metricAuto.
+  ///
+  /// In ru, this message translates to:
+  /// **'Метры и километры'**
+  String get metricAuto;
+
+  /// No description provided for @meters.
+  ///
+  /// In ru, this message translates to:
+  /// **'Метры'**
+  String get meters;
+
+  /// No description provided for @kilometers.
+  ///
+  /// In ru, this message translates to:
+  /// **'Километры'**
+  String get kilometers;
+
+  /// No description provided for @feet.
+  ///
+  /// In ru, this message translates to:
+  /// **'Футы'**
+  String get feet;
+
+  /// No description provided for @miles.
+  ///
+  /// In ru, this message translates to:
+  /// **'Мили'**
+  String get miles;
+
+  /// No description provided for @shortPrecision.
+  ///
+  /// In ru, this message translates to:
+  /// **'Знаков для метров и футов'**
+  String get shortPrecision;
+
+  /// No description provided for @longPrecision.
+  ///
+  /// In ru, this message translates to:
+  /// **'Знаков для километров и миль'**
+  String get longPrecision;
+
+  /// No description provided for @bearingPrecision.
+  ///
+  /// In ru, this message translates to:
+  /// **'Знаков азимута'**
+  String get bearingPrecision;
+
+  /// No description provided for @targetStatus.
+  ///
+  /// In ru, this message translates to:
+  /// **'Статус цели'**
+  String get targetStatus;
+
+  /// No description provided for @labelPosition.
+  ///
+  /// In ru, this message translates to:
+  /// **'Положение подписи у цели'**
+  String get labelPosition;
+
+  /// No description provided for @right.
+  ///
+  /// In ru, this message translates to:
+  /// **'Справа'**
+  String get right;
+
+  /// No description provided for @left.
+  ///
+  /// In ru, this message translates to:
+  /// **'Слева'**
+  String get left;
+
+  /// No description provided for @top.
+  ///
+  /// In ru, this message translates to:
+  /// **'Сверху'**
+  String get top;
+
+  /// No description provided for @dashLength.
+  ///
+  /// In ru, this message translates to:
+  /// **'Длина штриха'**
+  String get dashLength;
+
+  /// No description provided for @gapLength.
+  ///
+  /// In ru, this message translates to:
+  /// **'Интервал штрихов'**
+  String get gapLength;
+
+  /// No description provided for @dotRadius.
+  ///
+  /// In ru, this message translates to:
+  /// **'Радиус точки цели'**
+  String get dotRadius;
+
+  /// No description provided for @labelOffset.
+  ///
+  /// In ru, this message translates to:
+  /// **'Отступ подписи'**
+  String get labelOffset;
+
+  /// No description provided for @earthRadius.
+  ///
+  /// In ru, this message translates to:
+  /// **'Радиус Земли, м'**
+  String get earthRadius;
+
+  /// No description provided for @reset.
+  ///
+  /// In ru, this message translates to:
+  /// **'Сбросить к умолчаниям'**
+  String get reset;
+
+  /// No description provided for @resetConfirm.
+  ///
+  /// In ru, this message translates to:
+  /// **'Сбросить настройки линии и единиц к значениям по умолчанию?'**
+  String get resetConfirm;
+
+  /// No description provided for @cancel.
+  ///
+  /// In ru, this message translates to:
+  /// **'Отмена'**
+  String get cancel;
+
+  /// No description provided for @confirmReset.
+  ///
+  /// In ru, this message translates to:
+  /// **'Сбросить'**
+  String get confirmReset;
+
+  /// No description provided for @export.
+  ///
+  /// In ru, this message translates to:
+  /// **'Экспортировать конфиг'**
+  String get export;
+
+  /// No description provided for @exported.
+  ///
+  /// In ru, this message translates to:
+  /// **'Конфигурация экспортирована'**
+  String get exported;
+
+  /// No description provided for @exportCancelled.
+  ///
+  /// In ru, this message translates to:
+  /// **'Экспорт отменён'**
+  String get exportCancelled;
+
+  /// No description provided for @settingsError.
+  ///
+  /// In ru, this message translates to:
+  /// **'Не удалось сохранить настройки'**
+  String get settingsError;
+
+  /// No description provided for @configFile.
+  ///
+  /// In ru, this message translates to:
+  /// **'Файл конфигурации'**
+  String get configFile;
+
+  /// No description provided for @noResults.
+  ///
+  /// In ru, this message translates to:
+  /// **'Настройки не найдены'**
+  String get noResults;
+
+  /// No description provided for @unknown.
+  ///
+  /// In ru, this message translates to:
+  /// **'Неизвестная настройка'**
+  String get unknown;
+
+  /// No description provided for @mapPointInformation.
+  ///
+  /// In ru, this message translates to:
+  /// **'Информация'**
+  String get mapPointInformation;
+
+  /// No description provided for @mapSetTarget.
+  ///
+  /// In ru, this message translates to:
+  /// **'Задать цель'**
+  String get mapSetTarget;
+
+  /// No description provided for @close.
+  ///
+  /// In ru, this message translates to:
+  /// **'Закрыть'**
+  String get close;
+
+  /// No description provided for @saved.
+  ///
+  /// In ru, this message translates to:
+  /// **'Настройки сохранены'**
+  String get saved;
+
+  /// No description provided for @chooseColor.
+  ///
+  /// In ru, this message translates to:
+  /// **'Выберите цвет'**
+  String get chooseColor;
+
+  /// No description provided for @invalidValue.
+  ///
+  /// In ru, this message translates to:
+  /// **'Недопустимое значение'**
+  String get invalidValue;
+
+  /// No description provided for @apply.
+  ///
+  /// In ru, this message translates to:
+  /// **'Применить'**
+  String get apply;
+
+  /// No description provided for @restartNotRequired.
+  ///
+  /// In ru, this message translates to:
+  /// **'Изменения применяются сразу'**
+  String get restartNotRequired;
+
+  /// No description provided for @openSettings.
+  ///
+  /// In ru, this message translates to:
+  /// **'Открыть настройки'**
+  String get openSettings;
+
+  /// No description provided for @previewDistance.
+  ///
+  /// In ru, this message translates to:
+  /// **'1,23 км'**
+  String get previewDistance;
+
+  /// No description provided for @centerCoordinates.
+  ///
+  /// In ru, this message translates to:
+  /// **'Координаты центра экрана'**
+  String get centerCoordinates;
+
+  /// No description provided for @coordinateSystem.
+  ///
+  /// In ru, this message translates to:
+  /// **'Система координат'**
+  String get coordinateSystem;
+
+  /// No description provided for @wgs84.
+  ///
+  /// In ru, this message translates to:
+  /// **'WGS84'**
+  String get wgs84;
+
+  /// No description provided for @sk42.
+  ///
+  /// In ru, this message translates to:
+  /// **'СК-42'**
+  String get sk42;
+
+  /// No description provided for @unitDp.
+  ///
+  /// In ru, this message translates to:
+  /// **'dp'**
+  String get unitDp;
+
+  /// No description provided for @unitMeters.
+  ///
+  /// In ru, this message translates to:
+  /// **'м'**
+  String get unitMeters;
+
+  /// No description provided for @defaultColor.
+  ///
+  /// In ru, this message translates to:
+  /// **'Основной розовый'**
+  String get defaultColor;
+
+  /// No description provided for @circularScale.
+  ///
+  /// In ru, this message translates to:
+  /// **'Круговая масштабная линейка'**
+  String get circularScale;
+
+  /// No description provided for @nightMode.
+  ///
+  /// In ru, this message translates to:
+  /// **'Ночной режим'**
+  String get nightMode;
+
+  /// No description provided for @lineSection.
+  ///
+  /// In ru, this message translates to:
+  /// **'Линия цели'**
+  String get lineSection;
+
+  /// No description provided for @labelSection.
+  ///
+  /// In ru, this message translates to:
+  /// **'Подпись'**
+  String get labelSection;
+
+  /// No description provided for @configSection.
+  ///
+  /// In ru, this message translates to:
+  /// **'Конфиг и сброс'**
+  String get configSection;
+
+  /// No description provided for @labelFontSize.
+  ///
+  /// In ru, this message translates to:
+  /// **'Размер шрифта подписи'**
+  String get labelFontSize;
+
+  /// No description provided for @enabled.
+  ///
+  /// In ru, this message translates to:
+  /// **'Включено'**
+  String get enabled;
+
+  /// No description provided for @disabled.
+  ///
+  /// In ru, this message translates to:
+  /// **'Выключено'**
+  String get disabled;
+
+  /// No description provided for @bearingUnit.
+  ///
+  /// In ru, this message translates to:
+  /// **'Азимут'**
+  String get bearingUnit;
+
+  /// No description provided for @bearingDegrees.
+  ///
+  /// In ru, this message translates to:
+  /// **'Градусы (360°)'**
+  String get bearingDegrees;
+
+  /// No description provided for @bearingGradians.
+  ///
+  /// In ru, this message translates to:
+  /// **'Грады (400 g)'**
+  String get bearingGradians;
+
+  /// No description provided for @bearingMils.
+  ///
+  /// In ru, this message translates to:
+  /// **'Милы (6400)'**
+  String get bearingMils;
+
+  /// No description provided for @generalSection.
+  ///
+  /// In ru, this message translates to:
+  /// **'Общие'**
+  String get generalSection;
+
+  /// No description provided for @mapSection.
+  ///
+  /// In ru, this message translates to:
+  /// **'Экран'**
+  String get mapSection;
+
+  /// No description provided for @markersSection.
+  ///
+  /// In ru, this message translates to:
+  /// **'Метки'**
+  String get markersSection;
+
+  /// No description provided for @locationSection.
+  ///
+  /// In ru, this message translates to:
+  /// **'Местоположение'**
+  String get locationSection;
+
+  /// No description provided for @trackSection.
+  ///
+  /// In ru, this message translates to:
+  /// **'Запись трека'**
+  String get trackSection;
+
+  /// No description provided for @orientationSection.
+  ///
+  /// In ru, this message translates to:
+  /// **'Ориентирование'**
+  String get orientationSection;
+
+  /// No description provided for @locationSearchKeywords.
+  ///
+  /// In ru, this message translates to:
+  /// **'местоположение дополнительный координаты utm mgrs ск-42'**
+  String get locationSearchKeywords;
+
+  /// No description provided for @formatLocation.
+  ///
+  /// In ru, this message translates to:
+  /// **'Формат местоположения'**
+  String get formatLocation;
+
+  /// No description provided for @additionalLocation.
+  ///
+  /// In ru, this message translates to:
+  /// **'Доп. формат местоположения'**
+  String get additionalLocation;
+
+  /// No description provided for @formatArea.
+  ///
+  /// In ru, this message translates to:
+  /// **'Формат площади'**
+  String get formatArea;
+
+  /// No description provided for @slope.
+  ///
+  /// In ru, this message translates to:
+  /// **'Уклон'**
+  String get slope;
+
+  /// No description provided for @pressure.
+  ///
+  /// In ru, this message translates to:
+  /// **'Давление'**
+  String get pressure;
+
+  /// No description provided for @northReference.
+  ///
+  /// In ru, this message translates to:
+  /// **'Направление на север'**
+  String get northReference;
+
+  /// No description provided for @cachePath.
+  ///
+  /// In ru, this message translates to:
+  /// **'Путь к кэшу карт'**
+  String get cachePath;
+
+  /// No description provided for @hideStatusBarDescription.
+  ///
+  /// In ru, this message translates to:
+  /// **'Для временного выхода из полноэкранного режима карты и отображения строки состояния коснитесь кнопки главного меню.'**
+  String get hideStatusBarDescription;
+
+  /// No description provided for @hideStatusBar.
+  ///
+  /// In ru, this message translates to:
+  /// **'Скрыть строку состояния'**
+  String get hideStatusBar;
+
+  /// No description provided for @immersiveMode.
+  ///
+  /// In ru, this message translates to:
+  /// **'Режим погружения'**
+  String get immersiveMode;
+
+  /// No description provided for @onLockScreenDescription.
+  ///
+  /// In ru, this message translates to:
+  /// **'Для доступа к приложению разблокировка экрана не требуется.'**
+  String get onLockScreenDescription;
+
+  /// No description provided for @onLockScreen.
+  ///
+  /// In ru, this message translates to:
+  /// **'На заблокированном экране'**
+  String get onLockScreen;
+
+  /// No description provided for @keepScreenOnDescription.
+  ///
+  /// In ru, this message translates to:
+  /// **'Никогда не отключать экран в режиме просмотра карты.'**
+  String get keepScreenOnDescription;
+
+  /// No description provided for @keepScreenOn.
+  ///
+  /// In ru, this message translates to:
+  /// **'Экран всегда включён'**
+  String get keepScreenOn;
+
+  /// No description provided for @confirmExitDescription.
+  ///
+  /// In ru, this message translates to:
+  /// **'Запросить разрешение на выход.'**
+  String get confirmExitDescription;
+
+  /// No description provided for @exitQuestion.
+  ///
+  /// In ru, this message translates to:
+  /// **'Выйти из приложения?'**
+  String get exitQuestion;
+
+  /// No description provided for @exitNo.
+  ///
+  /// In ru, this message translates to:
+  /// **'НЕТ'**
+  String get exitNo;
+
+  /// No description provided for @exitYes.
+  ///
+  /// In ru, this message translates to:
+  /// **'ДА'**
+  String get exitYes;
+
+  /// No description provided for @confirmExit.
+  ///
+  /// In ru, this message translates to:
+  /// **'Подтверждать выход'**
+  String get confirmExit;
+
+  /// No description provided for @detailLevel.
+  ///
+  /// In ru, this message translates to:
+  /// **'Уровень детализации'**
+  String get detailLevel;
+
+  /// No description provided for @menuBarAppearance.
+  ///
+  /// In ru, this message translates to:
+  /// **'Вид панели меню'**
+  String get menuBarAppearance;
+
+  /// No description provided for @menuBarAppearanceDescription.
+  ///
+  /// In ru, this message translates to:
+  /// **'Расположение, размер, прозрачность и скругление'**
+  String get menuBarAppearanceDescription;
+
+  /// No description provided for @menuBarPosition.
+  ///
+  /// In ru, this message translates to:
+  /// **'Расположение'**
+  String get menuBarPosition;
+
+  /// No description provided for @menuBarTransparency.
+  ///
+  /// In ru, this message translates to:
+  /// **'Прозрачность'**
+  String get menuBarTransparency;
+
+  /// No description provided for @menuBarRounding.
+  ///
+  /// In ru, this message translates to:
+  /// **'Скругление'**
+  String get menuBarRounding;
+
+  /// No description provided for @menuBarNone.
+  ///
+  /// In ru, this message translates to:
+  /// **'Нет'**
+  String get menuBarNone;
+
+  /// No description provided for @menuBarFull.
+  ///
+  /// In ru, this message translates to:
+  /// **'Да'**
+  String get menuBarFull;
+
+  /// No description provided for @panelStatusStyle.
+  ///
+  /// In ru, this message translates to:
+  /// **'Стиль статус-панелей'**
+  String get panelStatusStyle;
+
+  /// No description provided for @gridStyle.
+  ///
+  /// In ru, this message translates to:
+  /// **'Вид координатных сеток'**
+  String get gridStyle;
+
+  /// No description provided for @gridStyleDescription.
+  ///
+  /// In ru, this message translates to:
+  /// **'Плотность сетки и подписи вспомогательных линий'**
+  String get gridStyleDescription;
+
+  /// No description provided for @gridDensity.
+  ///
+  /// In ru, this message translates to:
+  /// **'Уровень плотности'**
+  String get gridDensity;
+
+  /// No description provided for @gridDensityLow.
+  ///
+  /// In ru, this message translates to:
+  /// **'Низкий'**
+  String get gridDensityLow;
+
+  /// No description provided for @gridDensityMedium.
+  ///
+  /// In ru, this message translates to:
+  /// **'Средний'**
+  String get gridDensityMedium;
+
+  /// No description provided for @gridDensityHigh.
+  ///
+  /// In ru, this message translates to:
+  /// **'Высокий'**
+  String get gridDensityHigh;
+
+  /// No description provided for @gridAuxiliaryLabels.
+  ///
+  /// In ru, this message translates to:
+  /// **'Показывать подписи на вспомогательных линиях'**
+  String get gridAuxiliaryLabels;
+
+  /// No description provided for @longPressMap.
+  ///
+  /// In ru, this message translates to:
+  /// **'Долгое нажатие на карту'**
+  String get longPressMap;
+
+  /// No description provided for @zoomControls.
+  ///
+  /// In ru, this message translates to:
+  /// **'Управление масштабом'**
+  String get zoomControls;
+
+  /// No description provided for @zoomControlsDescription.
+  ///
+  /// In ru, this message translates to:
+  /// **'Выбрать инструменты управления масштабом карты.'**
+  String get zoomControlsDescription;
+
+  /// No description provided for @zoomButtons.
+  ///
+  /// In ru, this message translates to:
+  /// **'Кнопки'**
+  String get zoomButtons;
+
+  /// No description provided for @zoomSlider.
+  ///
+  /// In ru, this message translates to:
+  /// **'Слайдер'**
+  String get zoomSlider;
+
+  /// No description provided for @zoomTapHint.
+  ///
+  /// In ru, this message translates to:
+  /// **'Дважды коснитесь одной точки карты, чтобы приблизить её. Два касания в разных точках уменьшают масштаб.'**
+  String get zoomTapHint;
+
+  /// No description provided for @zoomVolumeButtons.
+  ///
+  /// In ru, this message translates to:
+  /// **'Масштабировать кнопками громкости'**
+  String get zoomVolumeButtons;
+
+  /// No description provided for @zoomSnap.
+  ///
+  /// In ru, this message translates to:
+  /// **'Подгонять масштаб к ближайшему уровню после жеста или слайдера'**
+  String get zoomSnap;
+
+  /// No description provided for @zoomHoldDetail.
+  ///
+  /// In ru, this message translates to:
+  /// **'Менять уровень детализации долгим нажатием кнопок +/−'**
+  String get zoomHoldDetail;
+
+  /// No description provided for @pinchZoom.
+  ///
+  /// In ru, this message translates to:
+  /// **'Масштабирование жестом'**
+  String get pinchZoom;
+
+  /// No description provided for @pinchZoomDescription.
+  ///
+  /// In ru, this message translates to:
+  /// **'Сводите и разводите два пальца, чтобы изменить масштаб карты.'**
+  String get pinchZoomDescription;
+
+  /// No description provided for @rotateGesture.
+  ///
+  /// In ru, this message translates to:
+  /// **'Поворот карты жестом'**
+  String get rotateGesture;
+
+  /// No description provided for @rotateGestureDescription.
+  ///
+  /// In ru, this message translates to:
+  /// **'Поворачивайте карту двумя пальцами.'**
+  String get rotateGestureDescription;
+
+  /// No description provided for @perspectiveMap.
+  ///
+  /// In ru, this message translates to:
+  /// **'Перспективный вид карты'**
+  String get perspectiveMap;
+
+  /// No description provided for @perspectiveMapDescription.
+  ///
+  /// In ru, this message translates to:
+  /// **'Проведите двумя пальцами вниз для наклона карты, вверх для вида сверху.'**
+  String get perspectiveMapDescription;
+
+  /// No description provided for @tripComputerAutostart.
+  ///
+  /// In ru, this message translates to:
+  /// **'Автостарт путевого компьютера'**
+  String get tripComputerAutostart;
+
+  /// No description provided for @tripComputerAutostartDescription.
+  ///
+  /// In ru, this message translates to:
+  /// **'Проведите двумя пальцами вниз по карте, чтобы открыть путевой компьютер.'**
+  String get tripComputerAutostartDescription;
+
+  /// No description provided for @tripComputer.
+  ///
+  /// In ru, this message translates to:
+  /// **'Путевой компьютер'**
+  String get tripComputer;
+
+  /// No description provided for @tripLocation.
+  ///
+  /// In ru, this message translates to:
+  /// **'Геолокация'**
+  String get tripLocation;
+
+  /// No description provided for @tripTravel.
+  ///
+  /// In ru, this message translates to:
+  /// **'Пройдено'**
+  String get tripTravel;
+
+  /// No description provided for @tripProfile.
+  ///
+  /// In ru, this message translates to:
+  /// **'Профиль'**
+  String get tripProfile;
+
+  /// No description provided for @tripLocationAccess.
+  ///
+  /// In ru, this message translates to:
+  /// **'Разрешить геолокацию'**
+  String get tripLocationAccess;
+
+  /// No description provided for @tripLocationHint.
+  ///
+  /// In ru, this message translates to:
+  /// **'Включите геолокацию для показа текущего положения.'**
+  String get tripLocationHint;
+
+  /// No description provided for @tripLocationWaiting.
+  ///
+  /// In ru, this message translates to:
+  /// **'Ожидание координат…'**
+  String get tripLocationWaiting;
+
+  /// No description provided for @tripSpeed.
+  ///
+  /// In ru, this message translates to:
+  /// **'Скорость'**
+  String get tripSpeed;
+
+  /// No description provided for @tripAccuracy.
+  ///
+  /// In ru, this message translates to:
+  /// **'Точность'**
+  String get tripAccuracy;
+
+  /// No description provided for @tripAltitude.
+  ///
+  /// In ru, this message translates to:
+  /// **'Высота'**
+  String get tripAltitude;
+
+  /// No description provided for @tripDistance.
+  ///
+  /// In ru, this message translates to:
+  /// **'Расстояние'**
+  String get tripDistance;
+
+  /// No description provided for @tripDuration.
+  ///
+  /// In ru, this message translates to:
+  /// **'Время в пути'**
+  String get tripDuration;
+
+  /// No description provided for @tripNoRecording.
+  ///
+  /// In ru, this message translates to:
+  /// **'Запишите трек, чтобы увидеть данные о пути.'**
+  String get tripNoRecording;
+
+  /// No description provided for @tripRecord.
+  ///
+  /// In ru, this message translates to:
+  /// **'Записать трек'**
+  String get tripRecord;
+
+  /// No description provided for @tripStopRecording.
+  ///
+  /// In ru, this message translates to:
+  /// **'Остановить запись'**
+  String get tripStopRecording;
+
+  /// No description provided for @tripSpeedUnit.
+  ///
+  /// In ru, this message translates to:
+  /// **'км/ч'**
+  String get tripSpeedUnit;
+
+  /// No description provided for @markerSize.
+  ///
+  /// In ru, this message translates to:
+  /// **'Размер меток'**
+  String get markerSize;
+
+  /// No description provided for @markerSizeDescription.
+  ///
+  /// In ru, this message translates to:
+  /// **'Размер точек, значков, текста и линий треков на карте.'**
+  String get markerSizeDescription;
+
+  /// No description provided for @markerSizeVerySmall.
+  ///
+  /// In ru, this message translates to:
+  /// **'Очень мелкий'**
+  String get markerSizeVerySmall;
+
+  /// No description provided for @markerSizeSmall.
+  ///
+  /// In ru, this message translates to:
+  /// **'Мелкий'**
+  String get markerSizeSmall;
+
+  /// No description provided for @markerSizeMedium.
+  ///
+  /// In ru, this message translates to:
+  /// **'Средний'**
+  String get markerSizeMedium;
+
+  /// No description provided for @markerSizeLarge.
+  ///
+  /// In ru, this message translates to:
+  /// **'Крупный'**
+  String get markerSizeLarge;
+
+  /// No description provided for @markerSizeVeryLarge.
+  ///
+  /// In ru, this message translates to:
+  /// **'Очень крупный'**
+  String get markerSizeVeryLarge;
+
+  /// No description provided for @markerColor.
+  ///
+  /// In ru, this message translates to:
+  /// **'Цвет меток'**
+  String get markerColor;
+
+  /// No description provided for @markerColorDescription.
+  ///
+  /// In ru, this message translates to:
+  /// **'Основной цвет и непрозрачность меток на карте.'**
+  String get markerColorDescription;
+
+  /// No description provided for @targetColor.
+  ///
+  /// In ru, this message translates to:
+  /// **'Цвет цели'**
+  String get targetColor;
+
+  /// No description provided for @targetColorDescription.
+  ///
+  /// In ru, this message translates to:
+  /// **'Цвет и непрозрачность линии, метки и подписи цели на карте.'**
+  String get targetColorDescription;
+
+  /// No description provided for @trackStyle.
+  ///
+  /// In ru, this message translates to:
+  /// **'Стиль треков'**
+  String get trackStyle;
+
+  /// No description provided for @trackStyleDescription.
+  ///
+  /// In ru, this message translates to:
+  /// **'Параметры отображения на карте записанных треков.'**
+  String get trackStyleDescription;
+
+  /// No description provided for @trackTimeBounds.
+  ///
+  /// In ru, this message translates to:
+  /// **'Границы времени записи трека'**
+  String get trackTimeBounds;
+
+  /// No description provided for @trackShowEvents.
+  ///
+  /// In ru, this message translates to:
+  /// **'Показать события'**
+  String get trackShowEvents;
+
+  /// No description provided for @trackMinimum.
+  ///
+  /// In ru, this message translates to:
+  /// **'Мин.'**
+  String get trackMinimum;
+
+  /// No description provided for @trackMaximum.
+  ///
+  /// In ru, this message translates to:
+  /// **'Макс.'**
+  String get trackMaximum;
+
+  /// No description provided for @trackPause.
+  ///
+  /// In ru, this message translates to:
+  /// **'Остановка · {minutes} мин'**
+  String trackPause(int minutes);
+
+  /// No description provided for @markerOutlines.
+  ///
+  /// In ru, this message translates to:
+  /// **'Контуры меток'**
+  String get markerOutlines;
+
+  /// No description provided for @markerOutlinesDescription.
+  ///
+  /// In ru, this message translates to:
+  /// **'Очертить контуры меток, отображаемых на карте.'**
+  String get markerOutlinesDescription;
+
+  /// No description provided for @markerShadows.
+  ///
+  /// In ru, this message translates to:
+  /// **'Тени от меток'**
+  String get markerShadows;
+
+  /// No description provided for @markerShadowsDescription.
+  ///
+  /// In ru, this message translates to:
+  /// **'Добавить тени от меток, отображаемых на карте.'**
+  String get markerShadowsDescription;
+
+  /// No description provided for @directionOfTravel.
+  ///
+  /// In ru, this message translates to:
+  /// **'Направление движения'**
+  String get directionOfTravel;
+
+  /// No description provided for @autoReturn.
+  ///
+  /// In ru, this message translates to:
+  /// **'Автовозврат в центр экрана'**
+  String get autoReturn;
+
+  /// No description provided for @previousLocations.
+  ///
+  /// In ru, this message translates to:
+  /// **'Предыдущие местоположения'**
+  String get previousLocations;
+
+  /// No description provided for @backgroundDisable.
+  ///
+  /// In ru, this message translates to:
+  /// **'Отключение в фоновом режиме'**
+  String get backgroundDisable;
+
+  /// No description provided for @egm96.
+  ///
+  /// In ru, this message translates to:
+  /// **'EGM96 корректировка GNSS'**
+  String get egm96;
+
+  /// No description provided for @lossWarning.
+  ///
+  /// In ru, this message translates to:
+  /// **'Предупреждение о потере сигнала'**
+  String get lossWarning;
+
+  /// No description provided for @movementMode.
+  ///
+  /// In ru, this message translates to:
+  /// **'Режим движения'**
+  String get movementMode;
+
+  /// No description provided for @resetStatistics.
+  ///
+  /// In ru, this message translates to:
+  /// **'Сбросить статистику'**
+  String get resetStatistics;
+
+  /// No description provided for @console.
+  ///
+  /// In ru, this message translates to:
+  /// **'Консоль'**
+  String get console;
+
+  /// No description provided for @compassHeading.
+  ///
+  /// In ru, this message translates to:
+  /// **'Курс по компасу'**
+  String get compassHeading;
+
+  /// No description provided for @notImplemented.
+  ///
+  /// In ru, this message translates to:
+  /// **'Пока не реализовано'**
+  String get notImplemented;
+
+  /// No description provided for @coordinatesGroup.
+  ///
+  /// In ru, this message translates to:
+  /// **'Координаты'**
+  String get coordinatesGroup;
+
+  /// No description provided for @worldGroup.
+  ///
+  /// In ru, this message translates to:
+  /// **'World'**
+  String get worldGroup;
+
+  /// No description provided for @russiaGroup.
+  ///
+  /// In ru, this message translates to:
+  /// **'Russian'**
+  String get russiaGroup;
+
+  /// No description provided for @otherOptions.
+  ///
+  /// In ru, this message translates to:
+  /// **'Другие варианты'**
+  String get otherOptions;
+
+  /// No description provided for @importLabel.
+  ///
+  /// In ru, this message translates to:
+  /// **'Импортировать…'**
+  String get importLabel;
+
+  /// No description provided for @latitudeDegrees.
+  ///
+  /// In ru, this message translates to:
+  /// **'Широта/Долгота (Град.)'**
+  String get latitudeDegrees;
+
+  /// No description provided for @latitudeMinutes.
+  ///
+  /// In ru, this message translates to:
+  /// **'Широта/Долгота (Град. Мин.)'**
+  String get latitudeMinutes;
+
+  /// No description provided for @latitudeSeconds.
+  ///
+  /// In ru, this message translates to:
+  /// **'Широта/Долгота (Град. Мин. Сек.)'**
+  String get latitudeSeconds;
+
+  /// No description provided for @metricReference.
+  ///
+  /// In ru, this message translates to:
+  /// **'Метрический (м, км)'**
+  String get metricReference;
+
+  /// No description provided for @metricFeetAltitude.
+  ///
+  /// In ru, this message translates to:
+  /// **'Метрический (м, км, высота в футах)'**
+  String get metricFeetAltitude;
+
+  /// No description provided for @englishFeetMiles.
+  ///
+  /// In ru, this message translates to:
+  /// **'Английский (ft, mi)'**
+  String get englishFeetMiles;
+
+  /// No description provided for @englishDecimalMiles.
+  ///
+  /// In ru, this message translates to:
+  /// **'Английский (ft, десятичные мили)'**
+  String get englishDecimalMiles;
+
+  /// No description provided for @englishFeetYardsMiles.
+  ///
+  /// In ru, this message translates to:
+  /// **'Английский (ft, yd, mi)'**
+  String get englishFeetYardsMiles;
+
+  /// No description provided for @englishChains.
+  ///
+  /// In ru, this message translates to:
+  /// **'Английский (ft, yd, ch, mi)'**
+  String get englishChains;
+
+  /// No description provided for @englishMetricAltitude.
+  ///
+  /// In ru, this message translates to:
+  /// **'Английский (ft, yd, mi, высота в метрах)'**
+  String get englishMetricAltitude;
+
+  /// No description provided for @nauticalMeters.
+  ///
+  /// In ru, this message translates to:
+  /// **'Морской (м, nmi)'**
+  String get nauticalMeters;
+
+  /// No description provided for @nauticalFeet.
+  ///
+  /// In ru, this message translates to:
+  /// **'Морской (ft, nmi)'**
+  String get nauticalFeet;
+
+  /// No description provided for @areaMetric.
+  ///
+  /// In ru, this message translates to:
+  /// **'Метрический (м², км²)'**
+  String get areaMetric;
+
+  /// No description provided for @areaAres.
+  ///
+  /// In ru, this message translates to:
+  /// **'Метрический (м², а, км²)'**
+  String get areaAres;
+
+  /// No description provided for @areaHectares.
+  ///
+  /// In ru, this message translates to:
+  /// **'Метрический (м², а, га, км²)'**
+  String get areaHectares;
+
+  /// No description provided for @areaEnglish.
+  ///
+  /// In ru, this message translates to:
+  /// **'Английский (ft², acre, mi²)'**
+  String get areaEnglish;
+
+  /// No description provided for @areaEnglishYards.
+  ///
+  /// In ru, this message translates to:
+  /// **'Английский (ft², yd², acre, mi²)'**
+  String get areaEnglishYards;
+
+  /// No description provided for @areaNauticalMetric.
+  ///
+  /// In ru, this message translates to:
+  /// **'Морской (м², nmi²)'**
+  String get areaNauticalMetric;
+
+  /// No description provided for @areaNauticalFeet.
+  ///
+  /// In ru, this message translates to:
+  /// **'Морской (ft², nmi²)'**
+  String get areaNauticalFeet;
+
+  /// No description provided for @bearingSigned.
+  ///
+  /// In ru, this message translates to:
+  /// **'Градусы (±180°)'**
+  String get bearingSigned;
+
+  /// No description provided for @bearingQuadrants.
+  ///
+  /// In ru, this message translates to:
+  /// **'Градусы (Румбы)'**
+  String get bearingQuadrants;
+
+  /// No description provided for @gradiansSigned.
+  ///
+  /// In ru, this message translates to:
+  /// **'Грады (±200 g)'**
+  String get gradiansSigned;
+
+  /// No description provided for @milsExact.
+  ///
+  /// In ru, this message translates to:
+  /// **'Тысячные (Exact, 6283 m)'**
+  String get milsExact;
+
+  /// No description provided for @milsNato.
+  ///
+  /// In ru, this message translates to:
+  /// **'Тысячные (NATO, 6400 m)'**
+  String get milsNato;
+
+  /// No description provided for @milsWarsaw.
+  ///
+  /// In ru, this message translates to:
+  /// **'Тысячные (Warsaw Pact, 6000 m)'**
+  String get milsWarsaw;
+
+  /// No description provided for @milsSwedish.
+  ///
+  /// In ru, this message translates to:
+  /// **'Тысячные (Swedish “Streck”, 6300 m)'**
+  String get milsSwedish;
+
+  /// No description provided for @slopeGlideRatio.
+  ///
+  /// In ru, this message translates to:
+  /// **'Коэффициент планирования (LD)'**
+  String get slopeGlideRatio;
+
+  /// No description provided for @slopePercent.
+  ///
+  /// In ru, this message translates to:
+  /// **'Проценты (%)'**
+  String get slopePercent;
+
+  /// No description provided for @slopeDegrees.
+  ///
+  /// In ru, this message translates to:
+  /// **'Градусы (°)'**
+  String get slopeDegrees;
+
+  /// No description provided for @noneOption.
+  ///
+  /// In ru, this message translates to:
+  /// **'Нет'**
+  String get noneOption;
+
+  /// No description provided for @coordinateGrid.
+  ///
+  /// In ru, this message translates to:
+  /// **'Координатная сетка'**
+  String get coordinateGrid;
+
+  /// No description provided for @sk42Full.
+  ///
+  /// In ru, this message translates to:
+  /// **'СК-42 (Gauss-Kruger zones)'**
+  String get sk42Full;
+
+  /// No description provided for @russiaPolar.
+  ///
+  /// In ru, this message translates to:
+  /// **'Russia Polar Stereographic'**
+  String get russiaPolar;
+
+  /// No description provided for @mskStPetersburg.
+  ///
+  /// In ru, this message translates to:
+  /// **'МСК-1964 СПб Санкт-Петербург'**
+  String get mskStPetersburg;
+
+  /// No description provided for @republicAdygea.
+  ///
+  /// In ru, this message translates to:
+  /// **'Республика Адыгея'**
+  String get republicAdygea;
+
+  /// No description provided for @republicBashkortostan.
+  ///
+  /// In ru, this message translates to:
+  /// **'Республика Башкортостан'**
+  String get republicBashkortostan;
+
+  /// No description provided for @republicBuryatia.
+  ///
+  /// In ru, this message translates to:
+  /// **'Республика Бурятия'**
+  String get republicBuryatia;
+
+  /// No description provided for @republicAltai.
+  ///
+  /// In ru, this message translates to:
+  /// **'Республика Алтай'**
+  String get republicAltai;
+
+  /// No description provided for @pressureHpa.
+  ///
+  /// In ru, this message translates to:
+  /// **'Гектопаскали/Миллибары (гПа)'**
+  String get pressureHpa;
+
+  /// No description provided for @pressureMmhg.
+  ///
+  /// In ru, this message translates to:
+  /// **'Миллиметры ртутного столба (мм рт. ст.)'**
+  String get pressureMmhg;
+
+  /// No description provided for @pressureInhg.
+  ///
+  /// In ru, this message translates to:
+  /// **'Дюймы ртутного столба (дюйм рт. ст.)'**
+  String get pressureInhg;
+
+  /// No description provided for @northTrue.
+  ///
+  /// In ru, this message translates to:
+  /// **'Истинный (географический) север'**
+  String get northTrue;
+
+  /// No description provided for @northGrid.
+  ///
+  /// In ru, this message translates to:
+  /// **'Координатный север'**
+  String get northGrid;
+
+  /// No description provided for @northMagnetic.
+  ///
+  /// In ru, this message translates to:
+  /// **'Магнитный север'**
+  String get northMagnetic;
+
+  /// No description provided for @detailVeryLow.
+  ///
+  /// In ru, this message translates to:
+  /// **'Очень низкий (1:4)'**
+  String get detailVeryLow;
+
+  /// No description provided for @detailLow.
+  ///
+  /// In ru, this message translates to:
+  /// **'Низкий (1:3)'**
+  String get detailLow;
+
+  /// No description provided for @detailMedium.
+  ///
+  /// In ru, this message translates to:
+  /// **'Средний (1:2)'**
+  String get detailMedium;
+
+  /// No description provided for @detailHigh.
+  ///
+  /// In ru, this message translates to:
+  /// **'Высокий (1:1.5, по умолчанию)'**
+  String get detailHigh;
+
+  /// No description provided for @detailVeryHigh.
+  ///
+  /// In ru, this message translates to:
+  /// **'Очень высокий (1:1)'**
+  String get detailVeryHigh;
+
+  /// No description provided for @statusSize.
+  ///
+  /// In ru, this message translates to:
+  /// **'Размер'**
+  String get statusSize;
+
+  /// No description provided for @sizeVerySmall.
+  ///
+  /// In ru, this message translates to:
+  /// **'Очень мелкий'**
+  String get sizeVerySmall;
+
+  /// No description provided for @sizeSmall.
+  ///
+  /// In ru, this message translates to:
+  /// **'Мелкий'**
+  String get sizeSmall;
+
+  /// No description provided for @sizeMedium.
+  ///
+  /// In ru, this message translates to:
+  /// **'Средний'**
+  String get sizeMedium;
+
+  /// No description provided for @sizeLarge.
+  ///
+  /// In ru, this message translates to:
+  /// **'Крупный'**
+  String get sizeLarge;
+
+  /// No description provided for @sizeVeryLarge.
+  ///
+  /// In ru, this message translates to:
+  /// **'Очень крупный'**
+  String get sizeVeryLarge;
+
+  /// No description provided for @statusOptions.
+  ///
+  /// In ru, this message translates to:
+  /// **'Опции'**
+  String get statusOptions;
+
+  /// No description provided for @colorLabel.
+  ///
+  /// In ru, this message translates to:
+  /// **'Цвет'**
+  String get colorLabel;
+
+  /// No description provided for @colorBefore.
+  ///
+  /// In ru, this message translates to:
+  /// **'Было'**
+  String get colorBefore;
+
+  /// No description provided for @colorAfter.
+  ///
+  /// In ru, this message translates to:
+  /// **'Стало'**
+  String get colorAfter;
+
+  /// No description provided for @opacityLabel.
+  ///
+  /// In ru, this message translates to:
+  /// **'Непрозрачность'**
+  String get opacityLabel;
+
+  /// No description provided for @resetAction.
+  ///
+  /// In ru, this message translates to:
+  /// **'Сбросить'**
+  String get resetAction;
+
+  /// No description provided for @okAction.
+  ///
+  /// In ru, this message translates to:
+  /// **'ОК'**
+  String get okAction;
+
+  /// No description provided for @mapCopyCoordinates.
+  ///
+  /// In ru, this message translates to:
+  /// **'Копировать координаты'**
+  String get mapCopyCoordinates;
+
+  /// No description provided for @mapCoordinatesCopied.
+  ///
+  /// In ru, this message translates to:
+  /// **'Координаты скопированы'**
+  String get mapCoordinatesCopied;
+
+  /// No description provided for @mapCreateMarker.
+  ///
+  /// In ru, this message translates to:
+  /// **'Создать метку'**
+  String get mapCreateMarker;
+
+  /// No description provided for @mapCenterHere.
+  ///
+  /// In ru, this message translates to:
+  /// **'Центрировать сюда'**
+  String get mapCenterHere;
+
+  /// No description provided for @longPressMapOnly.
+  ///
+  /// In ru, this message translates to:
+  /// **'Показать только карту'**
+  String get longPressMapOnly;
+
+  /// No description provided for @longPressTarget.
+  ///
+  /// In ru, this message translates to:
+  /// **'Задать цель/Убрать цель'**
+  String get longPressTarget;
+
+  /// No description provided for @longPressScreensaver.
+  ///
+  /// In ru, this message translates to:
+  /// **'Скринсейвер'**
+  String get longPressScreensaver;
+
+  /// No description provided for @longPressDetailUp.
+  ///
+  /// In ru, this message translates to:
+  /// **'Уровень детализации (+)'**
+  String get longPressDetailUp;
+
+  /// No description provided for @longPressDetailDown.
+  ///
+  /// In ru, this message translates to:
+  /// **'Уровень детализации (-)'**
+  String get longPressDetailDown;
+
+  /// No description provided for @longPressWaypoint.
+  ///
+  /// In ru, this message translates to:
+  /// **'Быстрая путевая точка'**
+  String get longPressWaypoint;
+
+  /// No description provided for @longPressPhoto.
+  ///
+  /// In ru, this message translates to:
+  /// **'Фототочка'**
+  String get longPressPhoto;
+
+  /// No description provided for @longPressAudio.
+  ///
+  /// In ru, this message translates to:
+  /// **'Аудиоточка'**
+  String get longPressAudio;
+
+  /// No description provided for @waypointRecording.
+  ///
+  /// In ru, this message translates to:
+  /// **'Запись аудио'**
+  String get waypointRecording;
+
+  /// No description provided for @waypointFinishRecording.
+  ///
+  /// In ru, this message translates to:
+  /// **'Сохранить запись'**
+  String get waypointFinishRecording;
+
+  /// No description provided for @waypointPlayAudio.
+  ///
+  /// In ru, this message translates to:
+  /// **'Воспроизвести запись'**
+  String get waypointPlayAudio;
+
+  /// No description provided for @waypointStopAudio.
+  ///
+  /// In ru, this message translates to:
+  /// **'Остановить воспроизведение'**
+  String get waypointStopAudio;
+
+  /// No description provided for @waypointCameraPermission.
+  ///
+  /// In ru, this message translates to:
+  /// **'Разрешите доступ к камере, чтобы снять фото для точки.'**
+  String get waypointCameraPermission;
+
+  /// No description provided for @waypointMicrophonePermission.
+  ///
+  /// In ru, this message translates to:
+  /// **'Разрешите доступ к микрофону, чтобы записать аудио для точки.'**
+  String get waypointMicrophonePermission;
+
+  /// No description provided for @waypointEditParameters.
+  ///
+  /// In ru, this message translates to:
+  /// **'Редактировать параметры'**
+  String get waypointEditParameters;
+
+  /// No description provided for @waypointPickGallery.
+  ///
+  /// In ru, this message translates to:
+  /// **'Выбрать из галереи'**
+  String get waypointPickGallery;
+
+  /// No description provided for @waypointDetachPhoto.
+  ///
+  /// In ru, this message translates to:
+  /// **'Убрать снимок из метки'**
+  String get waypointDetachPhoto;
+
+  /// No description provided for @waypointEditAudio.
+  ///
+  /// In ru, this message translates to:
+  /// **'Аудиозапись'**
+  String get waypointEditAudio;
+
+  /// No description provided for @waypointRecordAgain.
+  ///
+  /// In ru, this message translates to:
+  /// **'Записать аудио'**
+  String get waypointRecordAgain;
+
+  /// No description provided for @waypointDetachAudio.
+  ///
+  /// In ru, this message translates to:
+  /// **'Убрать аудио из метки'**
+  String get waypointDetachAudio;
+
+  /// No description provided for @waypointEditCourse.
+  ///
+  /// In ru, this message translates to:
+  /// **'Азимут (°)'**
+  String get waypointEditCourse;
+
+  /// No description provided for @waypointInvalidCourse.
+  ///
+  /// In ru, this message translates to:
+  /// **'Введите угол от 0 до 360°.'**
+  String get waypointInvalidCourse;
+
+  /// No description provided for @waypointPhotoImage.
+  ///
+  /// In ru, this message translates to:
+  /// **'Изображение'**
+  String get waypointPhotoImage;
+
+  /// No description provided for @waypointPhotoOpenFailed.
+  ///
+  /// In ru, this message translates to:
+  /// **'Не удалось открыть фотографию.'**
+  String get waypointPhotoOpenFailed;
+
+  /// No description provided for @waypointPhotoParent.
+  ///
+  /// In ru, this message translates to:
+  /// **'Открыть родительский файл меток'**
+  String get waypointPhotoParent;
+
+  /// No description provided for @waypointPhotoFailed.
+  ///
+  /// In ru, this message translates to:
+  /// **'Не удалось снять фото.'**
+  String get waypointPhotoFailed;
+
+  /// No description provided for @waypointPictureWriteFailed.
+  ///
+  /// In ru, this message translates to:
+  /// **'Фото сохранено в метке. Не удалось записать отдельный JPEG в папку «Изображения».'**
+  String get waypointPictureWriteFailed;
+
+  /// No description provided for @waypointAudioWriteFailed.
+  ///
+  /// In ru, this message translates to:
+  /// **'Аудиозапись сохранена в метке. Не удалось записать отдельный M4A в папку «Аудио».'**
+  String get waypointAudioWriteFailed;
+
+  /// No description provided for @waypointAudioFailed.
+  ///
+  /// In ru, this message translates to:
+  /// **'Не удалось сохранить запись.'**
+  String get waypointAudioFailed;
+
+  /// No description provided for @waypointPlaybackFailed.
+  ///
+  /// In ru, this message translates to:
+  /// **'Не удалось воспроизвести запись.'**
+  String get waypointPlaybackFailed;
+
+  /// No description provided for @screensaverExit.
+  ///
+  /// In ru, this message translates to:
+  /// **'Выйти из скринсейвера'**
+  String get screensaverExit;
+
+  /// No description provided for @englishMetersMiles.
+  ///
+  /// In ru, this message translates to:
+  /// **'Английский (м, mi, высота в метрах)'**
+  String get englishMetersMiles;
+
+  /// No description provided for @distanceImperial.
+  ///
+  /// In ru, this message translates to:
+  /// **'Имперский (фут, миля)'**
+  String get distanceImperial;
+
+  /// No description provided for @distanceNautical.
+  ///
+  /// In ru, this message translates to:
+  /// **'Морской (м, мор. миля)'**
+  String get distanceNautical;
+
+  /// No description provided for @apexInboxTitle.
+  ///
+  /// In ru, this message translates to:
+  /// **'Полученные файлы Apex'**
+  String get apexInboxTitle;
+
+  /// No description provided for @apexInboxBack.
+  ///
+  /// In ru, this message translates to:
+  /// **'Назад'**
+  String get apexInboxBack;
+
+  /// No description provided for @apexInboxRefresh.
+  ///
+  /// In ru, this message translates to:
+  /// **'Обновить'**
+  String get apexInboxRefresh;
+
+  /// No description provided for @apexInboxNoProjects.
+  ///
+  /// In ru, this message translates to:
+  /// **'Нет доступных личных проектов Apex.'**
+  String get apexInboxNoProjects;
+
+  /// No description provided for @apexInboxEmpty.
+  ///
+  /// In ru, this message translates to:
+  /// **'В этом проекте пока нет полученных файлов.'**
+  String get apexInboxEmpty;
+
+  /// No description provided for @apexInboxPartial.
+  ///
+  /// In ru, this message translates to:
+  /// **'Показана часть файлов проекта.'**
+  String get apexInboxPartial;
+
+  /// No description provided for @apexInboxReadError.
+  ///
+  /// In ru, this message translates to:
+  /// **'Не удалось загрузить список файлов Apex.'**
+  String get apexInboxReadError;
+
+  /// No description provided for @apexInboxImportError.
+  ///
+  /// In ru, this message translates to:
+  /// **'Не удалось импортировать файл Apex.'**
+  String get apexInboxImportError;
+
+  /// No description provided for @apexInboxSessionError.
+  ///
+  /// In ru, this message translates to:
+  /// **'Войдите в ту же учётную запись Apex.'**
+  String get apexInboxSessionError;
+
+  /// No description provided for @apexInboxImport.
+  ///
+  /// In ru, this message translates to:
+  /// **'Импортировать'**
+  String get apexInboxImport;
+
+  /// No description provided for @apexInboxImported.
+  ///
+  /// In ru, this message translates to:
+  /// **'Импортирован'**
+  String get apexInboxImported;
+
+  /// No description provided for @apexInboxAlreadyImported.
+  ///
+  /// In ru, this message translates to:
+  /// **'Уже импортирован'**
+  String get apexInboxAlreadyImported;
+}
+
+class _AppLocalizationsDelegate
+    extends LocalizationsDelegate<AppLocalizations> {
+  const _AppLocalizationsDelegate();
+
+  @override
+  Future<AppLocalizations> load(Locale locale) {
+    return SynchronousFuture<AppLocalizations>(lookupAppLocalizations(locale));
+  }
+
+  @override
+  bool isSupported(Locale locale) =>
+      <String>['en', 'ru'].contains(locale.languageCode);
+
+  @override
+  bool shouldReload(_AppLocalizationsDelegate old) => false;
+}
+
+AppLocalizations lookupAppLocalizations(Locale locale) {
+  // Lookup logic when only language code is specified.
+  switch (locale.languageCode) {
+    case 'en':
+      return AppLocalizationsEn();
+    case 'ru':
+      return AppLocalizationsRu();
+  }
+
+  throw FlutterError(
+    'AppLocalizations.delegate failed to load unsupported locale "$locale". This is likely '
+    'an issue with the localizations generation tool. Please file an issue '
+    'on GitHub with a reproducible sample app and the gen-l10n configuration '
+    'that was used.',
+  );
+}

@@ -72,7 +72,14 @@ void main() {
 
   test('setMetadata keeps what was entered and numbers an unnamed set', () {
     final m = setMetadata(
-      const WaypointData(colorValue: 0xFF112233, type: 'danger', comment: ' север ', note: '', website: '', keywords: 'a, b'),
+      const WaypointData(
+        colorValue: 0xFF112233,
+        type: 'danger',
+        comment: ' север ',
+        note: '',
+        website: '',
+        keywords: 'a, b',
+      ),
       const ['Набор точек 2'],
     ).entries;
     expect(m[LandmarkMetadata.nameKey], 'Набор точек 3');
@@ -153,7 +160,9 @@ void main() {
   });
 
   group('draftFeatures', () {
-    List<String> roles(List<Map<String, dynamic>> fs) => [for (final f in fs) (f['properties'] as Map)['role'] as String];
+    List<String> roles(List<Map<String, dynamic>> fs) => [
+      for (final f in fs) (f['properties'] as Map)['role'] as String,
+    ];
 
     test('nothing to draw, or a lone point', () {
       expect(LandmarkLayer.draftFeatures(null), isEmpty);
@@ -164,7 +173,12 @@ void main() {
 
     test('a route is a line through its points; only the last point is marked last', () {
       final fs = LandmarkLayer.draftFeatures(
-        RouteObject(waypoints: [WaypointObject(location: _loc(1, 2)), WaypointObject(location: _loc(3, 4))]),
+        RouteObject(
+          waypoints: [
+            WaypointObject(location: _loc(1, 2)),
+            WaypointObject(location: _loc(3, 4)),
+          ],
+        ),
       );
       expect(roles(fs), ['line', 'point', 'point']);
       expect((fs[0]['geometry'] as Map)['coordinates'], [
@@ -182,7 +196,12 @@ void main() {
 
     test('a set is points only', () {
       final fs = LandmarkLayer.draftFeatures(
-        SetObject(waypoints: [WaypointObject(location: _loc(1, 2)), WaypointObject(location: _loc(3, 4))]),
+        SetObject(
+          waypoints: [
+            WaypointObject(location: _loc(1, 2)),
+            WaypointObject(location: _loc(3, 4)),
+          ],
+        ),
       );
       expect(roles(fs), ['point', 'point']);
     });
@@ -220,7 +239,10 @@ void main() {
       );
       addTearDown(container.dispose);
       await tester.pumpWidget(
-        UncontrolledProviderScope(container: container, child: const MaterialApp(home: MapScreen())),
+        UncontrolledProviderScope(
+          container: container,
+          child: const MaterialApp(home: MapScreen()),
+        ),
       );
       await tester.pump();
       container.read(mapCrosshairProvider.notifier).set(const LatLng(48.5, 37.0));
@@ -263,6 +285,7 @@ void main() {
       await startArea(tester);
 
       await tester.tapAt(tester.getCenter(find.byType(MapLibreMap)));
+      await tester.pump(const Duration(milliseconds: 261));
       await tester.pump();
 
       expect(f.services.editMode.pointCount, 1);
@@ -312,7 +335,10 @@ void main() {
       expect(find.text('«Тропа» сохранено'), findsOneWidget);
     });
 
-    Future<ProviderContainer> pumpHost(WidgetTester tester, Future<void> Function(BuildContext, ProviderContainer) action) async {
+    Future<ProviderContainer> pumpHost(
+      WidgetTester tester,
+      Future<void> Function(BuildContext, ProviderContainer) action,
+    ) async {
       final container = ProviderContainer(
         overrides: [
           landmarkServicesProvider.overrideWithValue(f.services),
@@ -330,8 +356,7 @@ void main() {
             theme: AppTheme.light,
             home: Scaffold(
               body: Builder(
-                builder: (context) =>
-                    TextButton(onPressed: () => action(context, container), child: const Text('go')),
+                builder: (context) => TextButton(onPressed: () => action(context, container), child: const Text('go')),
               ),
             ),
           ),
@@ -450,6 +475,7 @@ void main() {
 
     Future<void> chooseNewMarker(WidgetTester tester, String title) async {
       await tester.tapAt(tester.getCenter(find.byType(MapLibreMap)));
+      await tester.pump(const Duration(milliseconds: 261));
       await tester.pumpAndSettle();
       await tester.tap(find.text('Новая метка...'));
       await tester.pumpAndSettle();
@@ -475,6 +501,7 @@ void main() {
 
       // Тап по прицелу — обычная карточка, а не точка.
       await tester.tapAt(tester.getCenter(find.byType(MapLibreMap)));
+      await tester.pump(const Duration(milliseconds: 261));
       await tester.pumpAndSettle();
       expect(f.services.editMode.pointCount, 0);
       expect(find.byKey(const Key('crosshair_menu_barrier')), findsOneWidget);
@@ -506,7 +533,10 @@ void main() {
       expect(find.byKey(const Key('waypoint_dialog_coords')), findsNothing);
       await tester.tap(find.byKey(const Key('waypoint_dialog_more')));
       await tester.pumpAndSettle();
-      expect(find.descendant(of: find.byKey(const Key('more_properties_sheet')), matching: find.text('Иконка')), findsNothing);
+      expect(
+        find.descendant(of: find.byKey(const Key('more_properties_sheet')), matching: find.text('Иконка')),
+        findsNothing,
+      );
       await tester.tap(find.byKey(const Key('more_properties_cancel')));
       await tester.pumpAndSettle();
       await tester.tap(find.byKey(const Key('waypoint_dialog_ok')));
@@ -564,7 +594,10 @@ void main() {
       await tester.pumpAndSettle();
       // «Ещё...» набора: иконка, цвет, стиль, комментарий, сайт, ключевые слова, описание.
       for (final title in ['Иконка', 'Цвет', 'Стиль', 'Комментарий', 'Сайт', 'Ключевые слова', 'Описание']) {
-        expect(find.descendant(of: find.byKey(const Key('more_properties_sheet')), matching: find.text(title)), findsOneWidget);
+        expect(
+          find.descendant(of: find.byKey(const Key('more_properties_sheet')), matching: find.text(title)),
+          findsOneWidget,
+        );
       }
       expect(find.text('Галерея'), findsNothing);
       await tester.tap(find.text('Сайт'));
@@ -642,6 +675,7 @@ void main() {
     testWidgets('«Новая метка» → «Область» starts drawing an area', (tester) async {
       await pumpMap(tester);
       await tester.tapAt(tester.getCenter(find.byType(MapLibreMap)));
+      await tester.pump(const Duration(milliseconds: 261));
       await tester.pumpAndSettle();
       await tester.tap(find.text('Новая метка...'));
       await tester.pumpAndSettle();

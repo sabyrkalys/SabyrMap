@@ -30,6 +30,9 @@ environment:
 dependencies:
   flutter:
     sdk: flutter
+  flutter_localizations:
+    sdk: flutter
+  intl: ^0.20.3
 
   # The following adds the Cupertino Icons font to your application.
   # Use with the CupertinoIcons class for iOS style icons.
@@ -55,6 +58,8 @@ dependencies:
   xml: ^7.0.1
   csv: ^8.0.0
   watcher: ^1.2.1
+  proj4dart: ^3.0.0
+  mgrs_dart: ^3.0.0
 
 dev_dependencies:
   flutter_test:
@@ -76,6 +81,7 @@ flutter:
   # The following line ensures that the Material Icons font is
   # included with your application, so that you can use the icons in
   # the material Icons class.
+  generate: true
   uses-material-design: true
 
   assets:

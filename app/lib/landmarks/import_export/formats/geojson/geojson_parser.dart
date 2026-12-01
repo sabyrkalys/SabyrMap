@@ -3,9 +3,11 @@ import 'dart:typed_data';
 
 import 'package:app/landmarks/import_export/formats/format_support.dart';
 import 'package:app/landmarks/import_export/import/import_options.dart';
+import 'package:app/landmarks/import_export/import/import_document.dart';
 import 'package:app/landmarks/import_export/registry/import_adapter.dart';
 import 'package:app/landmarks/import_export/utils/charset_detector.dart';
 import 'package:app/landmarks/models/landmark_file.dart';
+import 'package:app/landmarks/models/landmark_hierarchy.dart';
 
 /// Разбор GeoJSON: FeatureCollection, Feature или голая геометрия.
 ///
@@ -20,7 +22,17 @@ import 'package:app/landmarks/models/landmark_file.dart';
 class GeoJsonParser {
   const GeoJsonParser();
 
-  List<LandmarkObject> parse(Uint8List bytes, ImportOptions options, {WarningSink? onWarning}) {
+  static bool isDocument(Object? data) =>
+      data is Map<String, dynamic> &&
+      const {
+        'FeatureCollection', 'Feature', 'Point', 'MultiPoint', 'LineString',
+        'MultiLineString', 'Polygon', 'MultiPolygon', 'GeometryCollection',
+      }.contains(data['type']);
+
+  List<LandmarkObject> parse(Uint8List bytes, ImportOptions options, {WarningSink? onWarning}) =>
+      parseDocument(bytes, options, onWarning: onWarning).objects;
+
+  ImportDocument parseDocument(Uint8List bytes, ImportOptions options, {WarningSink? onWarning}) {
     final Object? json;
     try {
       json = jsonDecode(CharsetDetector.decode(bytes, charset: options.charset));
@@ -36,7 +48,32 @@ class GeoJsonParser {
       ],
     };
     final objects = <LandmarkObject>[];
+    final entries = <LandmarkTreeEntry>[];
+
+    List<LandmarkTreeEntry> read(
+      Map<String, dynamic> geometry, LandmarkMetadata metadata, int depth,
+    ) {
+      if (depth > 64) throw const FormatException('Слишком много уровней GeometryCollection');
+      if (geometry['type'] == 'GeometryCollection') {
+        return [
+          LandmarkTreeFolder(
+            name: metadata.name ?? 'Группа геометрий',
+            description: metadata.description,
+            children: [
+              for (final child in geometry['geometries'] as List<dynamic>? ?? const [])
+                ...read(child as Map<String, dynamic>, metadata, depth + 1),
+            ],
+          ),
+        ];
+      }
+      final start = objects.length;
+      final parsed = _geometry(geometry, metadata, options);
+      objects.addAll(parsed);
+      return List.generate(parsed.length, (i) => LandmarkTreeItem(start + i));
+    }
+
     for (final (i, feature) in features.indexed) {
+      final previousCount = objects.length;
       try {
         if (feature is! Map<String, dynamic>) throw const FormatException('feature is not an object');
         final properties = feature['properties'] is Map<String, dynamic>
@@ -44,21 +81,24 @@ class GeoJsonParser {
             : const <String, dynamic>{};
         final geometry = feature['geometry'];
         if (geometry is! Map<String, dynamic>) throw const FormatException('no geometry');
-        objects.addAll(_geometry(geometry, _metadata(properties), options, onWarning));
+        entries.addAll(read(geometry, _metadata(properties), 0));
       } on FormatException catch (e) {
+        objects.length = previousCount;
         onWarning?.call('Feature $i: ${e.message}, skipped');
       } on TypeError {
+        objects.length = previousCount;
         onWarning?.call('Feature $i: malformed coordinates, skipped');
       }
     }
-    return objects;
+    return ImportDocument(objects, tree: entries.any((entry) => entry is LandmarkTreeFolder)
+        ? LandmarkTreeFolder(children: entries)
+        : null);
   }
 
   List<LandmarkObject> _geometry(
     Map<String, dynamic> g,
     LandmarkMetadata metadata,
     ImportOptions options,
-    WarningSink? onWarning,
   ) {
     final coords = g['coordinates'];
     LandmarkLocation point(Object? p) {
@@ -97,10 +137,6 @@ class GeoJsonParser {
       'MultiPolygon' => [
         AreaObject(userMetadata: metadata, polygons: [for (final p in coords as List<dynamic>) polygon(p)]),
       ],
-      'GeometryCollection' => [
-        for (final child in g['geometries'] as List<dynamic>? ?? const [])
-          ..._geometry(child as Map<String, dynamic>, metadata, options, onWarning),
-      ],
       final type => throw FormatException('unsupported geometry "$type"'),
     };
   }
@@ -109,6 +145,7 @@ class GeoJsonParser {
     name: p['name']?.toString(),
     description: (p['description'] ?? p['desc'])?.toString(),
     comment: p['comment']?.toString(),
+    icon: (p['icon'] ?? p['marker-symbol'])?.toString(),
     color: switch (p['color']) {
       final int v when v >= 0 && v <= 0xFFFFFFFF => v,
       final String s => FormatSupport.parseHexColor(s),

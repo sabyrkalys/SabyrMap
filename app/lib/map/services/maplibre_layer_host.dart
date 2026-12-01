@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:io';
 
 import 'package:flutter/foundation.dart';
 import 'package:maplibre_gl/maplibre_gl.dart';
@@ -89,7 +90,19 @@ class MapLibreLayerHost implements MapLayerHost {
       );
 
   @override
-  Future<void> addStyleSource(String sourceId, Map<String, dynamic> source) {
+  Future<void> addStyleSource(String sourceId, Map<String, dynamic> source) async {
+    if (source['type'] == 'image') {
+      final corners = source['coordinates'] as List;
+      LatLng corner(int index) {
+        final pair = corners[index] as List;
+        return LatLng((pair[1] as num).toDouble(), (pair[0] as num).toDouble());
+      }
+      return _controller.addImageSource(
+        sourceId,
+        await File.fromUri(Uri.parse(source['url'] as String)).readAsBytes(),
+        LatLngQuad(topLeft: corner(0), topRight: corner(1), bottomRight: corner(2), bottomLeft: corner(3)),
+      );
+    }
     final json = typedSourceJson(source);
     return _controller.addSource(
       sourceId,
@@ -106,7 +119,7 @@ class MapLibreLayerHost implements MapLayerHost {
         ...source,
         if (source['tiles'] is List) 'tiles': [for (final t in source['tiles'] as List) t as String],
         if (source['bounds'] is List) 'bounds': [for (final b in source['bounds'] as List) (b as num).toDouble()],
-        for (final key in const ['minzoom', 'maxzoom'])
+        for (final key in const ['minzoom', 'maxzoom', 'tileSize'])
           if (source[key] is num) key: (source[key] as num).toDouble(),
       };
 

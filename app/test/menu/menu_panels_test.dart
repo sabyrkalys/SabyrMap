@@ -1,4 +1,3 @@
-
 import 'package:app/app/landmark_services_provider.dart';
 import 'package:app/compass/compass_screen.dart';
 import 'package:app/map/screens/available_maps_screen.dart';
@@ -28,11 +27,7 @@ class _MemoryStore implements MenuTogglesStore {
 var openedAllMarkers = 0;
 
 void main() {
-  Future<ProviderContainer> pumpPanel(
-    WidgetTester tester,
-    MenuTab tab, {
-    FakeLocationSource? locationSource,
-  }) async {
+  Future<ProviderContainer> pumpPanel(WidgetTester tester, MenuTab tab, {FakeLocationSource? locationSource}) async {
     tester.view.physicalSize = const Size(1080, 2400);
     tester.view.devicePixelRatio = 2.625;
     addTearDown(tester.view.reset);
@@ -50,7 +45,9 @@ void main() {
       UncontrolledProviderScope(
         container: container,
         child: MaterialApp(
-          home: Scaffold(body: Align(alignment: Alignment.bottomLeft, child: menuPanelFor(tab, arrowCenterX: 25))),
+          home: Scaffold(
+            body: Align(alignment: Alignment.bottomLeft, child: menuPanelFor(tab, arrowCenterX: 25)),
+          ),
         ),
       ),
     );
@@ -72,8 +69,14 @@ void main() {
   testWidgets('НАСТРОЙКИ content', (tester) async {
     await pumpPanel(tester, MenuTab.settings);
     expectTexts(['НАСТРОЙКИ', 'Скрыть кнопки меню', 'Блокировка экрана', 'Снимок экрана', 'Настройки', 'ОПЦИИ']);
-    await expand(tester, 'ОПЦИИ');
-    expectTexts(['Координатная сетка СК-42 (Гаусса-Крюгера)', 'Ночной режим', 'Координаты центра экрана']);
+    expectTexts(['Ночной режим', 'ИНФОРМЕРЫ', 'Координаты центра экрана']);
+    expect(find.text('Координатная сетка: СК-42 (Gauss-Kruger zones)'), findsNothing);
+    expect(find.text('Координатная сетка: Широта/Долгота (Град.)'), findsNothing);
+    expect(find.text('Круговая масштабная линейка'), findsOneWidget);
+    expect(
+      tester.getTopLeft(find.byType(Checkbox).first).dx,
+      lessThan(tester.getTopLeft(find.text('Ночной режим')).dx),
+    );
   });
 
   testWidgets('КАРТЫ content', (tester) async {
@@ -126,8 +129,8 @@ void main() {
     await expand(tester, 'ОПЦИИ');
 
     Checkbox checkboxOf(String label) => tester.widget<Checkbox>(
-          find.descendant(of: find.widgetWithText(InkWell, label), matching: find.byType(Checkbox)),
-        );
+      find.descendant(of: find.widgetWithText(InkWell, label), matching: find.byType(Checkbox)),
+    );
     expect(checkboxOf('Названия меток').value, isTrue);
 
     await tester.tap(find.text('Названия меток'));
@@ -146,8 +149,11 @@ void main() {
   testWidgets('«Компас» switch opens the compass screen and turns off after going back', (tester) async {
     await pumpPanel(tester, MenuTab.orientation);
     Switch compassSwitch() => tester.widget<Switch>(
-          find.descendant(of: find.byKey(const Key('compass_switch'), skipOffstage: false), matching: find.byType(Switch, skipOffstage: false)),
-        );
+      find.descendant(
+        of: find.byKey(const Key('compass_switch'), skipOffstage: false),
+        matching: find.byType(Switch, skipOffstage: false),
+      ),
+    );
 
     await tester.tap(find.byKey(const Key('compass_switch')));
     await tester.pumpAndSettle();
@@ -164,8 +170,8 @@ void main() {
     final locationSource = FakeLocationSource();
     final container = await pumpPanel(tester, MenuTab.positioning, locationSource: locationSource);
     Switch recordSwitch() => tester.widget<Switch>(
-          find.descendant(of: find.byKey(const Key('track_record_toggle')), matching: find.byType(Switch)),
-        );
+      find.descendant(of: find.byKey(const Key('track_record_toggle')), matching: find.byType(Switch)),
+    );
     expect(recordSwitch().value, isFalse);
 
     await tester.tap(find.byKey(const Key('track_record_toggle')));
@@ -201,4 +207,3 @@ void main() {
     expect(find.byType(LayersPanel), findsOneWidget);
   });
 }
-

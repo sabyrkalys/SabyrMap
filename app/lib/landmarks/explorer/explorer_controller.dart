@@ -165,15 +165,41 @@ class ExplorerController extends ChangeNotifier {
   static String viewModeKey(String folder) =>
       '${SettingsKeys.viewModePrefix}${sha1.convert(utf8.encode(p.normalize(folder))).toString().substring(0, 16)}';
 
+  /// Logical workspace folders stay visible without being created on disk.
+  List<String>? _virtualChildren(String folder) {
+    final place = _state.currentPlace;
+    if (place == null || place.kind != PlaceRootKind.mediaFiles) return null;
+    final root = p.normalize(place.path);
+    if (p.equals(folder, root)) return const ['maps', 'landmarks', 'icons', 'pictures', 'audio', 'logs', 'custom-types'];
+    if (p.equals(folder, p.join(root, 'maps'))) return const ['orthophoto', 'regions'];
+    if (p.equals(folder, p.join(root, 'landmarks'))) return const ['exports'];
+    final allowed = [
+      for (final name in const ['icons', 'pictures', 'audio', 'logs', 'custom-types']) p.join(root, name),
+      p.join(root, 'maps', 'orthophoto'),
+      p.join(root, 'maps', 'regions'),
+      p.join(root, 'landmarks', 'exports'),
+    ];
+    return allowed.any((path) => p.equals(path, folder)) ? const [] : null;
+  }
+
   Future<void> _load(String folder) async {
     final token = ++_loadToken;
     try {
-      if (!await _folders.folderExists(folder)) throw StateError('Folder does not exist: $folder');
-      final contents = await _folders.listContents(folder);
-      final index = _index;
-      final items = index != null && index.covers(folder) ? index.inFolder(folder) : await _reader.readAll(folder);
+      final virtual = _virtualChildren(folder);
+      final exists = await _folders.folderExists(folder);
+      if (!exists && virtual == null) throw StateError('Folder does not exist: $folder');
+      final paths = <String>{for (final name in virtual ?? const <String>[]) p.join(folder, name)};
+      final List<LandmarkItem> items;
+      if (exists) {
+        final contents = await _folders.listContents(folder);
+        paths.addAll(contents.folders);
+        final index = _index;
+        items = index != null && index.covers(folder) ? index.inFolder(folder) : await _reader.readAll(folder);
+      } else {
+        items = const [];
+      }
       if (token != _loadToken) return;
-      _allFolders = [for (final f in contents.folders) ExplorerFolderNode(path: f, name: p.basename(f))];
+      _allFolders = [for (final f in paths) ExplorerFolderNode(path: f, name: p.basename(f))];
       _allItems = items;
       _state = _state.copyWith(isLoading: false);
     } on Object catch (e) {

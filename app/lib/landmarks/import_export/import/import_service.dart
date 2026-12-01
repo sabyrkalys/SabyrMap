@@ -18,6 +18,7 @@ import 'package:app/landmarks/serialization/landmark_codec.dart';
 import 'package:app/landmarks/services/folder_service.dart';
 import 'package:app/landmarks/services/metadata_editor.dart';
 import 'package:app/landmarks/validation/validation_result.dart';
+import 'package:crypto/crypto.dart';
 import 'package:path/path.dart' as p;
 
 import 'import_options.dart';
@@ -47,6 +48,35 @@ class ImportService {
   final DateTime Function() _clock;
 
   static const sourceDigestKey = 'import_source_sha256';
+
+  Future<void> _collectionImports = Future.value();
+
+  /// Imports one collection per source digest in the chosen folder.
+  /// A repeated delivery can have a different transport name.
+  Future<({ImportResult result, String? existingPath})> importCollectionOnce(
+    ImportRequest request, {
+    required String collectionName,
+  }) {
+    final operation = _collectionImports.then((_) async {
+      final directory = request.options.folder ?? request.targetFolder;
+      final digest = sha256.convert(request.bytes).toString();
+      for (final path in await _repository.listIn(directory)) {
+        if (p.extension(path).toLowerCase() != '.ldk') continue;
+        try {
+          final content = (await _repository.load(path)).content;
+          if (content is LdkFileObject && content.technicalMetadata.entries[sourceDigestKey] == digest) {
+            return (result: const ImportResult(success: true), existingPath: path);
+          }
+        } on Exception {
+          // A missing or unreadable collection cannot satisfy a received import.
+        }
+      }
+      final result = await import(request, collectionName: collectionName, sourceDigest: digest);
+      return (result: result, existingPath: null);
+    });
+    _collectionImports = operation.then<void>((_) {}, onError: (Object _, StackTrace _) {});
+    return operation;
+  }
 
   /// Импортирует [request]. Файл, который не удалось разобрать, — неудача;
   /// отдельные непрочитанные или неверные объекты — предупреждения.

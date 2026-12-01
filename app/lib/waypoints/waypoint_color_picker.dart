@@ -1,5 +1,7 @@
 import 'package:flutter/material.dart';
 
+import '../l10n/app_localizations.dart';
+
 const Color _accent = Color(0xFF00A38E);
 const Color _textColor = Color(0xFF212121);
 const Color _frame = Color(0xFF5A4A6A);
@@ -30,10 +32,22 @@ Future<WaypointColorPick?> showWaypointColorPicker(BuildContext context, Color i
       builder: (_) => _ColorDialog(initial: initial),
     );
 
+Future<WaypointColorPick?> showMapColorPicker(
+  BuildContext context, {
+  required Color initial,
+  required String title,
+  required AppLocalizations labels,
+}) => showDialog<WaypointColorPick>(
+  context: context,
+  builder: (_) => _ColorDialog(initial: initial, labels: labels, title: title),
+);
+
 class _ColorDialog extends StatefulWidget {
-  const _ColorDialog({required this.initial});
+  const _ColorDialog({required this.initial, this.labels, this.title});
 
   final Color initial;
+  final AppLocalizations? labels;
+  final String? title;
 
   @override
   State<_ColorDialog> createState() => _ColorDialogState();
@@ -63,23 +77,27 @@ class _ColorDialogState extends State<_ColorDialog> {
   @override
   Widget build(BuildContext context) {
     final width = MediaQuery.sizeOf(context).width;
+    final labels = widget.labels;
+    final dialogWidth = labels == null ? width * 0.9 : (width * 0.86).clamp(0.0, 548.0);
+    final compact = labels != null && MediaQuery.sizeOf(context).height < 500;
+    void apply(Color color) => Navigator.of(context).pop((reset: false, color: color));
     const buttonStyle = TextStyle(fontWeight: FontWeight.w600);
     final percent = (_color.a * 100).round();
     // AlertDialog measures its content's intrinsic size, which a LayoutBuilder
     // cannot give, so the sizes come from the screen width.
-    final full = width * 0.9 - 40;
+    final full = dialogWidth - 40;
     final hueWidth = full * 0.12;
     final gap = full * 0.035;
     final planeWidth = full - hueWidth - gap;
-    final planeHeight = planeWidth * 0.56;
+    final planeHeight = labels == null ? planeWidth * 0.56 : (planeWidth * 0.32).clamp(76.0, compact ? 96.0 : 144.0);
     return AlertDialog(
-      key: const Key('waypoint_color_picker'),
+      key: Key(labels == null ? 'waypoint_color_picker' : 'map_color_dialog'),
       backgroundColor: Colors.white,
       surfaceTintColor: Colors.transparent,
       elevation: 12,
       shadowColor: Colors.black.withValues(alpha: 0.15),
       shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
-      insetPadding: EdgeInsets.symmetric(horizontal: width * 0.05, vertical: 24),
+      insetPadding: EdgeInsets.symmetric(horizontal: (width - dialogWidth) / 2, vertical: compact ? 12 : 24),
       contentPadding: const EdgeInsets.fromLTRB(20, 20, 20, 0),
       actionsPadding: const EdgeInsets.fromLTRB(12, 0, 12, 8),
       scrollable: true,
@@ -89,11 +107,11 @@ class _ColorDialogState extends State<_ColorDialog> {
           mainAxisSize: MainAxisSize.min,
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
-            const Text(
-              'Цвет',
-              style: TextStyle(fontSize: 22, fontWeight: FontWeight.w500, color: _textColor),
+            Text(
+              widget.title ?? 'Цвет',
+              style: const TextStyle(fontSize: 22, fontWeight: FontWeight.w500, color: _textColor),
             ),
-            const SizedBox(height: 24),
+            SizedBox(height: labels == null ? 24 : 16),
             SizedBox(
               height: planeHeight,
               child: Row(
@@ -112,24 +130,33 @@ class _ColorDialogState extends State<_ColorDialog> {
               ),
             ),
             SizedBox(height: gap),
-            Row(
-              children: [
-                _preview(const Key('waypoint_color_picker_new'), _color, planeWidth * 0.48),
-                SizedBox(width: planeWidth * 0.04),
-                GestureDetector(
-                  // The old colour: tapping it goes back to it.
-                  onTap: () => _setColor(widget.initial),
-                  child: _preview(const Key('waypoint_color_picker_old'), widget.initial, planeWidth * 0.48),
-                ),
-              ],
-            ),
-            const SizedBox(height: 24),
-            _presets(full),
-            const SizedBox(height: 28),
+            if (labels != null)
+              Row(
+                children: [
+                  Expanded(child: _colorPreview(labels.colorBefore, widget.initial, const Key('map_color_before'))),
+                  const SizedBox(width: 8),
+                  Expanded(child: _colorPreview(labels.colorAfter, _color, const Key('map_color_after'))),
+                ],
+              )
+            else
+              Row(
+                children: [
+                  _preview(const Key('waypoint_color_picker_new'), _color, planeWidth * 0.48),
+                  SizedBox(width: planeWidth * 0.04),
+                  GestureDetector(
+                    // The old colour: tapping it goes back to it.
+                    onTap: () => _setColor(widget.initial),
+                    child: _preview(const Key('waypoint_color_picker_old'), widget.initial, planeWidth * 0.48),
+                  ),
+                ],
+              ),
+            SizedBox(height: labels == null ? 24 : 12),
+            _presets(full, onApply: labels == null ? null : apply),
+            SizedBox(height: labels == null ? 28 : 16),
             Padding(
               padding: const EdgeInsets.only(left: 12),
               child: Text(
-                '$percent % непрозрачн.',
+                labels == null ? '$percent % непрозрачн.' : '$percent% ${labels.opacityLabel}',
                 key: const Key('waypoint_color_picker_opacity_label'),
                 style: const TextStyle(fontSize: 15, color: Color(0xFF757575)),
               ),
@@ -155,19 +182,19 @@ class _ColorDialogState extends State<_ColorDialog> {
               key: const Key('waypoint_color_picker_reset_button'),
               onPressed: () => Navigator.of(context).pop((reset: true, color: widget.initial)),
               style: TextButton.styleFrom(foregroundColor: _accent),
-              child: const Text('СБРОСИТЬ', style: buttonStyle),
+              child: Text(labels?.resetAction ?? 'СБРОСИТЬ', style: buttonStyle),
             ),
             const Spacer(),
             TextButton(
               onPressed: () => Navigator.of(context).pop(),
               style: TextButton.styleFrom(foregroundColor: _accent),
-              child: const Text('ОТМЕНА', style: buttonStyle),
+              child: Text(labels?.cancel ?? 'ОТМЕНА', style: buttonStyle),
             ),
             TextButton(
               key: const Key('waypoint_color_picker_select_button'),
-              onPressed: () => Navigator.of(context).pop((reset: false, color: _color)),
+              onPressed: () => apply(_color),
               style: TextButton.styleFrom(foregroundColor: _accent),
-              child: const Text('OK', style: buttonStyle),
+              child: Text(labels?.okAction ?? 'OK', style: buttonStyle),
             ),
           ],
         ),
@@ -175,20 +202,29 @@ class _ColorDialogState extends State<_ColorDialog> {
     );
   }
 
-  Widget _preview(Key key, Color color, double width) => Container(
+  Widget _preview(Key key, Color color, double width, {double height = 44}) => Container(
     key: key,
     width: width,
-    height: 44,
+    height: height,
     decoration: BoxDecoration(
       color: color,
       border: Border.all(color: _frame, width: 0.8),
     ),
   );
 
-  Widget _presets(double full) {
+  Widget _colorPreview(String label, Color color, Key key) => Column(
+    crossAxisAlignment: CrossAxisAlignment.start,
+    children: [
+      Text(label, style: Theme.of(context).textTheme.labelMedium),
+      const SizedBox(height: 4),
+      SizedBox(width: double.infinity, child: _preview(key, color, double.infinity, height: 26)),
+    ],
+  );
+
+  Widget _presets(double full, {ValueChanged<Color>? onApply}) {
     const columns = 6;
-    final tileWidth = full / (columns + (columns - 1) * 0.45);
-    final spacing = tileWidth * 0.45;
+    final tileWidth = onApply == null ? full / (columns + (columns - 1) * 0.45) : 38.0;
+    final spacing = onApply == null ? tileWidth * 0.45 : 8.0;
     return Wrap(
       spacing: spacing,
       runSpacing: tileWidth * 0.3,
@@ -201,7 +237,15 @@ class _ColorDialogState extends State<_ColorDialog> {
             borderRadius: BorderRadius.circular(3),
             child: InkWell(
               borderRadius: BorderRadius.circular(3),
-              onTap: () => _setColor(color.withAlpha(_color.alpha8)),
+              onTap: () {
+                final preset = color.withAlpha(_color.alpha8);
+                if (onApply == null) {
+                  _setColor(preset);
+                } else {
+                  onApply(preset);
+                }
+              },
+              onLongPress: onApply == null ? null : () => _setColor(color.withAlpha(_color.alpha8)),
               child: SizedBox(
                 width: tileWidth,
                 height: tileWidth * 0.88,

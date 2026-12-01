@@ -1,10 +1,11 @@
 import 'package:app/mediafile/mediafile_folder_service.dart';
+import 'package:app/storage/storage_paths.dart';
 import 'package:file/memory.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 void main() {
   group('MediaFileFolderService', () {
-    test('creates the folder when missing and returns an empty list', () async {
+    test('does not create a missing folder when listing', () async {
       final fs = MemoryFileSystem();
       final service = MediaFileFolderService(
         subfolder: 'custom-types',
@@ -15,7 +16,22 @@ void main() {
       final result = await service.list();
 
       expect(result, isEmpty);
-      expect(fs.directory('/base/mediafile/custom-types').existsSync(), isTrue);
+      expect(fs.directory('/base/mediafile/custom-types').existsSync(), isFalse);
+      expect(await service.listDirectories(), isEmpty);
+      await service.deleteDirectory('missing');
+      expect(fs.directory('/base/mediafile/custom-types').existsSync(), isFalse);
+    });
+
+    test('uses the configured workspace root for this folder and its children', () async {
+      final fs = MemoryFileSystem();
+      final service = MediaFileFolderService(
+        subfolder: 'maps',
+        fileSystem: fs,
+        paths: () async => StoragePaths.forRoot('/workspace'),
+      );
+      expect(await service.path(), '/workspace/maps');
+      expect(await service.child('orthophoto').path(), '/workspace/maps/orthophoto');
+      expect(fs.directory('/workspace').existsSync(), isFalse);
     });
 
     test('lists files with name and size, sorted by filename', () async {

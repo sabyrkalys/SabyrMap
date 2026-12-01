@@ -181,20 +181,99 @@ class MenuCheckboxItem extends StatelessWidget {
   }
 }
 
+/// Compact checkbox row used by the settings menu.
+class ReferenceCheckboxItem extends StatelessWidget {
+  const ReferenceCheckboxItem({
+    super.key,
+    required this.label,
+    required this.value,
+    this.onChanged,
+    this.showGear = false,
+    this.onSettings,
+    this.subtitle,
+  });
+
+  final String label;
+  final bool value;
+  final ValueChanged<bool>? onChanged;
+  final bool showGear;
+  final VoidCallback? onSettings;
+  final String? subtitle;
+
+  @override
+  Widget build(BuildContext context) {
+    final change = onChanged;
+    final style = change == null ? AppTextStyles.menuItemDisabled(context) : AppTextStyles.menuItem(context);
+    return InkWell(
+      onTap: change == null ? null : () => change(!value),
+      child: ConstrainedBox(
+        constraints: const BoxConstraints(minHeight: 48),
+        child: Padding(
+          padding: const EdgeInsets.only(left: 8, right: 12),
+          child: Row(
+            children: [
+              SizedBox(
+                width: 40,
+                child: Checkbox(
+                  value: value,
+                  onChanged: change == null ? null : (v) => change(v ?? false),
+                  visualDensity: VisualDensity.compact,
+                ),
+              ),
+              Expanded(
+                child: Padding(
+                  padding: const EdgeInsets.symmetric(vertical: 6),
+                  child: Column(
+                    mainAxisSize: MainAxisSize.min,
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(label, style: style),
+                      if (subtitle != null)
+                        Text(subtitle!, style: style.copyWith(fontSize: 12, color: const Color(0xFF757575))),
+                    ],
+                  ),
+                ),
+              ),
+              if (onSettings != null)
+                IconButton(
+                  key: const Key('quick_option_settings'),
+                  icon: const Icon(Icons.settings, size: 21, color: Color(0xFFB0B0B0)),
+                  onPressed: onSettings,
+                )
+              else if (showGear)
+                const Icon(Icons.settings, size: 21, color: Color(0xFFB0B0B0)),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+}
+
 /// Collapsible section: an upper-case title with a gear icon; tapping the
 /// header shows or hides [children]. Starts collapsed.
 class MenuSection extends StatefulWidget {
-  const MenuSection({super.key, required this.title, required this.children});
+  const MenuSection({
+    super.key,
+    required this.title,
+    required this.children,
+    this.initiallyExpanded = false,
+    this.referenceStyle = false,
+    this.onSettings,
+  });
 
   final String title;
   final List<Widget> children;
+  final bool initiallyExpanded;
+  final bool referenceStyle;
+  final VoidCallback? onSettings;
 
   @override
   State<MenuSection> createState() => _MenuSectionState();
 }
 
 class _MenuSectionState extends State<MenuSection> {
-  bool _expanded = false;
+  late bool _expanded = widget.initiallyExpanded;
 
   @override
   Widget build(BuildContext context) {
@@ -211,8 +290,28 @@ class _MenuSectionState extends State<MenuSection> {
               padding: const EdgeInsets.symmetric(horizontal: _horizontalPadding),
               child: Row(
                 children: [
-                  Expanded(child: Text(widget.title, style: style)),
-                  AppIcon(AppIcons.gear, size: _iconSize, color: style.color),
+                  if (widget.referenceStyle) ...[
+                    Text(widget.title, style: style),
+                    const SizedBox(width: 8),
+                    const Expanded(child: Divider(color: Color(0xFFDADCE0), thickness: 0.5)),
+                    if (widget.title == 'ОПЦИИ') ...[
+                      const SizedBox(width: 8),
+                      if (widget.onSettings != null)
+                        IconButton(
+                          key: Key('menu_section_settings_${widget.title}'),
+                          tooltip: 'Настройки',
+                          padding: EdgeInsets.zero,
+                          constraints: const BoxConstraints(minWidth: 40, minHeight: 40),
+                          onPressed: widget.onSettings,
+                          icon: AppIcon(AppIcons.gear, size: _iconSize, color: style.color),
+                        )
+                      else
+                        AppIcon(AppIcons.gear, size: _iconSize, color: style.color),
+                    ],
+                  ] else ...[
+                    Expanded(child: Text(widget.title, style: style)),
+                    AppIcon(AppIcons.gear, size: _iconSize, color: style.color),
+                  ],
                 ],
               ),
             ),
