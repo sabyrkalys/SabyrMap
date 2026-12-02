@@ -54,6 +54,9 @@ class EditModeController extends ChangeNotifier {
   Future<void> Function(LandmarkObject)? _customSave;
   final List<LandmarkObject> _undo = [];
   final List<LandmarkObject> _redo = [];
+  Future<String?>? _pendingSave;
+
+  bool get isSaving => _pendingSave != null;
 
   EditModeState get state => _state;
   bool get canUndo => _undo.isNotEmpty;
@@ -141,7 +144,9 @@ class EditModeController extends ChangeNotifier {
   /// новый объект сохраняется новым файлом. Возвращает путь файла (null —
   /// режим не открыт). Ошибка записи оставляет режим открытым; новый
   /// объект без [minPoints] — [StateError].
-  Future<String?> saveAndClose() async {
+  Future<String?> saveAndClose() => _pendingSave ??= _saveAndClose().whenComplete(() => _pendingSave = null);
+
+  Future<String?> _saveAndClose() async {
     final target = _state.target;
     if (target == null) return null;
     String? path = target.filePath;

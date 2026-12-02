@@ -53,11 +53,7 @@ Future<void> openNewMarker(
     final data = await dialog;
     if (data == null) return;
     final services = container.read(landmarkServicesProvider);
-    if (services.editMode.state.target != null) {
-      if (!context.mounted) return;
-      await cancelDrawing(context, services);
-      if (services.editMode.state.target != null) return;
-    }
+    if (!context.mounted || !await allowDrawingReplacement(context, services)) return;
     final folders = container.read(markerGroupFoldersProvider);
     container.read(crosshairMenuOpenProvider.notifier).close();
     services.editMode.startNew(
@@ -66,6 +62,7 @@ Future<void> openNewMarker(
       metadata: setMetadata(data, services.index.byType(pointsType).map((i) => i.name), type: pointsType),
     );
     onDrawingStarted?.call();
+    if (pointsType == LandmarkType.area) await rememberShapeChoices(data, type: pointsType);
     return;
   }
   // Круг и текст: диалог — от навигатора, а не от меню, которое сейчас
@@ -187,6 +184,7 @@ String nextDrawingName(LandmarkType type, Iterable<String> existingNames) {
 /// сообщение).
 Future<String?> finishDrawing(BuildContext context, LandmarkServices services) async {
   final editMode = services.editMode;
+  if (editMode.isSaving) return null;
   final target = editMode.state.target;
   if (target == null || !editMode.canFinish) return null;
   final messenger = ScaffoldMessenger.of(context);
@@ -216,7 +214,10 @@ Future<String?> _save(EditModeController editMode, ScaffoldMessengerState messen
 /// Крестик на панели: с точками — после подтверждения, без них — сразу.
 Future<void> cancelDrawing(BuildContext context, LandmarkServices services) async {
   final editMode = services.editMode;
-  if (editMode.pointCount > 0) {
+  if (editMode.isSaving) return;
+  final target = editMode.state.target;
+  if (target == null) return;
+  if (editMode.pointCount > 0 || target.isDirty) {
     final confirmed = await showDialog<bool>(
       context: context,
       builder: (context) => AlertDialog(
@@ -232,9 +233,16 @@ Future<void> cancelDrawing(BuildContext context, LandmarkServices services) asyn
         ],
       ),
     );
-    if (confirmed != true) return;
+    if (confirmed != true || editMode.state.target != target) return;
   }
   editMode.close();
+}
+
+/// Keep an active contour until the user explicitly agrees to replace it.
+Future<bool> allowDrawingReplacement(BuildContext context, LandmarkServices services) async {
+  if (services.editMode.state.target == null) return true;
+  await cancelDrawing(context, services);
+  return context.mounted && services.editMode.state.target == null;
 }
 
 class _NameDialog extends StatefulWidget {

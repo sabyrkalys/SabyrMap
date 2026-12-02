@@ -1,9 +1,12 @@
 import 'dart:io';
 
+import 'package:app/app/landmark_services_provider.dart';
+import 'package:app/explorer/explorer_providers.dart';
 import 'package:app/explorer/item_menu/item_actions.dart';
 import 'package:app/explorer/landmark_item_card.dart';
 import 'package:app/explorer/local_landmarks_screen.dart';
-import 'package:app/landmarks/models/landmark_type.dart';
+import 'package:app/landmarks/models/landmark_file.dart';
+import 'package:app/theme/app_theme.dart';
 import 'package:app/map/map_target.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -121,6 +124,43 @@ void main() {
     expect(find.text('Контур разомкнут'), findsOneWidget);
     await openMenu(tester, LandmarkType.area);
     expectLabels(['Замкнуть контур']);
+    await h.dispose(tester);
+  });
+
+  testWidgets('opening another area preserves a draft until replacing it is confirmed', (tester) async {
+    await start(tester);
+    // Use the real theme for the confirmation dialog as well as the menu.
+    await tester.pumpWidget(const SizedBox());
+    await tester.pump();
+    await tester.pumpWidget(
+      ProviderScope(
+        overrides: [
+          landmarkServicesProvider.overrideWithValue(h.f.services),
+          storageInfoProvider.overrideWithValue(const FakeStorageInfo()),
+        ],
+        child: MaterialApp(
+          theme: AppTheme.light,
+          home: LocalLandmarksScreen(initialFolder: h.f.paths.landmarks),
+        ),
+      ),
+    );
+    await h.settle(tester);
+    final mode = h.f.services.editMode;
+    mode.startNew(LandmarkType.area, folder: h.f.paths.importDefault);
+    mode.addPoint(const LandmarkLocation(latitude: 1, longitude: 2));
+    final draft = mode.state.target;
+    await openMenu(tester, LandmarkType.area);
+    await pick(tester, 'area_tools');
+    expect(find.text('Закрыть без сохранения?'), findsOneWidget);
+    await tester.tap(find.text('Рисовать дальше'));
+    await tester.pumpAndSettle();
+    expect(mode.state.target, same(draft));
+    await openMenu(tester, LandmarkType.area);
+    await pick(tester, 'area_tools');
+    await tester.tap(find.byKey(const Key('drawing_discard')));
+    await h.settle(tester);
+    expect(mode.state.target!.filePath, paths[LandmarkType.area]);
+    expect(mode.state.target!.isNew, isFalse);
     await h.dispose(tester);
   });
 

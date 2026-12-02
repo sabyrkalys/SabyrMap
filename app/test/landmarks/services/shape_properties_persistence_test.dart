@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:app/explorer/ldk/ldk_editor.dart';
 import 'package:app/landmarks/models/landmark_file.dart';
 import 'package:app/landmarks/models/shape_style.dart';
@@ -17,6 +19,39 @@ void main() {
   const b = LandmarkLocation(latitude: 48.01, longitude: 37);
   const c = LandmarkLocation(latitude: 48, longitude: 37.01);
   const d = LandmarkLocation(latitude: 48.01, longitude: 37.01);
+
+  test('concurrent contour saves share one write and a failed save can be retried', () async {
+    final mode = fixture.services.editMode;
+    final pending = Completer<void>();
+    var calls = 0;
+    mode.editObject(
+      const AreaObject(
+        polygons: [
+          AreaPolygon(outline: [a, b, c]),
+        ],
+      ),
+      path: 'collection.ldk::0',
+      save: (_) async {
+        calls++;
+        if (calls == 1) await pending.future;
+      },
+    );
+    mode.addPoint(d);
+    final draft = mode.state.target;
+    final first = mode.saveAndClose();
+    expect(mode.saveAndClose(), same(first));
+    expect(mode.isSaving, isTrue);
+    expect(calls, 1);
+    final failed = expectLater(first, throwsStateError);
+    pending.completeError(StateError('Test write failure'));
+    await failed;
+    expect(mode.isSaving, isFalse);
+    expect(mode.state.target, same(draft));
+    await mode.saveAndClose();
+    expect(calls, 2);
+    expect(mode.state.target, isNull);
+    expect(mode.isSaving, isFalse);
+  });
 
   test('circle parameters round-trip with style, alpha, comment and unrelated metadata', () async {
     final old = CircleObject(

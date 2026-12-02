@@ -91,6 +91,7 @@ abstract final class LandmarkFeatures {
             'text': text,
             'text_anchor': ShapeStyle.fromMetadata(object.userMetadata).anchor,
             'text_point': ShapeStyle.fromMetadata(object.userMetadata).showsPoint,
+            'text_default_name': ShapeStyle.fromMetadata(object.userMetadata).placement == TextPlacement.defaults,
             if (object.userMetadata.entries[TextObject.textSizeKey] case final num size) 'text_size': size,
             if (object.userMetadata.entries[TextObject.rotationKey] case final num rotation) 'rotation': rotation,
           }),

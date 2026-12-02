@@ -4,6 +4,7 @@ import 'package:app/landmarks/map_data/landmark_features.dart';
 import 'package:app/landmarks/models/landmark_file.dart';
 import 'package:app/landmarks/models/shape_style.dart';
 import 'package:app/landmarks/services/metadata_editor.dart';
+import 'package:app/landmarks/services/shape_defaults.dart';
 import 'package:app/map/drawing/shape_dialogs.dart';
 import 'package:app/theme/app_text_scaler.dart';
 import 'package:app/theme/app_theme.dart';
@@ -17,6 +18,35 @@ import 'package:shared_preferences/shared_preferences.dart';
 
 void main() {
   setUp(() => SharedPreferences.setMockInitialValues({}));
+
+  test('circle and area choices preserve the text style, and text choices preserve the radius and fill', () async {
+    await rememberShapeChoices(
+      const WaypointData(shapeStyle: ShapeStyle(placement: TextPlacement.left)),
+      type: LandmarkType.text,
+    );
+    await rememberShapeChoices(
+      const WaypointData(radiusMeters: 3000, radiusInKilometres: true, shapeStyle: ShapeStyle(fill: ShapeFill.solid)),
+      type: LandmarkType.circle,
+    );
+    var remembered = await ShapeDefaultsStore.load();
+    expect(remembered.style.placement, TextPlacement.left);
+    expect(remembered.style.fill, ShapeFill.solid);
+    await rememberShapeChoices(const WaypointData(shapeStyle: ShapeStyle()), type: LandmarkType.area);
+    remembered = await ShapeDefaultsStore.load();
+    expect(remembered.style.placement, TextPlacement.left);
+    expect(remembered.style.fill, ShapeFill.outlined);
+    await rememberShapeChoices(
+      const WaypointData(
+        shapeStyle: ShapeStyle(placement: TextPlacement.right, fill: ShapeFill.solid),
+      ),
+      type: LandmarkType.text,
+    );
+    remembered = await ShapeDefaultsStore.load();
+    expect(remembered.style.fill, ShapeFill.outlined);
+    expect(remembered.style.placement, TextPlacement.right);
+    expect(remembered.radiusMeters, 3000);
+    expect(remembered.kilometres, isTrue);
+  });
   setUpAll(() async {
     final fonts = FontLoader('Roboto')..addFont(rootBundle.load('assets/fonts/Roboto-Regular.ttf'));
     await fonts.load();

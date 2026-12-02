@@ -28,6 +28,7 @@ import '../descriptors/detail_field.dart';
 import '../dialogs/color_picker_sheet.dart';
 import '../dialogs/landmark_properties_dialog.dart';
 import '../../map/drawing/shape_dialogs.dart';
+import '../../map/drawing/drawing_actions.dart';
 import '../export/landmark_export_flow.dart';
 import '../../dialogs/confirm_dialog.dart';
 import '../../landmarks/drafts/metadata_patch.dart';
@@ -453,6 +454,8 @@ class _LandmarkDetailsScreenState extends ConsumerState<LandmarkDetailsScreen> {
           actions: [
             if (entry is LandmarkTreeItem && object is AreaObject)
               _action('area_tools', 'Управление метками', Icons.edit_location_alt_outlined, (c) async {
+                if (!await allowDrawingReplacement(c, _services)) return;
+                if (!c.mounted) return;
                 _services.editMode.editObject(
                   object,
                   path: LandmarkItem.nestedPath(editor.path, entry.index),

@@ -18,6 +18,7 @@ class AreaPanel extends StatelessWidget {
     required this.onFinish,
     this.saving = false,
     this.newArea = true,
+    this.name,
     this.units = const UnitSettings(),
   });
 
@@ -31,6 +32,7 @@ class AreaPanel extends StatelessWidget {
   final VoidCallback onFinish;
   final bool saving;
   final bool newArea;
+  final String? name;
   final UnitSettings units;
 
   Widget _button(String key, IconData icon, String title, VoidCallback? action) => Expanded(
@@ -81,11 +83,11 @@ class AreaPanel extends StatelessWidget {
                 const SizedBox(width: 6),
                 const Icon(Icons.flag, size: 22, color: Color(0xFF333333)),
                 const SizedBox(width: 4),
-                const Expanded(
+                Expanded(
                   child: Text(
-                    'Управление метками',
+                    name == null || name!.trim().isEmpty ? 'Управление метками' : 'Управление метками · $name',
                     overflow: TextOverflow.ellipsis,
-                    style: TextStyle(
+                    style: const TextStyle(
                       fontSize: 18 / AppTextScaler.factor,
                       fontStyle: FontStyle.italic,
                       color: Color(0xFF333333),

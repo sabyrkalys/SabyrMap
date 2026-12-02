@@ -2,6 +2,7 @@ import 'dart:typed_data';
 
 import 'package:app/landmarks/map_data/landmark_features.dart';
 import 'package:app/landmarks/models/landmark_file.dart';
+import 'package:app/landmarks/models/shape_style.dart';
 import 'package:app/map/landmark_layer.dart';
 import 'package:app/settings/settings_model.dart';
 import 'package:app/waypoints/waypoint_types.dart';
@@ -12,6 +13,31 @@ LandmarkLocation _loc(double lat, double lon) => LandmarkLocation(latitude: lat,
 Map<String, dynamic> _props(Map<String, dynamic> feature) => feature['properties'] as Map<String, dynamic>;
 
 void main() {
+  test('default text names follow the names switch; explicit names and location points remain', () {
+    final features = [
+      for (final placement in TextPlacement.values)
+        ...LandmarkFeatures.of(
+          '/${placement.name}.lbl',
+          TextObject(
+            location: _loc(1, 2),
+            text: placement.name,
+            userMetadata: LandmarkMetadata(entries: {'style': ShapeStyle(placement: placement).encode()}),
+          ),
+        ),
+    ];
+    for (final enabled in [false, true, false]) {
+      final result = LandmarkLayer.prepare(features, (_, _) => null, showNames: enabled);
+      final names = result.features.where((f) => _props(f)['role'] == 'label').map((f) => _props(f)['text']);
+      expect(
+        names,
+        enabled
+            ? ['defaults', 'locationName', 'centered', 'right', 'left']
+            : ['locationName', 'centered', 'right', 'left'],
+      );
+      expect(result.features.where((f) => _props(f)['role'] == 'point').length, 3);
+      expect(result.paths.length, result.features.length);
+    }
+  });
   test('the configured color and opacity apply to unstyled points, fills and lines', () {
     (String, double) style(String role, {String? kind, String? color}) =>
         LandmarkLayer.paintStyle({'role': role, 'kind': kind, 'color': color}, 0x8042AD1B);

@@ -7,6 +7,7 @@ import 'package:app/landmarks/models/landmark_file.dart';
 import 'package:app/landmarks/explorer/listing/landmark_item.dart';
 import 'package:app/landmarks/models/landmark_hierarchy.dart';
 import 'package:app/map/map_focus.dart';
+import 'package:app/theme/app_theme.dart';
 import 'package:app/settings/settings_model.dart';
 import 'package:app/settings/settings_service.dart';
 import 'package:shared_preferences/shared_preferences.dart';
@@ -49,6 +50,73 @@ void main() {
       .data!;
 
   Finder section(String title) => find.byKey(Key('details_section_$title'));
+
+  testWidgets('nested area asks before replacing a draft and saves into the same collection', (tester) async {
+    final path = (await tester.runAsync(() async {
+      f = await ServicesFixture.create();
+      return f.services.repository.save(
+        LandmarkFile.of(
+          LdkFileObject(
+            objects: [
+              AreaObject(
+                polygons: const [
+                  AreaPolygon(
+                    outline: [
+                      LandmarkLocation(latitude: 1, longitude: 2),
+                      LandmarkLocation(latitude: 1.1, longitude: 2),
+                      LandmarkLocation(latitude: 1, longitude: 2.1),
+                    ],
+                  ),
+                ],
+                userMetadata: named('Проверочная область'),
+              ),
+              wpt('Сосед', 3, 4),
+            ],
+          ),
+        ),
+        directory: f.paths.landmarks,
+      );
+    }))!;
+    container = ProviderContainer(overrides: [landmarkServicesProvider.overrideWithValue(f.services)]);
+    await tester.pumpWidget(
+      UncontrolledProviderScope(
+        container: container,
+        child: MaterialApp(
+          theme: AppTheme.light,
+          home: LandmarkDetailsScreen(path: path),
+        ),
+      ),
+    );
+    await pumpUntil(tester, find.text('Проверочная область'));
+    final mode = f.services.editMode;
+    mode.startNew(LandmarkType.area, folder: f.paths.importDefault);
+    mode.addPoint(loc(5, 6));
+    final draft = mode.state.target;
+    Future<void> open() async {
+      await tester.longPress(find.text('Проверочная область'));
+      await tester.pumpAndSettle();
+      final action = find.byKey(const Key('ldk_entry_area_tools'));
+      await tester.ensureVisible(action);
+      await tester.tap(action);
+      await tester.pumpAndSettle();
+    }
+
+    await open();
+    expect(find.text('Закрыть без сохранения?'), findsOneWidget);
+    await tester.tap(find.text('Рисовать дальше'));
+    await tester.pumpAndSettle();
+    expect(mode.state.target, same(draft));
+    await open();
+    await tester.tap(find.byKey(const Key('drawing_discard')));
+    await tester.pumpAndSettle();
+    expect(mode.state.target!.filePath, LandmarkItem.nestedPath(path, 0));
+    mode.addPoint(loc(1.1, 2.1));
+    await tester.runAsync(mode.saveAndClose);
+    final saved = (await tester.runAsync(() => f.services.repository.load(path)))!.content as LdkFileObject;
+    expect((saved.objects.first as AreaObject).polygons.single.outline.length, 4);
+    expect(saved.objects.last.userMetadata.name, 'Сосед');
+    await dispose(tester);
+  });
 
   testWidgets('imported folders show descriptions and their points open the details screen', (tester) async {
     final path = await tester.runAsync(() async {

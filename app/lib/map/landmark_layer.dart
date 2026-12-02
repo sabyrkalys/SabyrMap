@@ -461,6 +461,7 @@ class LandmarkLayer {
     required UnitSettings units,
     required AppLocalizations labels,
     required double devicePixelRatio,
+    bool showNames = true,
   }) async {
     if (!_attached) return;
     final style = _style;
@@ -496,6 +497,7 @@ class LandmarkLayer {
       markerColorArgb: display.markerColorArgb,
       trackTimeBounds: display.trackTimeBounds,
       trackEvents: display.trackEvents,
+      showNames: showNames,
       units: units,
       labels: labels,
     );
@@ -617,6 +619,7 @@ class LandmarkLayer {
     int markerColorArgb = DisplaySettings.defaultMarkerColorArgb,
     bool trackTimeBounds = true,
     bool trackEvents = true,
+    bool showNames = true,
     UnitSettings units = const UnitSettings(),
     AppLocalizations? labels,
   }) {
@@ -625,6 +628,7 @@ class LandmarkLayer {
     for (final f in features) {
       final props = f['properties'] as Map<String, dynamic>;
       final role = props['role'];
+      if (role == FeatureRole.label.name && props['text_default_name'] == true && !showNames) continue;
       if (role == FeatureRole.trackTime.name && !trackTimeBounds) continue;
       if (role == FeatureRole.trackEvent.name && !trackEvents) continue;
       final (color, opacity) = paintStyle(props, markerColorArgb);

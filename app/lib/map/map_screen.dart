@@ -1392,6 +1392,7 @@ class _MapScreenState extends ConsumerState<MapScreen> {
         units: _landmarkUnits,
         labels: labels,
         devicePixelRatio: View.of(context).devicePixelRatio,
+        showNames: ref.read(menuTogglesProvider)[MenuToggle.waypointsNames]!,
       );
     } catch (_) {
       _landmarksDirty = true;
@@ -1675,6 +1676,10 @@ class _MapScreenState extends ConsumerState<MapScreen> {
       _syncTarget();
     });
     final target = ref.watch(mapTargetProvider).point;
+    ref.listen<bool>(
+      menuTogglesProvider.select((values) => values[MenuToggle.waypointsNames]!),
+      (_, _) => _onLandmarksChanged(),
+    );
     final calibrationPicture = ref.watch(pictureCalibrationProvider);
     final mapToggles = ref.watch(
       menuTogglesProvider.select(
@@ -2039,6 +2044,7 @@ class _MapScreenState extends ConsumerState<MapScreen> {
                                     ? AreaPanel(
                                         count: LandmarkLayer.drawnPoints(_editMode.state.target?.object).length,
                                         newArea: _editMode.state.target!.isNew,
+                                        name: _editMode.state.target!.object.userMetadata.name,
                                         perimeter: const CompositeCalculator().forArea(_editMode.state.target!.object as AreaObject).perimeterMeters ?? 0,
                                         drawing: _autoDraw,
                                         units: _settings.value.units,

@@ -10,6 +10,7 @@ import '../../app/landmark_services_provider.dart';
 import '../../dialogs/confirm_dialog.dart';
 import '../../map/map_target.dart';
 import '../../map/drawing/shape_dialogs.dart';
+import '../../map/drawing/drawing_actions.dart';
 import '../../home/home_nav_scope.dart';
 import '../descriptors/context_menu_action.dart';
 import '../descriptors/menu_env.dart';
@@ -281,6 +282,8 @@ abstract final class ItemMenuEntries {
     iconColor: MenuColors.edit,
     onTap: (c) async {
       try {
+        if (!await allowDrawingReplacement(c, services(c))) return;
+        if (!c.mounted) return;
         await services(c).editMode.open(item.path, LandmarkType.area);
         if (!c.mounted) return;
         HomeNavScope.current?.closeMenu?.call();

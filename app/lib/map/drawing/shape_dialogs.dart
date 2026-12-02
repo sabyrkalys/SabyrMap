@@ -90,7 +90,7 @@ Future<void> _createShapeAtCrosshair(
       } else {
         await save(draft);
       }
-      await rememberShapeChoices(data);
+      await rememberShapeChoices(data, type: type);
       if (messenger.mounted) messenger.showSnackBar(SnackBar(content: Text('«$name» сохранено')));
       return true;
     } on ValidationException catch (error) {
@@ -118,13 +118,19 @@ Future<void> _createShapeAtCrosshair(
   }
 }
 
-Future<void> rememberShapeChoices(WaypointData data) async {
+Future<void> rememberShapeChoices(WaypointData data, {required LandmarkType type}) async {
   final previous = await ShapeDefaultsStore.load();
+  final chosen = data.shapeStyle;
+  final style = chosen == null
+      ? previous.style
+      : type == LandmarkType.text
+      ? previous.style.copyWith(placement: chosen.placement)
+      : previous.style.copyWith(fill: chosen.fill);
   await ShapeDefaultsStore.save(
     ShapeDefaults(
       radiusMeters: data.radiusMeters ?? previous.radiusMeters,
       kilometres: data.radiusMeters == null ? previous.kilometres : data.radiusInKilometres,
-      style: data.shapeStyle ?? previous.style,
+      style: style,
     ),
   );
 }
@@ -145,7 +151,7 @@ Future<bool> editShapeProperties(
     onSubmit: (data) async {
       try {
         await save(applyShapeProperties(object, data, editor));
-        await rememberShapeChoices(data);
+        await rememberShapeChoices(data, type: object.type);
         return true;
       } on Exception catch (error) {
         if (messenger.mounted) messenger.showSnackBar(SnackBar(content: Text('Не удалось сохранить: $error')));
@@ -163,7 +169,7 @@ LandmarkObject applyShapeProperties(LandmarkObject object, WaypointData data, Me
     object.userMetadata,
     MetadataPatch(
       set: {
-      LandmarkMetadata.nameKey: object is TextObject && name == object.text ? object.userMetadata.name : name,
+        LandmarkMetadata.nameKey: object is TextObject && name == object.text ? object.userMetadata.name : name,
         LandmarkMetadata.colorKey: data.colorValue,
         LandmarkMetadata.commentKey: data.comment?.trim().isNotEmpty == true ? data.comment!.trim() : null,
         LandmarkMetadata.descriptionKey: data.note.trim().isNotEmpty ? data.note.trim() : null,
@@ -184,7 +190,9 @@ LandmarkObject applyShapeProperties(LandmarkObject object, WaypointData data, Me
         type: object.type,
         latitude: at.latitude,
         longitude: at.longitude,
-      name: data.name.trim() == object.userMetadata.name || object is TextObject && data.name.trim() == object.text ? null : name,
+        name: data.name.trim() == object.userMetadata.name || object is TextObject && data.name.trim() == object.text
+            ? null
+            : name,
         radiusMeters: data.radiusMeters ?? (object is CircleObject ? object.radiusMeters : null),
         text: object is TextObject ? name : null,
         colorValue: data.colorValue,

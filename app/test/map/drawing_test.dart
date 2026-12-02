@@ -310,6 +310,52 @@ void main() {
       expect(find.byKey(const Key('crosshair_menu_barrier')), findsOneWidget);
     });
 
+    testWidgets('freehand area follows camera movement above the screen threshold and stops when disabled', (
+      tester,
+    ) async {
+      await pumpMap(tester);
+      await startArea(tester);
+      await tester.tap(find.byKey(const Key('area_panel_draw')));
+      await tester.pump();
+      expect(f.services.editMode.pointCount, 1);
+      final move = tester.widget<MapLibreMap>(find.byType(MapLibreMap)).onCameraMove!;
+      move(const CameraPosition(target: LatLng(48.501, 37.001), zoom: 15));
+      await tester.pump();
+      expect(f.services.editMode.pointCount, 2);
+      move(const CameraPosition(target: LatLng(48.501001, 37.001001), zoom: 15));
+      await tester.pump();
+      expect(f.services.editMode.pointCount, 2);
+      await tester.tap(find.byKey(const Key('area_panel_draw')));
+      move(const CameraPosition(target: LatLng(48.503, 37.003), zoom: 15));
+      await tester.pump();
+      expect(f.services.editMode.pointCount, 2);
+    });
+
+    testWidgets('an edited contour emptied by delete still asks before discarding changes', (tester) async {
+      await pumpMap(tester);
+      final mode = f.services.editMode;
+      mode.editObject(
+        AreaObject(
+          polygons: [
+            AreaPolygon(outline: [_loc(1, 1)]),
+          ],
+        ),
+        path: 'collection.ldk::0',
+        save: (_) async {},
+      );
+      await tester.pump();
+      await tester.tap(find.byKey(const Key('area_panel_delete')));
+      await tester.pump();
+      expect(mode.pointCount, 0);
+      final draft = mode.state.target;
+      await tester.binding.handlePopRoute();
+      await tester.pumpAndSettle();
+      expect(find.text('Закрыть без сохранения?'), findsOneWidget);
+      await tester.tap(find.text('Рисовать дальше'));
+      await tester.pumpAndSettle();
+      expect(mode.state.target, same(draft));
+    });
+
     testWidgets('«Готово» asks for a name and saves the route as a file', (tester) async {
       // Без карты: запись на диск идёт в настоящем времени, а платформенного
       // вида MapLibre под flutter test нет.
