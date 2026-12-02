@@ -1068,4 +1068,36 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get mapToolCopy => 'Copy';
+
+  @override
+  String get mapSearchWgs84 => 'WGS 84';
+
+  @override
+  String get mapSearchSk42 => 'SK-42';
+
+  @override
+  String get mapSearchLandmarks => 'My landmarks';
+
+  @override
+  String get mapSearchCoordinates => 'Coordinates';
+
+  @override
+  String get mapSearchInvalid =>
+      'Check the coordinates and the selected system.';
+
+  @override
+  String get mapSearchGo => 'Go to location';
+
+  @override
+  String get mapSearchName => 'Landmark name';
+
+  @override
+  String get mapSearchNoResults => 'No landmarks match this name.';
+
+  @override
+  String get mapSearchRefine =>
+      'The first 20 results are shown. Refine the name.';
+
+  @override
+  String get mapSearchNoLocation => 'This landmark has no location.';
 }

@@ -51,6 +51,7 @@ import 'map_bearing.dart';
 import 'map_landmark_picker.dart';
 import 'map_touch_transform.dart';
 import 'target_menu_positioner.dart';
+import 'tools/map_search_dialog.dart';
 import 'tools/map_tool.dart';
 import 'tools/map_tools_sheet.dart';
 import 'map_camera_store.dart';
@@ -1570,6 +1571,10 @@ class _MapScreenState extends ConsumerState<MapScreen> {
     if (!mounted || tool == null) return;
     if (tool == MapTool.info) {
       _showCrosshairInfo();
+      return;
+    }
+    if (tool == MapTool.mapSearch || tool == MapTool.nameSearch) {
+      await showMapSearch(context, ref, byName: tool == MapTool.nameSearch);
       return;
     }
     // Individual tool workflows are the next implementation steps.

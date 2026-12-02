@@ -352,5 +352,15 @@
   "mapToolInfo": "Информация",
   "mapToolOpenWith": "Открыть с помощью",
   "mapToolShare": "Поделиться",
-  "mapToolCopy": "Копировать"
+  "mapToolCopy": "Копировать",
+  "mapSearchWgs84": "WGS 84",
+  "mapSearchSk42": "СК-42",
+  "mapSearchLandmarks": "Мои метки",
+  "mapSearchCoordinates": "Координаты",
+  "mapSearchInvalid": "Проверьте координаты и выбранную систему.",
+  "mapSearchGo": "Перейти",
+  "mapSearchName": "Название метки",
+  "mapSearchNoResults": "Метки с таким названием не найдены.",
+  "mapSearchRefine": "Показаны первые 20 результатов. Уточните название.",
+  "mapSearchNoLocation": "У этой метки нет координат."
 }

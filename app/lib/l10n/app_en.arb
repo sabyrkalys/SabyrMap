@@ -352,5 +352,15 @@
   "mapToolInfo": "Information",
   "mapToolOpenWith": "Open with",
   "mapToolShare": "Share",
-  "mapToolCopy": "Copy"
+  "mapToolCopy": "Copy",
+  "mapSearchWgs84": "WGS 84",
+  "mapSearchSk42": "SK-42",
+  "mapSearchLandmarks": "My landmarks",
+  "mapSearchCoordinates": "Coordinates",
+  "mapSearchInvalid": "Check the coordinates and the selected system.",
+  "mapSearchGo": "Go to location",
+  "mapSearchName": "Landmark name",
+  "mapSearchNoResults": "No landmarks match this name.",
+  "mapSearchRefine": "The first 20 results are shown. Refine the name.",
+  "mapSearchNoLocation": "This landmark has no location."
 }

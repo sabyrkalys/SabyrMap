@@ -16,6 +16,7 @@ import '../tracks/track_recording_actions.dart';
 import '../tracks/track_recording_controller.dart';
 import '../app/landmark_services_provider.dart';
 import '../map/drawing/drawing_actions.dart';
+import '../map/tools/map_search_dialog.dart';
 import 'menu_toggles.dart';
 import 'menu_widgets.dart';
 
@@ -272,7 +273,14 @@ class _WaypointsPanel extends ConsumerWidget {
           label: 'Новая метка',
           onTap: () => openNewMarker(context, ref, onDrawingStarted: onClose),
         ),
-        const MenuListItem(icon: AppIcons.search, label: 'Поиск на карте'),
+        MenuListItem(
+          icon: AppIcons.search,
+          label: (AppLocalizations.of(context) ?? lookupAppLocalizations(const Locale('ru'))).mapToolSearch,
+          onTap: () {
+            onClose?.call();
+            unawaited(showMapSearch(context, ref));
+          },
+        ),
       ],
       sections: const [
         MenuSection(

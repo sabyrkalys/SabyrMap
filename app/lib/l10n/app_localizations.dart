@@ -2131,6 +2131,66 @@ abstract class AppLocalizations {
   /// In ru, this message translates to:
   /// **'Копировать'**
   String get mapToolCopy;
+
+  /// No description provided for @mapSearchWgs84.
+  ///
+  /// In ru, this message translates to:
+  /// **'WGS 84'**
+  String get mapSearchWgs84;
+
+  /// No description provided for @mapSearchSk42.
+  ///
+  /// In ru, this message translates to:
+  /// **'СК-42'**
+  String get mapSearchSk42;
+
+  /// No description provided for @mapSearchLandmarks.
+  ///
+  /// In ru, this message translates to:
+  /// **'Мои метки'**
+  String get mapSearchLandmarks;
+
+  /// No description provided for @mapSearchCoordinates.
+  ///
+  /// In ru, this message translates to:
+  /// **'Координаты'**
+  String get mapSearchCoordinates;
+
+  /// No description provided for @mapSearchInvalid.
+  ///
+  /// In ru, this message translates to:
+  /// **'Проверьте координаты и выбранную систему.'**
+  String get mapSearchInvalid;
+
+  /// No description provided for @mapSearchGo.
+  ///
+  /// In ru, this message translates to:
+  /// **'Перейти'**
+  String get mapSearchGo;
+
+  /// No description provided for @mapSearchName.
+  ///
+  /// In ru, this message translates to:
+  /// **'Название метки'**
+  String get mapSearchName;
+
+  /// No description provided for @mapSearchNoResults.
+  ///
+  /// In ru, this message translates to:
+  /// **'Метки с таким названием не найдены.'**
+  String get mapSearchNoResults;
+
+  /// No description provided for @mapSearchRefine.
+  ///
+  /// In ru, this message translates to:
+  /// **'Показаны первые 20 результатов. Уточните название.'**
+  String get mapSearchRefine;
+
+  /// No description provided for @mapSearchNoLocation.
+  ///
+  /// In ru, this message translates to:
+  /// **'У этой метки нет координат.'**
+  String get mapSearchNoLocation;
 }
 
 class _AppLocalizationsDelegate

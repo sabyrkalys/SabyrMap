@@ -1071,4 +1071,35 @@ class AppLocalizationsRu extends AppLocalizations {
 
   @override
   String get mapToolCopy => 'Копировать';
+
+  @override
+  String get mapSearchWgs84 => 'WGS 84';
+
+  @override
+  String get mapSearchSk42 => 'СК-42';
+
+  @override
+  String get mapSearchLandmarks => 'Мои метки';
+
+  @override
+  String get mapSearchCoordinates => 'Координаты';
+
+  @override
+  String get mapSearchInvalid => 'Проверьте координаты и выбранную систему.';
+
+  @override
+  String get mapSearchGo => 'Перейти';
+
+  @override
+  String get mapSearchName => 'Название метки';
+
+  @override
+  String get mapSearchNoResults => 'Метки с таким названием не найдены.';
+
+  @override
+  String get mapSearchRefine =>
+      'Показаны первые 20 результатов. Уточните название.';
+
+  @override
+  String get mapSearchNoLocation => 'У этой метки нет координат.';
 }

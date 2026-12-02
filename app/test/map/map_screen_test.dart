@@ -3,6 +3,7 @@ import 'dart:convert';
 import 'package:app/app/landmark_services_provider.dart';
 import 'package:app/landmarks/models/landmark_metadata.dart';
 import 'package:app/map/map_crosshair.dart';
+import 'package:app/map/map_focus.dart';
 import 'package:app/home/home_nav_scope.dart';
 import 'package:app/map/map_overlays.dart';
 import 'package:app/map/map_screen.dart';
@@ -794,6 +795,25 @@ void main() {
     expect(find.byKey(const Key('map_tools_sheet')), findsNothing);
     expect(tester.state(find.byType(MapLibreMap)), same(map));
     expect(screenCenter(tester), center);
+  });
+
+  testWidgets('search in map tools moves the camera to the requested point', (tester) async {
+    final container = await pumpMap(tester);
+    final map = tester.state(find.byType(MapLibreMap));
+    await tester.tapAt(screenCenter(tester));
+    await tester.pump(const Duration(milliseconds: 261));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Инструменты...'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const Key('map_tool_mapSearch')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const Key('map_search_mode_wgs84')));
+    await tester.enterText(find.byKey(const Key('map_search_coordinates')), '51.5, -0.125');
+    await tester.tap(find.byKey(const Key('map_search_go')));
+    await tester.pumpAndSettle();
+    expect(container.read(mapFocusProvider)?.point, const LatLng(51.5, -0.125));
+    expect(find.byKey(const Key('map_search_dialog')), findsNothing);
+    expect(tester.state(find.byType(MapLibreMap)), same(map));
   });
 
   testWidgets('information in tools uses the existing point info workflow', (tester) async {
