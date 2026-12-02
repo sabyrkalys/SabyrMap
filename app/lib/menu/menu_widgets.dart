@@ -6,68 +6,123 @@ import '../app_icons.dart';
 import '../theme/app_text_styles.dart';
 import '../widgets/app_icon.dart';
 
-const double _itemHeight = 52;
-const double _headerHeight = 48;
-const double _iconSize = 24;
-const double _horizontalPadding = 16;
-const double _iconTextGap = 16;
+const double _itemHeight = 40;
+const double _headerHeight = 36;
+const double _iconSize = 20;
+const double _horizontalPadding = 14;
+const double _iconTextGap = 12;
 const Color _dividerColor = Color(0xFFDADCE0);
 
 /// Floating menu panel shown over the map: a title with a help button,
 /// the main items, then collapsible sections, and a down-arrow pointing at
 /// the nav icon that opened it. Scrolls when taller than the space it gets.
-class MenuPanel extends StatelessWidget {
+class MenuPanel extends StatefulWidget {
   const MenuPanel({
     super.key,
     required this.title,
     required this.items,
     this.sections = const [],
     required this.arrowCenterX,
+    this.connectorWidth,
+    this.connectorBottomColor,
   });
 
-  static const double arrowWidth = 16;
+  static const double arrowWidth = 48;
   static const double arrowHeight = 8;
   static const double maxWidth = 400;
-  static final Color background = Colors.white.withValues(alpha: 0.85);
+  static final Color background = Colors.white.withValues(alpha: 0.95);
 
   final String title;
   final List<Widget> items;
   final List<MenuSection> sections;
 
-  /// Horizontal center of the arrow, from the panel's left edge.
+  /// Horizontal center of the connector, from the panel's left edge.
   final double arrowCenterX;
+
+  /// Width of the rectangular connector matching the active nav button.
+  final double? connectorWidth;
+
+  /// Bottom colour of the connector gradient (matches the bottom nav bar).
+  final Color? connectorBottomColor;
+
+  @override
+  State<MenuPanel> createState() => _MenuPanelState();
+}
+
+class _MenuPanelState extends State<MenuPanel> {
+  late bool _sectionsExpanded = widget.sections.any((s) => s.initiallyExpanded);
 
   @override
   Widget build(BuildContext context) {
+    final hasSections = widget.sections.isNotEmpty;
+    final style = AppTextStyles.sectionHeader(context);
     return ConstrainedBox(
-      constraints: const BoxConstraints(maxWidth: maxWidth),
+      constraints: const BoxConstraints(maxWidth: MenuPanel.maxWidth),
       child: Column(
         mainAxisSize: MainAxisSize.min,
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
           Flexible(
-            child: ClipRRect(
-              key: const Key('menu_panel_card'),
-              borderRadius: BorderRadius.circular(12),
-              child: BackdropFilter(
-                filter: ImageFilter.blur(sigmaX: 10, sigmaY: 10),
-                child: Material(
-                  color: background,
-                  child: SingleChildScrollView(
-                    child: AnimatedSize(
-                      duration: const Duration(milliseconds: 200),
-                      curve: Curves.easeOut,
-                      alignment: Alignment.bottomCenter,
-                      child: Column(
-                        mainAxisSize: MainAxisSize.min,
-                        children: [
-                          _PanelHeader(title: title),
-                          ...items,
-                          for (final section in sections) ...[
-                            const Divider(height: 1, thickness: 0.5, color: _dividerColor),
-                            section,
+            child: DecoratedBox(
+              decoration: BoxDecoration(
+                borderRadius: BorderRadius.circular(6),
+                boxShadow: [
+                  BoxShadow(
+                    color: Colors.black.withValues(alpha: 0.22),
+                    blurRadius: 10,
+                    offset: const Offset(0, 3),
+                  ),
+                ],
+              ),
+              child: ClipRRect(
+                key: const Key('menu_panel_card'),
+                borderRadius: BorderRadius.circular(6),
+                child: BackdropFilter(
+                  filter: ImageFilter.blur(sigmaX: 10, sigmaY: 10),
+                  child: Material(
+                    color: MenuPanel.background,
+                    child: SingleChildScrollView(
+                      child: AnimatedSize(
+                        duration: const Duration(milliseconds: 200),
+                        curve: Curves.easeOut,
+                        alignment: Alignment.bottomCenter,
+                        child: Column(
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                            _PanelHeader(title: widget.title),
+                            ...widget.items,
+                            if (hasSections && !_sectionsExpanded)
+                              InkWell(
+                                key: const Key('menu_section_ОПЦИИ'),
+                                onTap: () => setState(() => _sectionsExpanded = true),
+                                child: SizedBox(
+                                  height: _headerHeight,
+                                  child: Padding(
+                                    padding: const EdgeInsets.symmetric(horizontal: _horizontalPadding),
+                                    child: Row(
+                                      children: [
+                                        Icon(Icons.unfold_more, size: 18, color: style.color),
+                                        const SizedBox(width: 8),
+                                        Text('ОПЦИИ', style: style),
+                                      ],
+                                    ),
+                                  ),
+                                ),
+                              )
+                            else if (hasSections)
+                              for (final section in widget.sections) ...[
+                                const Divider(height: 1, thickness: 0.5, color: _dividerColor),
+                                MenuSection(
+                                  key: section.key,
+                                  title: section.title,
+                                  children: section.children,
+                                  initiallyExpanded: true,
+                                  referenceStyle: section.referenceStyle,
+                                  onSettings: section.onSettings,
+                                ),
+                              ],
                           ],
-                        ],
+                        ),
                       ),
                     ),
                   ),
@@ -75,13 +130,23 @@ class MenuPanel extends StatelessWidget {
               ),
             ),
           ),
-          Padding(
-            padding: EdgeInsets.only(left: arrowCenterX - arrowWidth / 2),
-            child: CustomPaint(
-              key: const Key('menu_panel_arrow'),
-              size: const Size(arrowWidth, arrowHeight),
-              painter: _DownArrowPainter(background),
-            ),
+          LayoutBuilder(
+            builder: (context, constraints) {
+              final connectorW = widget.connectorWidth ?? MenuPanel.arrowWidth;
+              final maxLeft = (constraints.maxWidth - connectorW).clamp(0.0, double.infinity);
+              final left = (widget.arrowCenterX - connectorW / 2).clamp(0.0, maxLeft);
+              return Padding(
+                padding: EdgeInsets.only(left: left),
+                child: CustomPaint(
+                  key: const Key('menu_panel_arrow'),
+                  size: Size(connectorW, MenuPanel.arrowHeight),
+                  painter: _DownArrowPainter(
+                    MenuPanel.background,
+                    widget.connectorBottomColor ?? MenuPanel.background,
+                  ),
+                ),
+              );
+            },
           ),
         ],
       ),
@@ -103,10 +168,14 @@ class _PanelHeader extends StatelessWidget {
         padding: const EdgeInsets.only(left: _horizontalPadding, right: 4),
         child: Row(
           children: [
-            Expanded(child: Text(title, style: style)),
+            Text(title, style: style),
+            const SizedBox(width: 8),
+            const Expanded(child: Divider(color: _dividerColor, thickness: 0.5)),
             // Help content is not designed yet.
             IconButton(
               key: const Key('menu_panel_help'),
+              padding: EdgeInsets.zero,
+              constraints: const BoxConstraints(minWidth: 36, minHeight: 36),
               onPressed: null,
               icon: AppIcon(AppIcons.helpCircle, size: _iconSize, color: style.color),
             ),
@@ -207,7 +276,7 @@ class ReferenceCheckboxItem extends StatelessWidget {
     return InkWell(
       onTap: change == null ? null : () => change(!value),
       child: ConstrainedBox(
-        constraints: const BoxConstraints(minHeight: 48),
+        constraints: const BoxConstraints(minHeight: 36),
         child: Padding(
           padding: const EdgeInsets.only(left: 8, right: 12),
           child: Row(
@@ -361,20 +430,24 @@ class _MenuRow extends StatelessWidget {
 }
 
 class _DownArrowPainter extends CustomPainter {
-  const _DownArrowPainter(this.color);
+  const _DownArrowPainter(this.topColor, this.bottomColor);
 
-  final Color color;
+  final Color topColor;
+  final Color bottomColor;
 
   @override
   void paint(Canvas canvas, Size size) {
-    final path = Path()
-      ..moveTo(0, 0)
-      ..lineTo(size.width, 0)
-      ..lineTo(size.width / 2, size.height)
-      ..close();
-    canvas.drawPath(path, Paint()..color = color);
+    final rect = Offset.zero & size;
+    final paint = Paint()
+      ..shader = LinearGradient(
+        begin: Alignment.topCenter,
+        end: Alignment.bottomCenter,
+        colors: [topColor, bottomColor],
+      ).createShader(rect);
+    canvas.drawRect(rect, paint);
   }
 
   @override
-  bool shouldRepaint(_DownArrowPainter oldDelegate) => oldDelegate.color != color;
+  bool shouldRepaint(_DownArrowPainter oldDelegate) =>
+      oldDelegate.topColor != topColor || oldDelegate.bottomColor != bottomColor;
 }

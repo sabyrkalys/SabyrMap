@@ -18,6 +18,8 @@ import '../../settings/settings_model.dart';
 import '../../settings/settings_service.dart';
 import '../../share/landmark_documents.dart';
 import '../../waypoints/waypoint_actions.dart';
+import '../../waypoints/waypoint_color.dart';
+import '../../waypoints/waypoint_color_picker.dart';
 import '../../waypoints/waypoint_dialog/waypoint_dialog.dart';
 import '../../waypoints/waypoint_edits.dart';
 import '../../waypoints/waypoint_media.dart';
@@ -36,7 +38,11 @@ import 'landmark_photo.dart';
 import 'landmark_previews.dart';
 import 'map_landmark_preview.dart';
 
-enum _SheetAction { center, target, share, open, export, details, remove, edit, delete }
+enum _SheetAction { center, target, share, open, export, details, remove, editColor, edit, delete }
+
+const Color _sheetTeal = Color(0xFF00796B);
+const Color _sheetDangerDark = Color(0xFF8E2424);
+const Color _sheetDanger = Color(0xFFD32F2F);
 
 /// Short tap on a selection row opens the map card. The full details screen
 /// remains available separately, including from the selection's long tap.
@@ -122,6 +128,27 @@ Future<void> showMapLandmarkSheet(BuildContext context, WidgetRef ref, LandmarkI
       await LandmarkDetailsScreen.open(context, item.path);
     case _SheetAction.remove:
       services.onScreen.removeAll([item.path]);
+    case _SheetAction.editColor:
+      if (item.type == LandmarkType.waypoint) {
+        final object = await services.geometry.objectFor(item);
+        if (!context.mounted) return;
+        final initial = Color(item.colorValue ?? ref.read(settingsServiceProvider).value.display.markerColorArgb);
+        final pick = await showWaypointColorPicker(context, initial);
+        if (!context.mounted || pick == null) return;
+        final colorHex = pick.reset ? null : colorToHex(pick.color);
+        try {
+          await ref.read(waypointEditsProvider).update(
+                item.path,
+                name: item.name,
+                type: object is WaypointObject ? (object.userMetadata.kind ?? 'generic') : 'generic',
+                note: object is WaypointObject ? (object.userMetadata.description ?? '') : '',
+                color: colorHex,
+                iconFileName: object is WaypointObject ? object.userMetadata.userIcon : null,
+              );
+        } on WaypointException catch (error) {
+          if (context.mounted) ItemMenuEntries.say(context, error.message);
+        }
+      }
     case _SheetAction.edit:
       if (item.type == LandmarkType.waypoint) {
         await editWaypoint(context, ref, item);
@@ -194,7 +221,6 @@ class _MapLandmarkSheetState extends ConsumerState<MapLandmarkSheet> {
   late final _services = ref.read(landmarkServicesProvider);
   LandmarkDetailsData? _data;
   Future<MapLandmarkPreview?>? _preview;
-  bool _more = false;
 
   LandmarkItem get _item => _data?.item ?? widget.item;
 
@@ -268,8 +294,42 @@ class _MapLandmarkSheetState extends ConsumerState<MapLandmarkSheet> {
     key: Key('map_landmark_$id'),
     tooltip: label,
     icon: Icon(icon),
-    color: color ?? Theme.of(context).colorScheme.primary,
+    color: color ?? _sheetTeal,
     onPressed: enabled ? () => _pick(action) : null,
+  );
+
+  Widget _sectionHeader(String title, {Widget? trailing}) => Padding(
+    padding: const EdgeInsets.fromLTRB(16, 12, 16, 4),
+    child: Row(
+      children: [
+        Text(
+          title,
+          style: const TextStyle(fontSize: 13, color: Color(0xFF757575), letterSpacing: 0.4),
+        ),
+        const SizedBox(width: 8),
+        const Expanded(child: Divider(height: 1, color: Color(0xFFE0E0E0))),
+        if (trailing != null) ...[const SizedBox(width: 8), trailing],
+      ],
+    ),
+  );
+
+  Widget _menuRow(IconData icon, String label, {Color color = _sheetTeal, VoidCallback? onTap}) => InkWell(
+    onTap: onTap,
+    child: Padding(
+      padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 11),
+      child: Row(
+        children: [
+          Icon(icon, size: 22, color: onTap == null ? const Color(0xFFBDBDBD) : color),
+          const SizedBox(width: 20),
+          Expanded(
+            child: Text(
+              label,
+              style: TextStyle(fontSize: 16, color: onTap == null ? const Color(0xFF9E9E9E) : const Color(0xFF212121)),
+            ),
+          ),
+        ],
+      ),
+    ),
   );
 
   @override
@@ -289,9 +349,9 @@ class _MapLandmarkSheetState extends ConsumerState<MapLandmarkSheet> {
       snapSizes: [initial],
       builder: (context, scroll) => Material(
         key: const Key('map_landmark_sheet'),
-        color: Theme.of(context).colorScheme.surface,
+        color: Colors.white,
         elevation: 6,
-        borderRadius: const BorderRadius.vertical(top: Radius.circular(16)),
+        borderRadius: BorderRadius.zero,
         clipBehavior: Clip.antiAlias,
         child: SafeArea(
           top: false,
@@ -308,114 +368,134 @@ class _MapLandmarkSheetState extends ConsumerState<MapLandmarkSheet> {
                   ? object
                   : null;
               final track = _item.type == LandmarkType.track;
+              final isWaypoint = _item.type == LandmarkType.waypoint;
               final profile = track && data != null ? descriptor.buildDetailsHeader?.call(context, data) : null;
+              final iconColor = Color(_item.colorValue ?? settings.display.markerColorArgb);
               return ListView(
-                padding: const EdgeInsets.only(bottom: 18),
+                padding: const EdgeInsets.only(bottom: 12),
                 controller: scroll,
                 children: [
-                  Center(
-                    child: Container(
-                      width: 32,
-                      height: 4,
-                      margin: const EdgeInsets.symmetric(vertical: 10),
-                      decoration: BoxDecoration(
-                        color: Theme.of(context).colorScheme.outlineVariant,
-                        borderRadius: BorderRadius.circular(4),
-                      ),
-                    ),
-                  ),
-                  ListTile(
-                    leading: Icon(
-                      object?.userMetadata.waypointPhoto?.isNotEmpty == true
-                          ? Icons.camera_alt_outlined
-                          : object?.userMetadata.waypointAudio?.isNotEmpty == true
-                          ? Icons.mic_none_outlined
-                          : ItemRow.iconFor(_item.type),
-                      color: Color(_item.colorValue ?? settings.display.markerColorArgb),
-                    ),
-                    title: Text(_item.name, maxLines: 2, overflow: TextOverflow.ellipsis),
-                    subtitle: Text(data?.folder ?? 'Локальные метки', maxLines: 1, overflow: TextOverflow.ellipsis),
-                    trailing: Row(
-                      mainAxisSize: MainAxisSize.min,
+                  Padding(
+                    padding: const EdgeInsets.fromLTRB(16, 12, 8, 10),
+                    child: Row(
                       children: [
+                        Icon(
+                          object?.userMetadata.waypointPhoto?.isNotEmpty == true
+                              ? Icons.camera_alt_outlined
+                              : object?.userMetadata.waypointAudio?.isNotEmpty == true
+                              ? Icons.mic_none_outlined
+                              : ItemRow.iconFor(_item.type),
+                          color: iconColor,
+                          size: 22,
+                        ),
+                        const SizedBox(width: 16),
+                        Expanded(
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              Text(
+                                data?.folder ?? 'Локальные метки',
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
+                                style: const TextStyle(
+                                  fontSize: 13,
+                                  fontStyle: FontStyle.italic,
+                                  color: Color(0xFF757575),
+                                ),
+                              ),
+                              Text(
+                                _item.name,
+                                maxLines: 2,
+                                overflow: TextOverflow.ellipsis,
+                                style: const TextStyle(
+                                  fontSize: 18,
+                                  fontWeight: FontWeight.w700,
+                                  fontStyle: FontStyle.italic,
+                                  color: Color(0xFF212121),
+                                ),
+                              ),
+                            ],
+                          ),
+                        ),
                         if (mediaPoint != null)
                           IconButton(
                             key: const Key('map_landmark_edit'),
                             tooltip: 'Редактировать',
-                            icon: const Icon(Icons.edit_outlined),
-                            color: Theme.of(context).colorScheme.primary,
+                            icon: const Icon(Icons.edit),
+                            color: const Color(0xFF9E9E9E),
                             onPressed: () => _editMedia(mediaPoint),
                           )
                         else if (!_item.isNested)
-                          _action(
-                            'edit',
-                            'Редактировать',
-                            Icons.edit_outlined,
-                            _SheetAction.edit,
-                            enabled: data != null,
+                          IconButton(
+                            key: const Key('map_landmark_edit'),
+                            tooltip: 'Редактировать',
+                            icon: const Icon(Icons.edit),
+                            color: const Color(0xFF9E9E9E),
+                            onPressed: data == null ? null : () => _pick(_SheetAction.edit),
                           ),
-                        IconButton(
-                          key: const Key('map_landmark_close'),
-                          tooltip: 'Закрыть',
-                          icon: const Icon(Icons.close),
-                          onPressed: () => Navigator.of(context).pop(),
-                        ),
                       ],
                     ),
                   ),
                   if (data == null) const SizedBox(height: 124) else _previewStrip(data),
-                  Center(
-                    child: SingleChildScrollView(
-                      scrollDirection: Axis.horizontal,
-                      child: Row(
-                        mainAxisSize: MainAxisSize.min,
-                        children: [
-                          _action(
-                            'center',
-                            track ? 'Показать весь трек' : 'Показать',
-                            Icons.my_location,
-                            _SheetAction.center,
-                          ),
-                          if (_item.type == LandmarkType.waypoint)
-                            _action('target', 'Задать цель', Icons.flag_outlined, _SheetAction.target),
-                          if (track)
-                            IconButton(
-                              key: const Key('map_landmark_profile'),
-                              tooltip: 'Профиль высоты',
-                              icon: const Icon(Icons.area_chart_outlined),
-                              color: Theme.of(context).colorScheme.primary,
-                              onPressed: profile == null
-                                  ? null
-                                  : () async {
-                                      await _drag.animateTo(
-                                        .94,
-                                        duration: const Duration(milliseconds: 200),
-                                        curve: Curves.easeOut,
-                                      );
-                                      if (_profileKey.currentContext case final context? when context.mounted) {
-                                        await Scrollable.ensureVisible(
-                                          context,
-                                          alignment: .1,
-                                          duration: const Duration(milliseconds: 180),
-                                        );
-                                      }
-                                    },
-                            ),
-                          if (!track) _action('share', 'Поделиться…', Icons.share_outlined, _SheetAction.share),
-                          if (_item.type == LandmarkType.waypoint || (!track && !_item.isNested))
-                            _action('open', 'Открыть с помощью…', Icons.open_in_new, _SheetAction.open),
-                          _action('export', 'Экспортировать как…', Icons.ios_share, _SheetAction.export),
-                          _action('details', 'Детали', Icons.find_in_page_outlined, _SheetAction.details),
-                          _action('remove', 'Убрать с экрана', Icons.visibility_off_outlined, _SheetAction.remove),
-                          if (!_item.isNested)
+                  Padding(
+                    padding: const EdgeInsets.symmetric(vertical: 4),
+                    child: Center(
+                      child: SingleChildScrollView(
+                        scrollDirection: Axis.horizontal,
+                        child: Row(
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
                             _action(
-                              'delete',
-                              'Удалить',
-                              Icons.delete_outline,
-                              _SheetAction.delete,
-                              color: Theme.of(context).colorScheme.error,
+                              'center',
+                              track ? 'Показать весь трек' : 'Центр экрана в точку',
+                              Icons.subdirectory_arrow_left,
+                              _SheetAction.center,
                             ),
-                        ],
+                            if (isWaypoint)
+                              _action('target', 'Установить как цель', Icons.arrow_forward, _SheetAction.target),
+                            if (track)
+                              IconButton(
+                                key: const Key('map_landmark_profile'),
+                                tooltip: 'Профиль высоты',
+                                icon: const Icon(Icons.area_chart_outlined),
+                                color: _sheetTeal,
+                                onPressed: profile == null
+                                    ? null
+                                    : () async {
+                                        await _drag.animateTo(
+                                          .94,
+                                          duration: const Duration(milliseconds: 200),
+                                          curve: Curves.easeOut,
+                                        );
+                                        if (_profileKey.currentContext case final context? when context.mounted) {
+                                          await Scrollable.ensureVisible(
+                                            context,
+                                            alignment: .1,
+                                            duration: const Duration(milliseconds: 180),
+                                          );
+                                        }
+                                      },
+                              ),
+                            if (!track) _action('share', 'Поделиться', Icons.share, _SheetAction.share),
+                            if (isWaypoint || (!track && !_item.isNested))
+                              _action('open', 'Открыть с помощью...', Icons.open_in_browser, _SheetAction.open),
+                            _action('export', 'Экспортировать как...', Icons.exit_to_app, _SheetAction.export),
+                            _action('details', 'Детали', Icons.find_in_page_outlined, _SheetAction.details),
+                            if (!_item.isNested) ...[
+                              const SizedBox(
+                                height: 22,
+                                child: VerticalDivider(width: 12, thickness: 1, color: Color(0xFFE0E0E0)),
+                              ),
+                              _action(
+                                'delete',
+                                'Удалить',
+                                Icons.delete,
+                                _SheetAction.delete,
+                                color: _sheetDanger,
+                              ),
+                            ],
+                          ],
+                        ),
                       ),
                     ),
                   ),
@@ -451,25 +531,72 @@ class _MapLandmarkSheetState extends ConsumerState<MapLandmarkSheet> {
                         onTap: () => showWaypointAudio(context, audio),
                       ),
                     if (_item.description?.trim() case final note? when note.isNotEmpty) ...[
-                      const ListTile(dense: true, title: Text('ИНФОРМАЦИЯ')),
-                      Padding(padding: const EdgeInsets.symmetric(horizontal: 16), child: Text(note)),
+                      _sectionHeader('ИНФОРМАЦИЯ'),
+                      Padding(padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 4), child: Text(note)),
                     ],
                   ],
-                  if (data != null) ...[
-                    TextButton(
-                      key: const Key('map_landmark_more'),
-                      onPressed: () => setState(() => _more = !_more),
-                      child: Text(_more ? 'СВЕРНУТЬ' : 'ЕЩЁ'),
+                  if (data != null)
+                    for (final section in descriptor.buildDetailsSections(context, data))
+                      LandmarkDetailsSection(
+                        key: ValueKey(section.title),
+                        section: section,
+                        data: data,
+                        onMore: () => _pick(_SheetAction.details),
+                      ),
+                  _sectionHeader(track ? 'ТРЕК' : 'ПУТЕВАЯ ТОЧКА'),
+                  _menuRow(
+                    Icons.subdirectory_arrow_left,
+                    track ? 'Показать весь трек' : 'Центр экрана в точку',
+                    onTap: () => _pick(_SheetAction.center),
+                  ),
+                  if (isWaypoint)
+                    _menuRow(Icons.arrow_forward, 'Установить как цель', onTap: () => _pick(_SheetAction.target)),
+                  if (isWaypoint)
+                    _menuRow(
+                      Icons.sensors,
+                      'Оповещение о сближении',
+                      onTap: () => ItemMenuEntries.say(context, 'Скоро будет доступно'),
                     ),
-                    if (_more)
-                      for (final section in descriptor.buildDetailsSections(context, data))
-                        LandmarkDetailsSection(
-                          key: ValueKey(section.title),
-                          section: section,
-                          data: data,
-                          onMore: () => _pick(_SheetAction.details),
-                        ),
+                  if (!track) _menuRow(Icons.share, 'Поделиться', onTap: () => _pick(_SheetAction.share)),
+                  if (isWaypoint || (!track && !_item.isNested))
+                    _menuRow(Icons.open_in_browser, 'Открыть с помощью...', onTap: () => _pick(_SheetAction.open)),
+                  _menuRow(Icons.exit_to_app, 'Экспортировать как...', onTap: () => _pick(_SheetAction.export)),
+                  _menuRow(Icons.find_in_page_outlined, 'Детали', onTap: () => _pick(_SheetAction.details)),
+                  _menuRow(Icons.close, 'Убрать', onTap: () => _pick(_SheetAction.remove)),
+                  if (!_item.isNested) ...[
+                    _sectionHeader('ИЗМЕНИТЬ'),
+                    if (isWaypoint)
+                      _menuRow(
+                        Icons.palette,
+                        'Изменить цвет',
+                        color: _sheetDangerDark,
+                        onTap: () => _pick(_SheetAction.editColor),
+                      ),
+                    _menuRow(
+                      Icons.edit_outlined,
+                      'Изменить свойства',
+                      color: _sheetDangerDark,
+                      onTap: () => _pick(_SheetAction.edit),
+                    ),
+                    _menuRow(
+                      Icons.delete,
+                      'Удалить',
+                      color: _sheetDanger,
+                      onTap: () => _pick(_SheetAction.delete),
+                    ),
                   ],
+                  Align(
+                    alignment: Alignment.centerRight,
+                    child: Padding(
+                      padding: const EdgeInsets.only(right: 12, top: 4),
+                      child: TextButton(
+                        key: const Key('map_landmark_close'),
+                        onPressed: () => Navigator.of(context).pop(),
+                        style: TextButton.styleFrom(foregroundColor: _sheetTeal),
+                        child: const Text('ЗАКРЫТЬ', style: TextStyle(fontWeight: FontWeight.w600, letterSpacing: 0.5)),
+                      ),
+                    ),
+                  ),
                 ],
               );
             },
@@ -489,14 +616,11 @@ class _MapLandmarkSheetState extends ConsumerState<MapLandmarkSheet> {
   Widget _previewStrip(LandmarkDetailsData data) {
     final object = data.object;
     if (object == null) return const SizedBox.shrink();
-    final size = MediaQuery.sizeOf(context);
-    final width = size.shortestSide;
     const height = 124.0;
-    return Center(
-      child: SizedBox(
-        width: width,
-        height: height,
-        child: FutureBuilder<MapLandmarkPreview?>(
+    return SizedBox(
+      width: double.infinity,
+      height: height,
+      child: FutureBuilder<MapLandmarkPreview?>(
           future: _preview,
           builder: (context, snapshot) {
             if (snapshot.data case final preview?) {
@@ -523,8 +647,7 @@ class _MapLandmarkSheetState extends ConsumerState<MapLandmarkSheet> {
                   );
           },
         ),
-      ),
-    );
+      );
   }
 
   Widget _photoSection(Uint8List photo) {
@@ -554,13 +677,14 @@ class _MapLandmarkSheetState extends ConsumerState<MapLandmarkSheet> {
         : coordinatesOf(display.additionalCoordinateSystem);
     return Column(
       children: [
-        ListTile(
-          dense: true,
-          title: const Text('МЕСТОПОЛОЖЕНИЕ'),
+        _sectionHeader(
+          'МЕСТОПОЛОЖЕНИЕ',
           trailing: IconButton(
             key: const Key('map_landmark_copy_coords'),
             tooltip: 'Копировать координаты',
-            icon: const Icon(Icons.content_copy_outlined),
+            padding: EdgeInsets.zero,
+            constraints: const BoxConstraints(minWidth: 32, minHeight: 32),
+            icon: const Icon(Icons.content_paste_outlined, size: 20, color: Color(0xFF757575)),
             onPressed: () async {
               await Clipboard.setData(ClipboardData(text: primary));
               if (mounted) ItemMenuEntries.say(context, 'Координаты скопированы');

@@ -34,7 +34,7 @@ void main() {
 
   testWidgets('OK without touching anything gives back the very same colour', (tester) async {
     final result = await open(tester, const Color(0xFF607D8B));
-    expect(find.text('Цвет'), findsOneWidget);
+    expect(find.text('Изменить цвет'), findsOneWidget);
     expect(find.text('100 % непрозрачн.'), findsOneWidget);
     await tapText(tester, 'OK');
     expect(result(), (reset: false, color: const Color(0xFF607D8B)));
@@ -76,9 +76,9 @@ void main() {
     expect(HSVColor.fromColor(result()!.color).hue, closeTo(240, 3));
   });
 
-  testWidgets('СБРОСИТЬ resets, ОТМЕНА gives nothing', (tester) async {
+  testWidgets('СБРОС resets, ОТМЕНА gives nothing', (tester) async {
     var result = await open(tester, const Color(0xFF607D8B));
-    await tapText(tester, 'СБРОСИТЬ');
+    await tapText(tester, 'СБРОС');
     expect(result()!.reset, isTrue);
 
     result = await open(tester, const Color(0xFF607D8B));

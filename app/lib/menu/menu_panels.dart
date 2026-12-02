@@ -26,6 +26,8 @@ enum MenuTab { settings, maps, waypoints, positioning, orientation }
 Widget menuPanelFor(
   MenuTab tab, {
   required double arrowCenterX,
+  double? connectorWidth,
+  Color? connectorBottomColor,
   VoidCallback? onClose,
   VoidCallback? onHideMenu,
   VoidCallback? onLockScreen,
@@ -34,18 +36,37 @@ Widget menuPanelFor(
   return switch (tab) {
     MenuTab.settings => _SettingsPanel(
       arrowCenterX: arrowCenterX,
+      connectorWidth: connectorWidth,
+      connectorBottomColor: connectorBottomColor,
       onClose: onClose,
       onHideMenu: onHideMenu,
       onLockScreen: onLockScreen,
     ),
-    MenuTab.maps => _MapsPanel(arrowCenterX: arrowCenterX, onClose: onClose),
-    MenuTab.waypoints => _WaypointsPanel(arrowCenterX: arrowCenterX, onClose: onClose),
+    MenuTab.maps => _MapsPanel(
+      arrowCenterX: arrowCenterX,
+      connectorWidth: connectorWidth,
+      connectorBottomColor: connectorBottomColor,
+      onClose: onClose,
+    ),
+    MenuTab.waypoints => _WaypointsPanel(
+      arrowCenterX: arrowCenterX,
+      connectorWidth: connectorWidth,
+      connectorBottomColor: connectorBottomColor,
+      onClose: onClose,
+    ),
     MenuTab.positioning => _PositioningPanel(
       arrowCenterX: arrowCenterX,
+      connectorWidth: connectorWidth,
+      connectorBottomColor: connectorBottomColor,
       onClose: onClose,
       onOpenTripComputer: onOpenTripComputer,
     ),
-    MenuTab.orientation => _OrientationPanel(arrowCenterX: arrowCenterX, onClose: onClose),
+    MenuTab.orientation => _OrientationPanel(
+      arrowCenterX: arrowCenterX,
+      connectorWidth: connectorWidth,
+      connectorBottomColor: connectorBottomColor,
+      onClose: onClose,
+    ),
   };
 }
 
@@ -129,9 +150,18 @@ class _ToggleCheckbox extends ConsumerWidget {
 }
 
 class _SettingsPanel extends ConsumerWidget {
-  const _SettingsPanel({required this.arrowCenterX, this.onClose, this.onHideMenu, this.onLockScreen});
+  const _SettingsPanel({
+    required this.arrowCenterX,
+    this.connectorWidth,
+    this.connectorBottomColor,
+    this.onClose,
+    this.onHideMenu,
+    this.onLockScreen,
+  });
 
   final double arrowCenterX;
+  final double? connectorWidth;
+  final Color? connectorBottomColor;
   final VoidCallback? onClose;
   final VoidCallback? onHideMenu;
   final VoidCallback? onLockScreen;
@@ -148,6 +178,8 @@ class _SettingsPanel extends ConsumerWidget {
       key: const Key('settings_panel'),
       title: 'НАСТРОЙКИ',
       arrowCenterX: arrowCenterX,
+      connectorWidth: connectorWidth,
+      connectorBottomColor: connectorBottomColor,
       items: [
         MenuListItem(icon: AppIcons.fullscreen, label: 'Скрыть кнопки меню', onTap: onHideMenu),
         MenuListItem(icon: AppIcons.lock, label: 'Блокировка экрана', onTap: onLockScreen),
@@ -203,9 +235,11 @@ class _CircularScaleOption extends ConsumerWidget {
 }
 
 class _MapsPanel extends StatelessWidget {
-  const _MapsPanel({required this.arrowCenterX, this.onClose});
+  const _MapsPanel({required this.arrowCenterX, this.connectorWidth, this.connectorBottomColor, this.onClose});
 
   final double arrowCenterX;
+  final double? connectorWidth;
+  final Color? connectorBottomColor;
   final VoidCallback? onClose;
 
   @override
@@ -214,6 +248,8 @@ class _MapsPanel extends StatelessWidget {
       key: const Key('maps_panel'),
       title: 'КАРТЫ',
       arrowCenterX: arrowCenterX,
+      connectorWidth: connectorWidth,
+      connectorBottomColor: connectorBottomColor,
       items: [
         MenuListItem(
           icon: AppIcons.folderMap,
@@ -257,9 +293,11 @@ class _MapsPanel extends StatelessWidget {
 }
 
 class _WaypointsPanel extends ConsumerWidget {
-  const _WaypointsPanel({required this.arrowCenterX, this.onClose});
+  const _WaypointsPanel({required this.arrowCenterX, this.connectorWidth, this.connectorBottomColor, this.onClose});
 
   final double arrowCenterX;
+  final double? connectorWidth;
+  final Color? connectorBottomColor;
   final VoidCallback? onClose;
 
   @override
@@ -268,6 +306,8 @@ class _WaypointsPanel extends ConsumerWidget {
       key: const Key('waypoints_panel'),
       title: 'МЕТКИ',
       arrowCenterX: arrowCenterX,
+      connectorWidth: connectorWidth,
+      connectorBottomColor: connectorBottomColor,
       items: [
         MenuListItem(icon: AppIcons.flag, label: 'Все метки', onTap: () => ref.read(allMarkersOpenerProvider)(context)),
         MenuListItem(
@@ -306,9 +346,17 @@ class _WaypointsPanel extends ConsumerWidget {
 }
 
 class _PositioningPanel extends ConsumerWidget {
-  const _PositioningPanel({required this.arrowCenterX, this.onClose, this.onOpenTripComputer});
+  const _PositioningPanel({
+    required this.arrowCenterX,
+    this.connectorWidth,
+    this.connectorBottomColor,
+    this.onClose,
+    this.onOpenTripComputer,
+  });
 
   final double arrowCenterX;
+  final double? connectorWidth;
+  final Color? connectorBottomColor;
   final VoidCallback? onClose;
   final VoidCallback? onOpenTripComputer;
 
@@ -320,6 +368,8 @@ class _PositioningPanel extends ConsumerWidget {
       key: const Key('positioning_panel'),
       title: 'ПОЗИЦИОНИРОВАНИЕ',
       arrowCenterX: arrowCenterX,
+      connectorWidth: connectorWidth,
+      connectorBottomColor: connectorBottomColor,
       items: [
         MenuListItem(
           icon: AppIcons.gauge,
@@ -363,9 +413,16 @@ class _PositioningPanel extends ConsumerWidget {
 /// The «Компас» switch is on while CompassScreen is open and goes off when
 /// the user leaves it; it is not persisted.
 class _OrientationPanel extends StatefulWidget {
-  const _OrientationPanel({required this.arrowCenterX, this.onClose});
+  const _OrientationPanel({
+    required this.arrowCenterX,
+    this.connectorWidth,
+    this.connectorBottomColor,
+    this.onClose,
+  });
 
   final double arrowCenterX;
+  final double? connectorWidth;
+  final Color? connectorBottomColor;
   final VoidCallback? onClose;
 
   @override
@@ -387,6 +444,8 @@ class _OrientationPanelState extends State<_OrientationPanel> {
       key: const Key('orientation_panel'),
       title: 'ОРИЕНТИРОВАНИЕ',
       arrowCenterX: widget.arrowCenterX,
+      connectorWidth: widget.connectorWidth,
+      connectorBottomColor: widget.connectorBottomColor,
       items: [
         MenuSwitchItem(
           key: const Key('compass_switch'),

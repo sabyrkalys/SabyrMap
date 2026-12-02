@@ -28,23 +28,24 @@ void main() {
     );
   }
 
-  testWidgets('shows the title, help button, items and section headers; sections start collapsed', (tester) async {
+  testWidgets('shows the title, help button, items and collapsed ОПЦИИ; sections start collapsed', (tester) async {
     await pump(tester, samplePanel());
 
     expect(find.text('МЕТКИ'), findsOneWidget);
     expect(find.byKey(const Key('menu_panel_help')), findsOneWidget);
     expect(find.text('Все метки'), findsOneWidget);
     expect(find.text('ОПЦИИ'), findsOneWidget);
-    expect(find.text('ИНФОРМЕРЫ'), findsOneWidget);
+    expect(find.text('ИНФОРМЕРЫ'), findsNothing);
     expect(find.text('Названия меток'), findsNothing);
   });
 
-  testWidgets('tapping a section header expands and collapses it', (tester) async {
+  testWidgets('tapping ОПЦИИ expands all sections (ОПЦИИ and ИНФОРМЕРЫ) together', (tester) async {
     await pump(tester, samplePanel());
 
     await tester.tap(find.byKey(const Key('menu_section_ОПЦИИ')));
     await tester.pumpAndSettle();
     expect(find.text('Названия меток'), findsOneWidget);
+    expect(find.text('ИНФОРМЕРЫ'), findsOneWidget);
 
     await tester.tap(find.byKey(const Key('menu_section_ОПЦИИ')));
     await tester.pumpAndSettle();
@@ -88,7 +89,7 @@ void main() {
     expect(reported, isTrue);
   });
 
-  testWidgets('background is 85% white with a 10 px blur, width capped at 400', (tester) async {
+  testWidgets('background is 95% white with a 10 px blur, width capped at 400', (tester) async {
     tester.view.physicalSize = const Size(1600, 1000);
     tester.view.devicePixelRatio = 1;
     addTearDown(tester.view.reset);
@@ -97,7 +98,7 @@ void main() {
     final card = find.byKey(const Key('menu_panel_card'));
     expect(tester.getSize(card).width, 400);
     final material = tester.widget<Material>(find.descendant(of: card, matching: find.byType(Material)).first);
-    expect(material.color, Colors.white.withValues(alpha: 0.85));
+    expect(material.color, Colors.white.withValues(alpha: 0.95));
     final filter = tester.widget<BackdropFilter>(find.descendant(of: card, matching: find.byType(BackdropFilter)));
     expect(filter.filter, ImageFilter.blur(sigmaX: 10, sigmaY: 10));
   });
@@ -106,7 +107,7 @@ void main() {
     await pump(tester, samplePanel());
 
     final arrow = find.byKey(const Key('menu_panel_arrow'));
-    expect(tester.getSize(arrow), const Size(16, 8));
+    expect(tester.getSize(arrow), const Size(48, 8));
     expect(tester.getCenter(arrow).dx, 75);
   });
 

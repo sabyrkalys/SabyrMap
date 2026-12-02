@@ -31,7 +31,6 @@ import '../settings/settings_screen.dart';
 import '../widgets/quick_entrance.dart';
 import '../icons/icon_image_cache.dart';
 import '../icons/icon_library_scanner.dart';
-import 'attribution_bar.dart';
 import 'models/map_models.dart';
 import 'catalog/catalog_repository.dart';
 import 'crosshair_menu.dart';
@@ -1652,10 +1651,7 @@ class _MapScreenState extends ConsumerState<MapScreen> {
     };
     final layers = ref.watch(mapLayersProvider);
     // No base chosen yet: the map defaults to the server source.
-    final attribution = attributionText(catalogSources[layers.baseSourceId ?? CatalogRepository.defaultBaseSourceId], [
-      for (final overlay in layers.overlays)
-        if (overlay.visible && catalogSources[overlay.sourceId] != null) catalogSources[overlay.sourceId]!,
-    ]);
+    final _ = catalogSources;
 
     return Scaffold(
       resizeToAvoidBottomInset: false,
@@ -1896,17 +1892,6 @@ class _MapScreenState extends ConsumerState<MapScreen> {
                             },
                           ),
                         ),
-                      ),
-                    // Required by the map providers. At the right screen edge, level
-                    // with the bottom nav: under extendBody the bottom padding is the
-                    // nav panel (60 dp) plus the system bar.
-                    // Sources remain available alongside the account button.
-                    if (ref.watch(mapHudVisibleProvider))
-                      Positioned(
-                        top: MediaQuery.paddingOf(context).top + 12,
-                        right: MediaQuery.paddingOf(context).right + 24 +
-                            MapRoundButton.defaultSize * _settings.value.display.menuBarStyle.scale,
-                        child: AttributionButton(text: attribution),
                       ),
                     if (ref.watch(mapHudVisibleProvider) && !ref.watch(screenLockProvider))
                       Positioned(
