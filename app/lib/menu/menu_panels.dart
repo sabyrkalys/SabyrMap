@@ -40,9 +40,20 @@ Widget menuPanelFor(
     ),
     MenuTab.maps => _MapsPanel(arrowCenterX: arrowCenterX, onClose: onClose),
     MenuTab.waypoints => _WaypointsPanel(arrowCenterX: arrowCenterX, onClose: onClose),
-    MenuTab.positioning => _PositioningPanel(arrowCenterX: arrowCenterX, onOpenTripComputer: onOpenTripComputer),
-    MenuTab.orientation => _OrientationPanel(arrowCenterX: arrowCenterX),
+    MenuTab.positioning => _PositioningPanel(
+      arrowCenterX: arrowCenterX,
+      onClose: onClose,
+      onOpenTripComputer: onOpenTripComputer,
+    ),
+    MenuTab.orientation => _OrientationPanel(arrowCenterX: arrowCenterX, onClose: onClose),
   };
+}
+
+void _openAppSettings(BuildContext context, VoidCallback? onClose) {
+  onClose?.call();
+  final container = ProviderScope.containerOf(context, listen: false);
+  container.read(settingsQuickEditorProvider.notifier).set(null);
+  container.read(settingsOverlayProvider.notifier).open();
 }
 
 /// Checkbox bound to one persisted [MenuToggle].
@@ -228,10 +239,11 @@ class _MapsPanel extends StatelessWidget {
         ),
         FavoriteSetsSection(onApplied: onClose),
       ],
-      sections: const [
+      sections: [
         MenuSection(
           title: 'ОПЦИИ',
-          children: [
+          onSettings: () => _openAppSettings(context, onClose),
+          children: const [
             _ToggleCheckbox(MenuToggle.mapsCacheOnly, 'Использовать только сохранённый кэш карты'),
             _ToggleCheckbox(MenuToggle.mapsLoadingIndicators, 'Индикаторы загрузки карты'),
             _ToggleCheckbox(MenuToggle.mapsMapName, 'Название карты'),
@@ -274,24 +286,30 @@ class _WaypointsPanel extends ConsumerWidget {
         ),
         const MenuListItem(icon: AppIcons.search, label: 'Поиск на карте'),
       ],
-      sections: const [
+      sections: [
         MenuSection(
           title: 'ОПЦИИ',
-          children: [
+          onSettings: () => _openAppSettings(context, onClose),
+          children: const [
             _ToggleCheckbox(MenuToggle.waypointsNames, 'Названия меток'),
             _ToggleCheckbox(MenuToggle.waypointsTargetLine, 'Линия до цели'),
           ],
         ),
-        MenuSection(title: 'ИНФОРМЕРЫ', children: [_ToggleCheckbox(MenuToggle.waypointsTargetStatus, 'Статус цели')]),
+        MenuSection(
+          title: 'ИНФОРМЕРЫ',
+          onSettings: () => _openAppSettings(context, onClose),
+          children: const [_ToggleCheckbox(MenuToggle.waypointsTargetStatus, 'Статус цели')],
+        ),
       ],
     );
   }
 }
 
 class _PositioningPanel extends ConsumerWidget {
-  const _PositioningPanel({required this.arrowCenterX, this.onOpenTripComputer});
+  const _PositioningPanel({required this.arrowCenterX, this.onClose, this.onOpenTripComputer});
 
   final double arrowCenterX;
+  final VoidCallback? onClose;
   final VoidCallback? onOpenTripComputer;
 
   @override
@@ -320,17 +338,19 @@ class _PositioningPanel extends ConsumerWidget {
           onChanged: (_) => toggleTrackRecording(context, ref, recordingState),
         ),
       ],
-      sections: const [
+      sections: [
         MenuSection(
           title: 'ОПЦИИ',
-          children: [
+          onSettings: () => _openAppSettings(context, onClose),
+          children: const [
             _ToggleCheckbox(MenuToggle.positioningRotateByMovement, 'Вращать карту по движению'),
             _ToggleCheckbox(MenuToggle.positioningDistanceLine, 'Линия расстояния'),
           ],
         ),
         MenuSection(
           title: 'ИНФОРМЕРЫ',
-          children: [
+          onSettings: () => _openAppSettings(context, onClose),
+          children: const [
             _ToggleCheckbox(MenuToggle.positioningStatus, 'Статус позиционирования'),
             _ToggleCheckbox(MenuToggle.positioningRecordingStatus, 'Статус записи трека'),
           ],
@@ -343,9 +363,10 @@ class _PositioningPanel extends ConsumerWidget {
 /// The «Компас» switch is on while CompassScreen is open and goes off when
 /// the user leaves it; it is not persisted.
 class _OrientationPanel extends StatefulWidget {
-  const _OrientationPanel({required this.arrowCenterX});
+  const _OrientationPanel({required this.arrowCenterX, this.onClose});
 
   final double arrowCenterX;
+  final VoidCallback? onClose;
 
   @override
   State<_OrientationPanel> createState() => _OrientationPanelState();
@@ -377,17 +398,19 @@ class _OrientationPanelState extends State<_OrientationPanel> {
           },
         ),
       ],
-      sections: const [
+      sections: [
         MenuSection(
           title: 'ОПЦИИ',
-          children: [
+          onSettings: () => _openAppSettings(context, widget.onClose),
+          children: const [
             _ToggleCheckbox(MenuToggle.orientationRotateByCompass, 'Вращать карту по компасу'),
             _ToggleCheckbox(MenuToggle.orientationShowCompass, 'Показать компас'),
           ],
         ),
         MenuSection(
           title: 'ИНФОРМЕРЫ',
-          children: [_ToggleCheckbox(MenuToggle.orientationCompassStatus, 'Статус компаса')],
+          onSettings: () => _openAppSettings(context, widget.onClose),
+          children: const [_ToggleCheckbox(MenuToggle.orientationCompassStatus, 'Статус компаса')],
         ),
       ],
     );

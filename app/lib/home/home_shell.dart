@@ -338,6 +338,7 @@ class _HomeShellState extends State<HomeShell> {
           children: [
             Scaffold(
               key: _scaffold,
+              resizeToAvoidBottomInset: false,
               // The nav panel is half transparent and doesn't span the full width,
               // so the map must continue underneath it.
               extendBody: true,

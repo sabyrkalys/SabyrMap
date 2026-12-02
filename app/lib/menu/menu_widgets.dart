@@ -310,7 +310,17 @@ class _MenuSectionState extends State<MenuSection> {
                     ],
                   ] else ...[
                     Expanded(child: Text(widget.title, style: style)),
-                    AppIcon(AppIcons.gear, size: _iconSize, color: style.color),
+                    if (widget.onSettings != null)
+                      IconButton(
+                        key: Key('menu_section_settings_${widget.title}'),
+                        tooltip: 'Настройки',
+                        padding: EdgeInsets.zero,
+                        constraints: const BoxConstraints(minWidth: 40, minHeight: 40),
+                        onPressed: widget.onSettings,
+                        icon: AppIcon(AppIcons.gear, size: _iconSize, color: style.color),
+                      )
+                    else
+                      AppIcon(AppIcons.gear, size: _iconSize, color: style.color),
                   ],
                 ],
               ),
