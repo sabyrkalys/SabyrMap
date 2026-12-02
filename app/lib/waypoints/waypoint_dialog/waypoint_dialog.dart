@@ -30,6 +30,7 @@ import '../icon_picker/marker_icon.dart';
 import 'action_button.dart';
 import 'coordinates_dialog.dart';
 import 'coords_system.dart';
+import 'fixed_size_modal.dart';
 import 'marker_group.dart';
 import 'more_properties_sheet.dart';
 import 'waypoint_property.dart';
@@ -228,12 +229,12 @@ class _WaypointDialogState extends ConsumerState<WaypointDialog> {
       widget.existingMediaPoint?.userMetadata.waypointPhoto?.isNotEmpty != true &&
       widget.existingMediaPoint?.userMetadata.waypointAudio?.isNotEmpty == true;
   AppLocalizations get _labels => AppLocalizations.of(context) ?? lookupAppLocalizations(const Locale('ru'));
-  bool _coordsExpanded = false;
 
   // Coordinates typed in «Координаты»; null follows the crosshair (or the target).
   LatLng? _enteredPoint;
   CoordsSystem _system = CoordsSystem.sk42;
   String _groupId = MarkerGroup.unsortedId;
+  bool _coordsExpanded = false;
   bool _groupExpanded = false;
   // The icon from «Иконка»; null is the standard marker.
   MarkerIcon? _icon;
@@ -565,20 +566,70 @@ class _WaypointDialogState extends ConsumerState<WaypointDialog> {
   Future<void> _editCoordinates() async {
     final point = _pointOf(watch: false);
     if (point == null) return;
-    final result = await showCoordinatesDialog(context, initial: point, system: _system);
+    final result = await showCoordinatesDialog(
+      context,
+      initial: point,
+      system: _system,
+      isCenter: _enteredPoint == null,
+    );
     if (result == null || !mounted) return;
     setState(() {
-      _enteredPoint = result.point;
+      _enteredPoint = result.isCenter ? null : result.point;
       _system = result.system;
     });
   }
 
   String get _coordsTitle => _enteredPoint != null ? 'Заданные координаты' : widget.pointLabel;
 
-  /// The coordinates row: a tap folds the block under it out or back in.
-  /// Unfolded it shows the point's coordinates and «Изменить».
+  /// The coordinates row: shows live coordinates and opens the 2-field (X, Y)
+  /// modal dialog on tap.
   Widget _coordsSection() {
     final point = _pointOf(watch: true);
+    if (_shape) return _shapeCoordsSection(point);
+    final subtitle = point == null
+        ? null
+        : _editingMedia
+        ? formatMapCoordinates(
+            point.latitude,
+            point.longitude,
+            ref.read(settingsServiceProvider).value.display.coordinateSystem,
+            precision: ref.read(settingsServiceProvider).value.display.coordinatePrecision,
+          )
+        : _system.describe(point);
+    return InkWell(
+      key: const Key('waypoint_dialog_coords'),
+      onTap: _editCoordinates,
+      child: Padding(
+        padding: const EdgeInsets.symmetric(vertical: 8),
+        child: Row(
+          children: [
+            const Icon(Icons.my_location_sharp, size: 20, color: _iconColor),
+            const SizedBox(width: 12),
+            Expanded(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(_coordsTitle, style: const TextStyle(fontSize: 16, color: _textColor)),
+                  if (subtitle != null)
+                    Padding(
+                      padding: const EdgeInsets.only(top: 2),
+                      child: Text(
+                        subtitle,
+                        key: const Key('waypoint_dialog_coords_value'),
+                        style: const TextStyle(fontSize: 13, color: Color(0xFF757575)),
+                      ),
+                    ),
+                ],
+              ),
+            ),
+            const Icon(Icons.edit_sharp, size: 18, color: Color(0xFF757575)),
+          ],
+        ),
+      ),
+    );
+  }
+
+  Widget _shapeCoordsSection(LatLng? point) {
     Widget action(Key key, IconData icon, String label, VoidCallback onTap, {Widget? trailing}) => InkWell(
       key: key,
       onTap: onTap,
@@ -613,19 +664,8 @@ class _WaypointDialogState extends ConsumerState<WaypointDialog> {
                 const SizedBox(width: 12),
                 Expanded(
                   child: Text(
-                    _editingMedia && point != null
-                        ? formatMapCoordinates(
-                            point.latitude,
-                            point.longitude,
-                            ref.read(settingsServiceProvider).value.display.coordinateSystem,
-                            precision: ref.read(settingsServiceProvider).value.display.coordinatePrecision,
-                          )
-                        : _coordsTitle,
-                    style: TextStyle(
-                      fontSize: _shape ? 18 / AppTextScaler.factor : 16,
-                      color: _textColor,
-                      height: _shape ? 1.33 : null,
-                    ),
+                    _coordsTitle,
+                    style: const TextStyle(fontSize: 18 / AppTextScaler.factor, color: _textColor, height: 1.33),
                   ),
                 ),
                 AnimatedRotation(
@@ -666,23 +706,58 @@ class _WaypointDialogState extends ConsumerState<WaypointDialog> {
     );
   }
 
-  void _pickGroup(MarkerGroup group) {
-    if (group.id == MarkerGroup.allId) {
-      setState(() => _groupExpanded = false);
-      ref.read(allMarkersOpenerProvider)(context);
-      return;
-    }
-    setState(() {
-      _groupId = group.id;
-      _groupExpanded = false;
-    });
+  Future<void> _pickGroup() async {
+    final groups = builtInMarkerGroups(ref.read(markerGroupFoldersProvider));
+    final picked = await showDialog<MarkerGroup>(
+      context: context,
+      barrierColor: Colors.black54,
+      builder: (context) => _GroupPickerDialog(groups: groups, selectedId: _groupId),
+    );
+    if (picked == null || !mounted) return;
+    _applyGroup(picked);
   }
 
-  /// The group row: a tap folds out a raised white panel of the groups
-  /// with their storage paths, and folds it back in.
+  void _applyGroup(MarkerGroup group) {
+    setState(() {
+      _groupExpanded = false;
+      if (group.id != MarkerGroup.allId) _groupId = group.id;
+    });
+    if (group.id == MarkerGroup.allId) {
+      ref.read(allMarkersOpenerProvider)(context);
+    }
+  }
+
+  /// The group row: a tap opens a modal menu with a dimmed background to
+  /// choose the storage group.
   Widget _groupSection() {
     final groups = builtInMarkerGroups(ref.watch(markerGroupFoldersProvider));
     final selected = groups.firstWhere((g) => g.id == _groupId, orElse: () => groups.first);
+    if (_shape) return _shapeGroupSection(groups, selected);
+    return InkWell(
+      key: const Key('waypoint_dialog_group'),
+      onTap: _pickGroup,
+      child: Padding(
+        padding: const EdgeInsets.symmetric(vertical: 8),
+        child: Row(
+          children: [
+            const Icon(Icons.bookmark_sharp, size: 20, color: _iconColor),
+            const SizedBox(width: 12),
+            Expanded(
+              child: Text(selected.title, style: const TextStyle(fontSize: 16, color: _textColor)),
+            ),
+            const Icon(
+              Icons.expand_more_sharp,
+              key: Key('waypoint_dialog_group_chevron'),
+              size: 20,
+              color: Color(0xFF757575),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+
+  Widget _shapeGroupSection(List<MarkerGroup> groups, MarkerGroup selected) {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
@@ -701,11 +776,7 @@ class _WaypointDialogState extends ConsumerState<WaypointDialog> {
                 Expanded(
                   child: Text(
                     selected.title,
-                    style: TextStyle(
-                      fontSize: _shape ? 18 / AppTextScaler.factor : 16,
-                      color: _textColor,
-                      height: _shape ? 1.33 : null,
-                    ),
+                    style: const TextStyle(fontSize: 18 / AppTextScaler.factor, color: _textColor, height: 1.33),
                   ),
                 ),
                 AnimatedRotation(
@@ -740,7 +811,7 @@ class _WaypointDialogState extends ConsumerState<WaypointDialog> {
                           _GroupSectionLabel(label: label)
                         else if (i > 0)
                           const SizedBox(height: 12),
-                        _GroupItem(group: group, selected: group.id == _groupId, onTap: () => _pickGroup(group)),
+                        _GroupItem(group: group, selected: group.id == _groupId, onTap: () => _applyGroup(group)),
                       ],
                     ],
                   ),
@@ -1231,16 +1302,17 @@ class _WaypointDialogState extends ConsumerState<WaypointDialog> {
     }
     final width = MediaQuery.sizeOf(context).width;
     const buttonStyle = TextStyle(fontWeight: FontWeight.w600, letterSpacing: 0.5);
-    return AlertDialog(
+    return FixedSizeModal(
+      child: AlertDialog(
       key: Key(widget.showCoordinates ? 'waypoint_dialog' : 'set_dialog'),
       backgroundColor: Colors.white,
       surfaceTintColor: Colors.transparent,
       elevation: 12,
       shadowColor: Colors.black.withValues(alpha: 0.15),
       shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
-      insetPadding: EdgeInsets.symmetric(horizontal: width * 0.075, vertical: 24),
-      contentPadding: const EdgeInsets.fromLTRB(20, 20, 20, 0),
-      actionsPadding: const EdgeInsets.fromLTRB(20, 0, 12, 8),
+      insetPadding: EdgeInsets.symmetric(horizontal: width * 0.075, vertical: 12),
+      contentPadding: const EdgeInsets.fromLTRB(20, 16, 20, 0),
+      actionsPadding: const EdgeInsets.fromLTRB(20, 0, 12, 6),
       scrollable: true,
       content: SizedBox(
         width: double.maxFinite,
@@ -1249,7 +1321,7 @@ class _WaypointDialogState extends ConsumerState<WaypointDialog> {
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
             Padding(
-              padding: const EdgeInsets.only(bottom: 24),
+              padding: const EdgeInsets.only(bottom: 16),
               child: Row(
                 children: [
                   Icon(widget.titleIcon, size: 24, color: _iconColor),
@@ -1278,10 +1350,10 @@ class _WaypointDialogState extends ConsumerState<WaypointDialog> {
                 focusedBorder: UnderlineInputBorder(borderSide: BorderSide(color: _accent, width: 1.5)),
               ),
             ),
-            const SizedBox(height: 20),
-            if (widget.showCoordinates) ...[_coordsSection(), const SizedBox(height: 16)],
+            const SizedBox(height: 12),
+            if (widget.showCoordinates) ...[_coordsSection(), const SizedBox(height: 10)],
             if (_editingMedia) _editableMedia() else _groupSection(),
-            SizedBox(height: _editingMedia ? 16 : 24),
+            SizedBox(height: _editingMedia ? 12 : 16),
             if (_courseVisible)
               TextField(
                 key: const Key('waypoint_editor_course'),
@@ -1357,6 +1429,164 @@ class _WaypointDialogState extends ConsumerState<WaypointDialog> {
           child: const Text('ОК', style: buttonStyle),
         ),
       ],
+      ),
+    );
+  }
+}
+
+/// Modal menu for choosing which group a waypoint is saved into.
+class _GroupPickerDialog extends StatefulWidget {
+  const _GroupPickerDialog({required this.groups, required this.selectedId});
+
+  final List<MarkerGroup> groups;
+  final String selectedId;
+
+  @override
+  State<_GroupPickerDialog> createState() => _GroupPickerDialogState();
+}
+
+class _GroupPickerDialogState extends State<_GroupPickerDialog> {
+  final _search = TextEditingController();
+  String _query = '';
+
+  @override
+  void dispose() {
+    _search.dispose();
+    super.dispose();
+  }
+
+  List<MarkerGroup> get _filteredGroups {
+    final q = _query.trim().toLowerCase();
+    if (q.isEmpty) return widget.groups;
+    return [
+      for (final group in widget.groups)
+        if (group.title.toLowerCase().contains(q) || (group.subtitle?.toLowerCase().contains(q) ?? false)) group,
+    ];
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final width = MediaQuery.sizeOf(context).width;
+    final groups = _filteredGroups;
+    return FixedSizeModal(
+      child: Dialog(
+      key: const Key('waypoint_dialog_group_panel'),
+      backgroundColor: Colors.white,
+      surfaceTintColor: Colors.transparent,
+      elevation: 12,
+      shadowColor: Colors.black.withValues(alpha: 0.2),
+      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
+      insetPadding: EdgeInsets.symmetric(horizontal: width * 0.08, vertical: 24),
+      child: ConstrainedBox(
+        constraints: BoxConstraints(maxHeight: MediaQuery.sizeOf(context).height * 0.75),
+        child: Padding(
+          padding: const EdgeInsets.fromLTRB(20, 20, 20, 8),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              const Padding(
+                padding: EdgeInsets.only(bottom: 12),
+                child: Row(
+                  children: [
+                    Icon(Icons.bookmark_sharp, size: 22, color: _iconColor),
+                    SizedBox(width: 12),
+                    Flexible(
+                      child: Text(
+                        'Группа меток',
+                        style: TextStyle(fontSize: 20, fontWeight: FontWeight.w500, color: _textColor),
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+              Container(
+                margin: const EdgeInsets.only(bottom: 12),
+                decoration: BoxDecoration(
+                  color: const Color(0xFFF4F6F8),
+                  borderRadius: BorderRadius.circular(10),
+                  boxShadow: [
+                    BoxShadow(
+                      color: Colors.black.withValues(alpha: 0.06),
+                      blurRadius: 6,
+                      offset: const Offset(0, 2),
+                    ),
+                  ],
+                ),
+                child: TextField(
+                  key: const Key('waypoint_dialog_group_search'),
+                  controller: _search,
+                  onChanged: (value) => setState(() => _query = value),
+                  style: const TextStyle(fontSize: 15, color: _textColor),
+                  cursorColor: _accent,
+                  decoration: InputDecoration(
+                    isDense: true,
+                    border: InputBorder.none,
+                    hintText: 'Поиск...',
+                    hintStyle: const TextStyle(color: Color(0xFF9E9E9E)),
+                    prefixIcon: const Icon(Icons.search_sharp, size: 20, color: Color(0xFF757575)),
+                    prefixIconConstraints: const BoxConstraints(minWidth: 40, minHeight: 40),
+                    suffixIcon: _query.isEmpty
+                        ? null
+                        : IconButton(
+                            key: const Key('waypoint_dialog_group_search_clear'),
+                            onPressed: () {
+                              _search.clear();
+                              setState(() => _query = '');
+                            },
+                            icon: const Icon(Icons.close_sharp, size: 18, color: Color(0xFF757575)),
+                            padding: EdgeInsets.zero,
+                            constraints: const BoxConstraints(minWidth: 36, minHeight: 36),
+                          ),
+                    contentPadding: const EdgeInsets.symmetric(vertical: 10, horizontal: 12),
+                  ),
+                ),
+              ),
+              Flexible(
+                child: groups.isEmpty
+                    ? const Padding(
+                        padding: EdgeInsets.symmetric(vertical: 20),
+                        child: Text(
+                          'Ничего не найдено',
+                          textAlign: TextAlign.center,
+                          style: TextStyle(fontSize: 14, color: Color(0xFF757575)),
+                        ),
+                      )
+                    : SingleChildScrollView(
+                        child: Column(
+                          mainAxisSize: MainAxisSize.min,
+                          crossAxisAlignment: CrossAxisAlignment.stretch,
+                          children: [
+                            for (final (i, group) in groups.indexed) ...[
+                              if (group.sectionLabel case final label?)
+                                _GroupSectionLabel(label: label)
+                              else if (i > 0)
+                                const SizedBox(height: 12),
+                              _GroupItem(
+                                group: group,
+                                selected: group.id == widget.selectedId,
+                                onTap: () => Navigator.of(context).pop(group),
+                              ),
+                            ],
+                          ],
+                        ),
+                      ),
+              ),
+              const SizedBox(height: 8),
+              Align(
+                alignment: Alignment.centerRight,
+                child: TextButton(
+                  key: const Key('waypoint_dialog_group_cancel'),
+                  onPressed: () => Navigator.of(context).pop(),
+                  style: TextButton.styleFrom(foregroundColor: _accent),
+                  child: const Text('ОТМЕНА', style: TextStyle(fontWeight: FontWeight.w600, letterSpacing: 0.5)),
+                ),
+              ),
+            ],
+          ),
+        ),
+      ),
+      ),
     );
   }
 }

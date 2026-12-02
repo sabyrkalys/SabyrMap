@@ -462,59 +462,66 @@ void main() {
     expect(find.text('Координаты центра экрана'), findsNothing);
   });
 
-  testWidgets('the keyboard does not cover ОК', (tester) async {
-    tester.view.physicalSize = const Size(1080, 1920);
+  testWidgets('the keyboard does not cover ОК and does not resize the dialog', (tester) async {
+    tester.view.physicalSize = const Size(1080, 2400);
     tester.view.devicePixelRatio = 3;
-    tester.view.viewInsets = const FakeViewPadding(bottom: 900);
     addTearDown(tester.view.reset);
-    await open(tester);
 
+    await open(tester);
+    final closedSize = tester.getSize(find.byKey(const Key('waypoint_dialog')));
+
+    tester.view.viewInsets = const FakeViewPadding(bottom: 900);
+    await tester.pumpAndSettle();
+    final openSize = tester.getSize(find.byKey(const Key('waypoint_dialog')));
     final okBottom = tester.getBottomLeft(find.byKey(const Key('waypoint_dialog_ok'))).dy;
-    expect(okBottom, lessThanOrEqualTo((1920 - 900) / 3));
+
+    expect(openSize, closedSize);
+    expect(okBottom, lessThanOrEqualTo((2400 - 900) / 3));
   });
 
   group('coordinates', () {
-    Future<void> expand(WidgetTester tester) async {
+    Future<void> openCoordsDialog(WidgetTester tester) async {
       await tester.tap(find.byKey(const Key('waypoint_dialog_coords')));
       await tester.pumpAndSettle();
     }
 
     Future<void> openEditor(WidgetTester tester) async {
-      await expand(tester);
-      await tester.tap(find.byKey(const Key('waypoint_dialog_coords_edit')));
+      await openCoordsDialog(tester);
+      await tester.tap(find.byKey(const Key('coords_system_sk42')));
       await tester.pumpAndSettle();
     }
 
-    double chevronTurns(WidgetTester tester) =>
-        tester.widget<AnimatedRotation>(find.byKey(const Key('waypoint_dialog_coords_chevron'))).turns;
-
-    testWidgets('a tap folds the block out with the crosshair in СК-42, the chevron turns over', (tester) async {
+    testWidgets('shows live crosshair coordinates in СК-42 and opens 2-field modal on tap', (tester) async {
       await open(tester);
-      expect(find.byKey(const Key('waypoint_dialog_coords_block')), findsNothing);
-      expect(chevronTurns(tester), 0);
-
-      await expand(tester);
-      expect(chevronTurns(tester), 0.5);
       // pyproj: (47.99580, 37.81465) is X 5318741.37, Y 7411649.30.
       expect(find.text('X = 5318741  Y = 7411649'), findsOneWidget);
-      expect(find.text('Изменить'), findsOneWidget);
-      expect(find.text('Указать точку на карте'), findsNothing);
 
-      await tester.tap(find.byKey(const Key('waypoint_dialog_coords')));
-      await tester.pumpAndSettle();
-      expect(chevronTurns(tester), 0);
-      expect(find.byKey(const Key('waypoint_dialog_coords_block')), findsNothing);
+      await openCoordsDialog(tester);
+      expect(find.byKey(const Key('coordinates_dialog')), findsOneWidget);
+      expect(find.text('По центру экрана'), findsOneWidget);
+      expect(
+        tester.getTopLeft(find.byKey(const Key('coords_system_center'))).dy,
+        lessThan(tester.getTopLeft(find.byKey(const Key('coords_system_wgs84'))).dy),
+      );
+
+      final xField = tester.widget<TextField>(find.byKey(const Key('coords_x_field')));
+      final yField = tester.widget<TextField>(find.byKey(const Key('coords_y_field')));
+      expect(xField.enabled, isFalse);
+      expect(yField.enabled, isFalse);
+      expect(xField.controller!.text, '5318741');
+      expect(yField.controller!.text, '7411649');
+      expect(xField.keyboardType, TextInputType.number);
+      expect(yField.keyboardType, TextInputType.number);
     });
 
     testWidgets('the coordinates follow the map while the dialog is open', (tester) async {
       await open(tester);
-      await expand(tester);
       container.read(mapCrosshairProvider.notifier).set(const LatLng(55.75222, 37.61556));
       await tester.pump();
       expect(find.text('X = 6181945  Y = 7413188'), findsOneWidget);
     });
 
-    testWidgets('«Изменить» opens «Координаты» over the waypoint dialog, СК-42 chosen and filled', (tester) async {
+    testWidgets('tapping coordinates opens «Координаты» over the waypoint dialog, СК-42 chosen and filled', (tester) async {
       await open(tester);
       await openEditor(tester);
 
@@ -522,11 +529,10 @@ void main() {
       expect(find.byKey(const Key('waypoint_dialog')), findsOneWidget);
       expect(find.text('Критерий поиска'), findsOneWidget);
       final x = find.byKey(const Key('coords_x_field'));
+      expect(tester.widget<TextField>(x).enabled, isTrue);
       expect(tester.widget<TextField>(x).controller!.text, '5318741');
       expect(tester.widget<TextField>(find.byKey(const Key('coords_y_field'))).controller!.text, '7411649');
-      final editable = tester.widget<EditableText>(find.descendant(of: x, matching: find.byType(EditableText)));
-      expect(editable.focusNode.hasFocus, isTrue);
-      expect(editable.keyboardType, const TextInputType.numberWithOptions(signed: true, decimal: true));
+      expect(tester.widget<TextField>(x).keyboardType, TextInputType.number);
 
       Color? background(CoordsSystem system) =>
           (tester
@@ -633,6 +639,35 @@ void main() {
       expect(point.longitude, closeTo(37.61556, 1e-5));
     });
 
+    testWidgets('switching back to «По центру экрана» locks fields and resets point to crosshair', (tester) async {
+      final results = await open(tester);
+      await openEditor(tester);
+      await tester.enterText(find.byKey(const Key('coords_x_field')), '6181945');
+      await tester.enterText(find.byKey(const Key('coords_y_field')), '7413188');
+      await tester.tap(find.byKey(const Key('coords_ok')));
+      await tester.pumpAndSettle();
+      expect(find.text('Заданные координаты'), findsOneWidget);
+
+      await openCoordsDialog(tester);
+      expect(tester.widget<TextField>(find.byKey(const Key('coords_x_field'))).enabled, isTrue);
+      await tester.tap(find.byKey(const Key('coords_system_center')));
+      await tester.pumpAndSettle();
+
+      final xField = tester.widget<TextField>(find.byKey(const Key('coords_x_field')));
+      final yField = tester.widget<TextField>(find.byKey(const Key('coords_y_field')));
+      expect(xField.enabled, isFalse);
+      expect(yField.enabled, isFalse);
+      // Refills with the current point (6181945, 7413188) and locks fields.
+      expect(xField.controller!.text, '6181945');
+      expect(yField.controller!.text, '7413188');
+
+      await tester.tap(find.byKey(const Key('coords_ok')));
+      await tester.pumpAndSettle();
+      expect(find.text('Координаты центра экрана'), findsOneWidget);
+      await ok(tester);
+      expect(results.single!.point, isNull);
+    });
+
     testWidgets('«ОТМЕНА» and a tap outside leave the coordinates as they were', (tester) async {
       final results = await open(tester);
       await openEditor(tester);
@@ -641,7 +676,7 @@ void main() {
       await tester.pumpAndSettle();
       expect(find.byKey(const Key('coordinates_dialog')), findsNothing);
 
-      await tester.tap(find.byKey(const Key('waypoint_dialog_coords_edit')));
+      await openEditor(tester);
       await tester.pumpAndSettle();
       await tester.tapAt(const Offset(5, 5));
       await tester.pumpAndSettle();
@@ -733,22 +768,24 @@ void main() {
   group('groups', () {
     Finder panel() => find.byKey(const Key('waypoint_dialog_group_panel'));
 
-    Future<void> expandGroups(WidgetTester tester) async {
+    Future<void> openGroupsModal(WidgetTester tester) async {
       await tester.tap(find.byKey(const Key('waypoint_dialog_group')));
       await tester.pumpAndSettle();
     }
 
-    testWidgets('a tap folds out a raised white panel with every group and its path', (tester) async {
+    testWidgets('a tap opens a modal menu with dimmed background and every group', (tester) async {
       await open(tester);
       expect(panel(), findsNothing);
-      await expandGroups(tester);
+      await openGroupsModal(tester);
 
-      expect(tester.widget<AnimatedRotation>(find.byKey(const Key('waypoint_dialog_group_chevron'))).turns, 0.5);
-      final decoration = tester.widget<Container>(panel()).decoration! as BoxDecoration;
-      expect(decoration.color, Colors.white);
-      expect(decoration.borderRadius, BorderRadius.circular(8));
-      expect(decoration.boxShadow, isNotEmpty);
+      final dialog = tester.widget<Dialog>(panel());
+      expect(dialog.backgroundColor, Colors.white);
+      expect(
+        tester.widgetList<ModalBarrier>(find.byType(ModalBarrier)).any((b) => b.color == Colors.black54),
+        isTrue,
+      );
 
+      expect(find.descendant(of: panel(), matching: find.text('Группа меток')), findsOneWidget);
       expect(find.descendant(of: panel(), matching: find.text('Несортированные метки')), findsOneWidget);
       expect(find.text('${StoragePaths.unsorted}/'), findsOneWidget);
       expect(find.text('Мои метки'), findsOneWidget);
@@ -776,9 +813,9 @@ void main() {
       expect(tester.widget<Text>(find.text('${StoragePaths.unsorted}/')).softWrap, isTrue);
     });
 
-    testWidgets('picking a group names the row after it, folds the panel and goes into «ОК»', (tester) async {
+    testWidgets('picking a group names the row after it, closes the modal and goes into «ОК»', (tester) async {
       final results = await open(tester);
-      await expandGroups(tester);
+      await openGroupsModal(tester);
       await tester.tap(find.byKey(const Key('waypoint_dialog_group_my-markers')));
       await tester.pumpAndSettle();
 
@@ -791,9 +828,9 @@ void main() {
       expect(results.single!.groupId, MarkerGroup.myMarkersId);
     });
 
-    testWidgets('«Все метки» opens the local markers, folds the panel and keeps the group', (tester) async {
+    testWidgets('«Все метки» opens the local markers, closes the modal and keeps the group', (tester) async {
       final results = await open(tester);
-      await expandGroups(tester);
+      await openGroupsModal(tester);
       await tester.tap(find.byKey(const Key('waypoint_dialog_group_all')));
       await tester.pumpAndSettle();
 
@@ -803,27 +840,58 @@ void main() {
       expect(results.single!.groupId, MarkerGroup.unsortedId);
     });
 
-    testWidgets('only one of the coordinates and the groups is open at a time', (tester) async {
-      await open(tester);
-      await tester.tap(find.byKey(const Key('waypoint_dialog_coords')));
+    testWidgets('«ОТМЕНА» and tapping outside close the modal without changing the group', (tester) async {
+      final results = await open(tester);
+      await openGroupsModal(tester);
+      await tester.tap(find.byKey(const Key('waypoint_dialog_group_cancel')));
       await tester.pumpAndSettle();
-      expect(find.byKey(const Key('waypoint_dialog_coords_block')), findsOneWidget);
-
-      await expandGroups(tester);
-      expect(panel(), findsOneWidget);
-      expect(find.byKey(const Key('waypoint_dialog_coords_block')), findsNothing);
-
-      await tester.tap(find.byKey(const Key('waypoint_dialog_coords')));
-      await tester.pumpAndSettle();
-      expect(find.byKey(const Key('waypoint_dialog_coords_block')), findsOneWidget);
       expect(panel(), findsNothing);
+
+      await openGroupsModal(tester);
+      await tester.tapAt(const Offset(5, 5));
+      await tester.pumpAndSettle();
+      expect(panel(), findsNothing);
+      expect(find.byKey(const Key('waypoint_dialog')), findsOneWidget);
+
+      await ok(tester);
+      expect(results.single!.groupId, MarkerGroup.unsortedId);
+    });
+
+    testWidgets('floating search filters groups and clears back', (tester) async {
+      await open(tester);
+      await openGroupsModal(tester);
+
+      final search = find.byKey(const Key('waypoint_dialog_group_search'));
+      expect(search, findsOneWidget);
+
+      await tester.enterText(search, 'мои');
+      await tester.pumpAndSettle();
+      expect(find.byKey(const Key('waypoint_dialog_group_my-markers')), findsOneWidget);
+      expect(find.byKey(const Key('waypoint_dialog_group_unsorted')), findsNothing);
+
+      await tester.tap(find.byKey(const Key('waypoint_dialog_group_search_clear')));
+      await tester.pumpAndSettle();
+      expect(find.byKey(const Key('waypoint_dialog_group_unsorted')), findsOneWidget);
+      expect(find.byKey(const Key('waypoint_dialog_group_my-markers')), findsOneWidget);
+
+      await tester.enterText(search, 'несуществующая');
+      await tester.pumpAndSettle();
+      expect(find.text('Ничего не найдено'), findsOneWidget);
     });
   });
 
-  test('the app\'s Dart code never says «alpinequest» (the product is SabyrMap)', () {
+  test('AlpineQuest is mentioned only by the LDK compatibility code', () {
+    const ldkCompatibilityFiles = {
+      'lib/explorer/ldk/ldk_import_flow.dart',
+      'lib/landmarks/import_export/formats/alpine/alpine_ldk_attachments.dart',
+      'lib/landmarks/import_export/formats/alpine/alpine_ldk_reader.dart',
+    };
     final offenders = [
       for (final file in Directory('lib').listSync(recursive: true).whereType<File>())
-        if (file.path.endsWith('.dart') && file.readAsStringSync().toLowerCase().contains('alpinequest')) file.path,
+        if (file.path.endsWith('.dart') &&
+            !ldkCompatibilityFiles.contains(file.path.replaceAll(r'\', '/')) &&
+            file.readAsStringSync().toLowerCase().contains('alpinequest'))
+          file.path,
     ];
     expect(offenders, isEmpty);
   });

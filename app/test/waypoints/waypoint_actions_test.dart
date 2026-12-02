@@ -52,13 +52,14 @@ void main() {
     await tester.pumpAndSettle();
   }
 
-  /// Даёт записи на диск дойти до индекса.
-  Future<void> waitFor(WidgetTester tester, bool Function() done) async {
+  /// Даёт записям дойти до индекса, а переходам — отрисовать кадры.
+  Future<void> waitFor(WidgetTester tester, bool Function() done, {bool settle = true}) async {
+    const interval = Duration(milliseconds: 20);
     for (var i = 0; i < 100 && !done(); i++) {
-      await tester.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 20)));
-      await tester.pump();
+      await tester.runAsync(() => Future<void>.delayed(interval));
+      await tester.pump(interval);
     }
-    await tester.pumpAndSettle();
+    if (settle) await tester.pumpAndSettle();
   }
 
   testWidgets('editing a waypoint writes the name and the picked icon into its file', (tester) async {
@@ -337,17 +338,14 @@ void main() {
       }
       await tester.ensureVisible(name);
       await tester.enterText(name, 'Обновлённое фото');
+      await tester.pump();
       await tester.tap(find.byKey(const Key('waypoint_dialog_ok')));
-      await waitFor(
-        tester,
-        () =>
-            f.services.index.byPath(photoPath)?.name == 'Обновлённое фото' &&
-            find
-                .descendant(of: find.byKey(const Key('map_landmark_sheet')), matching: find.text('Обновлённое фото'))
-                .evaluate()
-                .isNotEmpty,
-      );
-      expect(find.text('Обновлённое фото'), findsOneWidget);
+      final sheet = find.byKey(const Key('map_landmark_sheet'));
+      final updatedName = find.descendant(of: sheet, matching: find.text('Обновлённое фото'));
+      await waitFor(tester, () => updatedName.evaluate().isNotEmpty, settle: false);
+      expect(editor, findsNothing);
+      expect(f.services.index.byPath(photoPath)?.name, 'Обновлённое фото');
+      expect(updatedName, findsOneWidget);
 
       final saved = await tester.runAsync(() => f.services.repository.load(filePath));
       final content = saved!.content;

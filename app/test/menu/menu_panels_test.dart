@@ -102,26 +102,23 @@ void main() {
 
   testWidgets('МЕТКИ content', (tester) async {
     await pumpPanel(tester, MenuTab.waypoints);
-    expectTexts(['МЕТКИ', 'Все метки', 'Метки на экране', 'Новая метка', 'Поиск на карте', 'ОПЦИИ', 'ИНФОРМЕРЫ']);
+    expectTexts(['МЕТКИ', 'Все метки', 'Метки на экране', 'Новая метка', 'Поиск на карте', 'ОПЦИИ']);
     await expand(tester, 'ОПЦИИ');
-    await expand(tester, 'ИНФОРМЕРЫ');
-    expectTexts(['Названия меток', 'Линия до цели', 'Статус цели']);
+    expectTexts(['ИНФОРМЕРЫ', 'Названия меток', 'Линия до цели', 'Статус цели']);
   });
 
   testWidgets('ПОЗИЦИОНИРОВАНИЕ content', (tester) async {
     await pumpPanel(tester, MenuTab.positioning);
-    expectTexts(['ПОЗИЦИОНИРОВАНИЕ', 'Путевой компьютер', 'Геолокация', 'Запись трека', 'ОПЦИИ', 'ИНФОРМЕРЫ']);
+    expectTexts(['ПОЗИЦИОНИРОВАНИЕ', 'Путевой компьютер', 'Геолокация', 'Запись трека', 'ОПЦИИ']);
     await expand(tester, 'ОПЦИИ');
-    await expand(tester, 'ИНФОРМЕРЫ');
-    expectTexts(['Вращать карту по движению', 'Линия расстояния', 'Статус позиционирования', 'Статус записи трека']);
+    expectTexts(['ИНФОРМЕРЫ', 'Вращать карту по движению', 'Линия расстояния', 'Статус позиционирования', 'Статус записи трека']);
   });
 
   testWidgets('ОРИЕНТИРОВАНИЕ content', (tester) async {
     await pumpPanel(tester, MenuTab.orientation);
-    expectTexts(['ОРИЕНТИРОВАНИЕ', 'Компас', 'ОПЦИИ', 'ИНФОРМЕРЫ']);
+    expectTexts(['ОРИЕНТИРОВАНИЕ', 'Компас', 'ОПЦИИ']);
     await expand(tester, 'ОПЦИИ');
-    await expand(tester, 'ИНФОРМЕРЫ');
-    expectTexts(['Вращать карту по компасу', 'Показать компас', 'Статус компаса']);
+    expectTexts(['ИНФОРМЕРЫ', 'Вращать карту по компасу', 'Показать компас', 'Статус компаса']);
   });
 
   testWidgets('checkboxes show the stored value and toggle it', (tester) async {

@@ -338,6 +338,7 @@ class _HomeShellState extends State<HomeShell> {
           children: [
             Scaffold(
               key: _scaffold,
+              resizeToAvoidBottomInset: false,
               // The nav panel is half transparent and doesn't span the full width,
               // so the map must continue underneath it.
               extendBody: true,
@@ -477,6 +478,8 @@ class _HomeShellState extends State<HomeShell> {
                                           child: menuPanelFor(
                                             openTab,
                                             arrowCenterX: arrow,
+                                            connectorWidth: _BottomNav._indicatorSize * (itemWidth / 50),
+                                            connectorBottomColor: Theme.of(context).colorScheme.secondaryContainer,
                                             onClose: () => setState(() => _openTab = null),
                                             onLockScreen: () => _setScreenLocked(true),
                                             onHideMenu: _collapseMenu,
@@ -730,13 +733,16 @@ class _BottomNav extends StatelessWidget {
               alignment: Alignment.center,
               children: [
                 if (selected)
-                  Container(
-                    key: const Key('nav_indicator'),
-                    width: _indicatorSize * scale,
-                    height: _indicatorSize * scale,
-                    decoration: BoxDecoration(
-                      color: colorScheme.secondaryContainer,
-                      borderRadius: BorderRadius.circular(_indicatorRadius),
+                  Positioned(
+                    top: 0,
+                    bottom: 6 * scale,
+                    child: Container(
+                      key: const Key('nav_indicator'),
+                      width: _indicatorSize * scale,
+                      decoration: BoxDecoration(
+                        color: colorScheme.secondaryContainer,
+                        borderRadius: const BorderRadius.vertical(bottom: Radius.circular(_indicatorRadius)),
+                      ),
                     ),
                   ),
                 AppIcon.menu(

@@ -72,37 +72,39 @@ class FavoriteSetsSection extends ConsumerWidget {
     ];
 
     return Padding(
-      padding: const EdgeInsets.symmetric(horizontal: 16),
+      padding: const EdgeInsets.symmetric(horizontal: 14),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
           Row(
             children: [
               const Flexible(
-                flex: 4,
+                flex: 100,
                 child: Text(
                   'ИЗБРАННЫЕ КАРТЫ И НАБОРЫ КАРТ',
                   maxLines: 1,
                   overflow: TextOverflow.ellipsis,
-                  style: TextStyle(fontSize: 12, color: _secondary, letterSpacing: 0.5, fontWeight: FontWeight.w500),
+                  style: TextStyle(fontSize: 11, color: _secondary, letterSpacing: 0.3, fontWeight: FontWeight.w500),
                 ),
               ),
               const SizedBox(width: 8),
-              const Expanded(child: Divider(color: SheetMenuColors.divider, height: 1)),
+              const Expanded(flex: 1, child: Divider(color: SheetMenuColors.divider, height: 1)),
               IconButton(
                 key: const Key('favorite_sets_add'),
                 tooltip: 'Сохранить в избранные',
-                icon: const Icon(Icons.bookmark_add, size: 22, color: Color(0xFFBDBDBD)),
+                padding: EdgeInsets.zero,
+                constraints: const BoxConstraints(minWidth: 32, minHeight: 32),
+                icon: const Icon(Icons.bookmark_add, size: 20, color: Color(0xFFBDBDBD)),
                 onPressed: () => FavoriteSetSaveDialog.show(context),
               ),
             ],
           ),
           if (cards.isEmpty)
             const Padding(
-              padding: EdgeInsets.only(left: 16, bottom: 12),
+              padding: EdgeInsets.only(left: 10, bottom: 6),
               child: Text(
                 'Избранные карты и наборы карт не созданы',
-                style: TextStyle(fontSize: 13, fontStyle: FontStyle.italic, color: _secondary),
+                style: TextStyle(fontSize: 12.5, fontStyle: FontStyle.italic, color: _secondary),
               ),
             )
           else

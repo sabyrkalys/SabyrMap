@@ -45,6 +45,9 @@ void main() {
   tearDown(() => fixture.root.deleteSync(recursive: true));
 
   Future<void> pumpShell(WidgetTester tester, {SettingsService? settings, FakeLocationSource? location}) async {
+    final messenger = tester.binding.defaultBinaryMessenger;
+    messenger.setMockMethodCallHandler(SystemChannels.platform_views, (_) async => null);
+    addTearDown(() => messenger.setMockMethodCallHandler(SystemChannels.platform_views, null));
     await tester.pumpWidget(
       ProviderScope(
         overrides: [
@@ -89,8 +92,6 @@ void main() {
       tester.view.devicePixelRatio = 1;
       addTearDown(tester.view.reset);
       final messenger = tester.binding.defaultBinaryMessenger;
-      messenger.setMockMethodCallHandler(SystemChannels.platform_views, (_) async => null);
-      addTearDown(() => messenger.setMockMethodCallHandler(SystemChannels.platform_views, null));
       for (var id = 0; id < 32; id++) {
         final channel = MethodChannel('plugins.flutter.io/maplibre_gl_$id');
         messenger.setMockMethodCallHandler(channel, (_) async => null);
@@ -348,11 +349,15 @@ void main() {
     expect(tester.widget<Scaffold>(find.byType(Scaffold).first).extendBody, isTrue);
   });
 
-  testWidgets('selection indicator is 48 dp square', (tester) async {
+  testWidgets('selection indicator is 48 dp wide with a 6 dp bottom inset', (tester) async {
     await pumpShell(tester);
     await tapNav(tester, 1);
 
-    expect(tester.getSize(find.byKey(const Key('nav_indicator'))), const Size(48, 48));
+    final indicator = tester.getRect(find.byKey(const Key('nav_indicator')));
+    final button = tester.getRect(find.byKey(const Key('nav_map')));
+    expect(indicator.width, 48);
+    expect(indicator.top, button.top);
+    expect(button.bottom - indicator.bottom, 6);
   });
 
   testWidgets('exit confirmation only appears on map and handles both answers', (tester) async {
@@ -439,8 +444,6 @@ void main() {
       tester.view.devicePixelRatio = 1;
       addTearDown(tester.view.reset);
       final messenger = tester.binding.defaultBinaryMessenger;
-      messenger.setMockMethodCallHandler(SystemChannels.platform_views, (_) async => null);
-      addTearDown(() => messenger.setMockMethodCallHandler(SystemChannels.platform_views, null));
       for (var id = 0; id < 32; id++) {
         final channel = MethodChannel('plugins.flutter.io/maplibre_gl_$id');
         messenger.setMockMethodCallHandler(channel, (_) async => null);
@@ -511,7 +514,7 @@ void main() {
       }
 
       final initialRadius = indicatorRadius();
-      expect(initialRadius, BorderRadius.circular(12));
+      expect(initialRadius, const BorderRadius.vertical(bottom: Radius.circular(12)));
       final rounded = style.copyWith(rounding: MenuBarStyle.steps);
       await tester.runAsync(
         () => service.update((config) => config.copyWith(display: config.display.copyWith(menuBarStyle: rounded))),

@@ -96,7 +96,7 @@ class _ColorDialogState extends State<_ColorDialog> {
       surfaceTintColor: Colors.transparent,
       elevation: 12,
       shadowColor: Colors.black.withValues(alpha: 0.15),
-      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
+      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(2)),
       insetPadding: EdgeInsets.symmetric(horizontal: (width - dialogWidth) / 2, vertical: compact ? 12 : 24),
       contentPadding: const EdgeInsets.fromLTRB(20, 20, 20, 0),
       actionsPadding: const EdgeInsets.fromLTRB(12, 0, 12, 8),
@@ -108,8 +108,8 @@ class _ColorDialogState extends State<_ColorDialog> {
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
             Text(
-              widget.title ?? 'Цвет',
-              style: const TextStyle(fontSize: 22, fontWeight: FontWeight.w500, color: _textColor),
+              widget.title ?? 'Изменить цвет',
+              style: const TextStyle(fontSize: 20, fontWeight: FontWeight.w500, color: _textColor),
             ),
             SizedBox(height: labels == null ? 24 : 16),
             SizedBox(
@@ -167,7 +167,9 @@ class _ColorDialogState extends State<_ColorDialog> {
                 inactiveTrackColor: _accent.withValues(alpha: 0.3),
                 thumbColor: _accent,
                 overlayColor: _accent.withValues(alpha: 0.12),
-                trackHeight: 3,
+                trackHeight: 2,
+                thumbShape: const RoundSliderThumbShape(enabledThumbRadius: 6),
+                overlayShape: const RoundSliderOverlayShape(overlayRadius: 14),
               ),
               child: Slider(key: const Key('waypoint_color_picker_opacity'), value: _color.a, onChanged: _setAlpha),
             ),
@@ -182,7 +184,7 @@ class _ColorDialogState extends State<_ColorDialog> {
               key: const Key('waypoint_color_picker_reset_button'),
               onPressed: () => Navigator.of(context).pop((reset: true, color: widget.initial)),
               style: TextButton.styleFrom(foregroundColor: _accent),
-              child: Text(labels?.resetAction ?? 'СБРОСИТЬ', style: buttonStyle),
+              child: Text(labels?.resetAction ?? 'СБРОС', style: buttonStyle),
             ),
             const Spacer(),
             TextButton(
@@ -222,21 +224,21 @@ class _ColorDialogState extends State<_ColorDialog> {
   );
 
   Widget _presets(double full, {ValueChanged<Color>? onApply}) {
-    const columns = 6;
-    final tileWidth = onApply == null ? full / (columns + (columns - 1) * 0.45) : 38.0;
-    final spacing = onApply == null ? tileWidth * 0.45 : 8.0;
+    const columns = 7;
+    final tileWidth = onApply == null ? full / (columns + (columns - 1) * 0.35) : 38.0;
+    final spacing = onApply == null ? tileWidth * 0.35 : 8.0;
     return Wrap(
       spacing: spacing,
-      runSpacing: tileWidth * 0.3,
+      runSpacing: tileWidth * 0.35,
       children: [
         for (final (i, color) in waypointPresetColors.indexed)
           Material(
             key: Key('waypoint_color_preset_$i'),
-            color: const Color(0xFFD9D9D9),
+            color: const Color(0xFFE0E0E0),
             elevation: 2,
-            borderRadius: BorderRadius.circular(3),
+            borderRadius: BorderRadius.circular(2),
             child: InkWell(
-              borderRadius: BorderRadius.circular(3),
+              borderRadius: BorderRadius.circular(2),
               onTap: () {
                 final preset = color.withAlpha(_color.alpha8);
                 if (onApply == null) {

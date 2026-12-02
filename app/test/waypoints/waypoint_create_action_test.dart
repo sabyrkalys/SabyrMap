@@ -194,7 +194,7 @@ void main() {
     await tester.pumpAndSettle();
     await tester.tap(find.byKey(const Key('waypoint_dialog_coords')));
     await tester.pumpAndSettle();
-    await tester.tap(find.byKey(const Key('waypoint_dialog_coords_edit')));
+    await tester.tap(find.byKey(const Key('coords_system_sk42')));
     await tester.pumpAndSettle();
     await tester.enterText(find.byKey(const Key('coords_x_field')), '6181945');
     await tester.enterText(find.byKey(const Key('coords_y_field')), '7413188');

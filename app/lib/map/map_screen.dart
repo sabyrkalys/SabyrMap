@@ -1582,6 +1582,9 @@ class _MapScreenState extends ConsumerState<MapScreen> {
     ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('${tool.title(t)}: ${t.notImplemented}')));
   }
 
+  double? _targetZoom;
+  int _zoomEpoch = 0;
+
   /// Кнопки справа внизу: масштаб. Ортофотопланы включаются и
   /// переставляются в «Картах на экране» (своей кнопки над картой больше
   /// нет — она дублировала глазик там же).
@@ -1589,8 +1592,15 @@ class _MapScreenState extends ConsumerState<MapScreen> {
     final controller = _controller;
     final zoom = controller?.cameraPosition?.zoom;
     if (controller == null || zoom == null) return;
-    final level = direction > 0 ? zoom.floor() + 1 : zoom.ceil() - 1;
-    unawaited(controller.animateCamera(CameraUpdate.zoomTo(level.clamp(0, mapMaxZoom).toDouble())));
+    final base = _targetZoom ?? zoom;
+    final level = (direction > 0 ? base.floor() + 1 : base.ceil() - 1).clamp(0, mapMaxZoom).toDouble();
+    _targetZoom = level;
+    final epoch = ++_zoomEpoch;
+    unawaited(
+      controller.animateCamera(CameraUpdate.zoomTo(level)).whenComplete(() {
+        if (_zoomEpoch == epoch) _targetZoom = null;
+      }),
+    );
   }
 
   void _stepMapDetail(int direction) {
@@ -1720,6 +1730,7 @@ class _MapScreenState extends ConsumerState<MapScreen> {
     ]);
 
     return Scaffold(
+      resizeToAvoidBottomInset: false,
       body: Stack(
         children: [
           ListenableBuilder(
@@ -1748,6 +1759,7 @@ class _MapScreenState extends ConsumerState<MapScreen> {
                 _clearLongPress();
               },
               onPanStart: () {
+                _targetZoom = null;
                 if (_longPressAnchor != null) _clearLongPress();
               },
               pinchZoomEnabled: _settings.value.display.pinchZoomEnabled,

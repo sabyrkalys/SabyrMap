@@ -4,6 +4,7 @@ import 'package:maplibre_gl/maplibre_gl.dart' show LatLng;
 
 import '../../map/sk42.dart';
 import 'coords_system.dart';
+import 'fixed_size_modal.dart';
 
 const Color _accent = Color(0xFF00A38E);
 const Color _textColor = Color(0xFF212121);
@@ -16,20 +17,29 @@ Future<CoordinatesResult?> showCoordinatesDialog(
   BuildContext context, {
   required LatLng initial,
   CoordsSystem system = CoordsSystem.sk42,
+  bool isCenter = false,
 }) {
   return showDialog<CoordinatesResult>(
     context: context,
-    builder: (_) => CoordinatesDialog(initial: initial, system: system),
+    builder: (_) => CoordinatesDialog(initial: initial, system: system, isCenter: isCenter),
   );
 }
 
-/// «Координаты»: the system (latitude/longitude or СК-42), then X and Y as
-/// two fields or, with «Единое поле», one field to copy or paste.
+enum _CoordsMode { center, wgs84, sk42 }
+
+/// «Координаты»: «По центру экрана» (inactive fields showing crosshair coords),
+/// or latitude/longitude / СК-42 with X and Y fields or «Единое поле».
 class CoordinatesDialog extends StatefulWidget {
-  const CoordinatesDialog({super.key, required this.initial, this.system = CoordsSystem.sk42});
+  const CoordinatesDialog({
+    super.key,
+    required this.initial,
+    this.system = CoordsSystem.sk42,
+    this.isCenter = false,
+  });
 
   final LatLng initial;
   final CoordsSystem system;
+  final bool isCenter;
 
   @override
   State<CoordinatesDialog> createState() => _CoordinatesDialogState();
@@ -37,6 +47,7 @@ class CoordinatesDialog extends StatefulWidget {
 
 class _CoordinatesDialogState extends State<CoordinatesDialog> {
   late CoordsSystem _system = widget.system;
+  late _CoordsMode _mode = widget.isCenter ? _CoordsMode.center : _modeFor(widget.system);
   final _x = TextEditingController();
   final _y = TextEditingController();
   final _single = TextEditingController();
@@ -45,6 +56,13 @@ class _CoordinatesDialogState extends State<CoordinatesDialog> {
   // Hemispheres of the latitude/longitude fields, which hold unsigned degrees.
   bool _north = true;
   bool _east = true;
+
+  bool get _isCenter => _mode == _CoordsMode.center;
+
+  static _CoordsMode _modeFor(CoordsSystem system) => switch (system) {
+    CoordsSystem.wgs84 => _CoordsMode.wgs84,
+    CoordsSystem.sk42 => _CoordsMode.sk42,
+  };
 
   @override
   void initState() {
@@ -100,13 +118,23 @@ class _CoordinatesDialogState extends State<CoordinatesDialog> {
     return pair == null ? null : CoordinatesResult(system: _system, x: pair.$1, y: pair.$2);
   }
 
-  /// Switches the system and converts what is entered into it; anything
-  /// that isn't a valid point stays as it was.
-  void _setSystem(CoordsSystem system) {
-    if (system == _system) return;
+  /// Switches the mode/system and converts what is entered into it; anything
+  /// that isn't a valid point stays as it was. Choosing «По центру экрана»
+  /// refills the fields with the crosshair coordinates and locks them.
+  void _setMode(_CoordsMode mode) {
+    if (mode == _mode) return;
+    if (mode == _CoordsMode.center) {
+      setState(() {
+        _mode = _CoordsMode.center;
+        _fill(widget.initial);
+      });
+      return;
+    }
+    final nextSystem = mode == _CoordsMode.wgs84 ? CoordsSystem.wgs84 : CoordsSystem.sk42;
     final current = _read();
     setState(() {
-      _system = system;
+      _mode = mode;
+      _system = nextSystem;
       if (current != null && current.isValid) _fill(current.point);
     });
   }
@@ -136,6 +164,10 @@ class _CoordinatesDialogState extends State<CoordinatesDialog> {
   static String _plain(double value) => value == value.roundToDouble() ? value.toInt().toString() : value.toString();
 
   void _ok() {
+    if (_isCenter) {
+      Navigator.of(context).pop(CoordinatesResult(system: _system, x: 0, y: 0, isCenter: true));
+      return;
+    }
     final result = _read();
     if (result == null || !result.isValid) {
       ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Некорректные координаты')));
@@ -146,25 +178,25 @@ class _CoordinatesDialogState extends State<CoordinatesDialog> {
 
   static double? _number(String text) => double.tryParse(text.trim().replaceAll(',', '.'));
 
-  Widget _systemOption(CoordsSystem system) {
-    final selected = _system == system;
+  Widget _modeOption(_CoordsMode mode, String label, {required Key key}) {
+    final selected = _mode == mode;
     return GestureDetector(
-      key: Key('coords_system_${system.name}'),
+      key: key,
       behavior: HitTestBehavior.opaque,
-      onTap: () => _setSystem(system),
+      onTap: () => _setMode(mode),
       child: Container(
         padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
         decoration: BoxDecoration(
-          // Only СК-42 is highlighted when chosen, as in the mockup.
-          color: selected && system == CoordsSystem.sk42 ? const Color(0xFFE0E0E0) : null,
+          // Highlight the chosen option lightly.
+          color: selected && mode == _CoordsMode.sk42 ? const Color(0xFFE0E0E0) : null,
           borderRadius: BorderRadius.circular(6),
         ),
         child: Row(
           children: [
-            Radio<CoordsSystem>(value: system, activeColor: _accent),
+            Radio<_CoordsMode>(value: mode, activeColor: _accent),
             const SizedBox(width: 8),
             Expanded(
-              child: Text(system.label, style: const TextStyle(fontSize: 16, color: _textColor)),
+              child: Text(label, style: const TextStyle(fontSize: 16, color: _textColor)),
             ),
           ],
         ),
@@ -175,6 +207,7 @@ class _CoordinatesDialogState extends State<CoordinatesDialog> {
   static const _underline = InputDecoration(
     isDense: true,
     enabledBorder: UnderlineInputBorder(borderSide: BorderSide(color: _lineColor)),
+    disabledBorder: UnderlineInputBorder(borderSide: BorderSide(color: Color(0xFFE0E0E0))),
     focusedBorder: UnderlineInputBorder(borderSide: BorderSide(color: _accent, width: 1.5)),
   );
 
@@ -182,10 +215,11 @@ class _CoordinatesDialogState extends State<CoordinatesDialog> {
     return TextField(
       key: key,
       controller: controller,
-      autofocus: autofocus,
-      keyboardType: TextInputType.numberWithOptions(signed: signed, decimal: true),
+      enabled: !_isCenter,
+      autofocus: autofocus && !_isCenter,
+      keyboardType: TextInputType.number,
       inputFormatters: [FilteringTextInputFormatter.allow(RegExp(signed ? r'[0-9.,\-]' : r'[0-9.,]'))],
-      style: const TextStyle(fontSize: 16, color: _textColor),
+      style: TextStyle(fontSize: 16, color: _isCenter ? const Color(0xFF9E9E9E) : _textColor),
       cursorColor: _accent,
       decoration: _underline,
     );
@@ -197,7 +231,11 @@ class _CoordinatesDialogState extends State<CoordinatesDialog> {
       children: [
         Text(
           label,
-          style: const TextStyle(fontSize: 18, color: _textColor, fontWeight: FontWeight.w400),
+          style: TextStyle(
+            fontSize: 18,
+            color: _isCenter ? const Color(0xFF9E9E9E) : _textColor,
+            fontWeight: FontWeight.w400,
+          ),
         ),
         const SizedBox(width: 8),
         Expanded(
@@ -222,23 +260,26 @@ class _CoordinatesDialogState extends State<CoordinatesDialog> {
         Expanded(
           child: _input(controller, key: key, signed: false, autofocus: autofocus),
         ),
-        const Padding(
-          padding: EdgeInsets.symmetric(horizontal: 8),
-          child: Text('°', style: TextStyle(fontSize: 18, color: _textColor)),
+        Padding(
+          padding: const EdgeInsets.symmetric(horizontal: 8),
+          child: Text('°', style: TextStyle(fontSize: 18, color: _isCenter ? const Color(0xFF9E9E9E) : _textColor)),
         ),
         Material(
-          color: const Color(0xFFE0E0E0),
+          color: _isCenter ? const Color(0xFFF0F0F0) : const Color(0xFFE0E0E0),
           borderRadius: BorderRadius.circular(4),
-          elevation: 1,
+          elevation: _isCenter ? 0 : 1,
           child: InkWell(
             key: hemisphereKey,
-            onTap: onFlip,
+            onTap: _isCenter ? null : onFlip,
             borderRadius: BorderRadius.circular(4),
             child: SizedBox(
               width: 48,
               height: 44,
               child: Center(
-                child: Text(hemisphere, style: const TextStyle(fontSize: 18, color: _textColor)),
+                child: Text(
+                  hemisphere,
+                  style: TextStyle(fontSize: 18, color: _isCenter ? const Color(0xFF9E9E9E) : _textColor),
+                ),
               ),
             ),
           ),
@@ -251,7 +292,8 @@ class _CoordinatesDialogState extends State<CoordinatesDialog> {
   Widget build(BuildContext context) {
     final width = MediaQuery.sizeOf(context).width;
     const buttonStyle = TextStyle(fontWeight: FontWeight.w600);
-    return AlertDialog(
+    return FixedSizeModal(
+      child: AlertDialog(
       key: const Key('coordinates_dialog'),
       backgroundColor: Colors.white,
       surfaceTintColor: Colors.transparent,
@@ -279,14 +321,16 @@ class _CoordinatesDialogState extends State<CoordinatesDialog> {
               padding: EdgeInsets.only(bottom: 12),
               child: Text('Критерий поиска', style: TextStyle(fontSize: 13, color: _accent, letterSpacing: 0.3)),
             ),
-            RadioGroup<CoordsSystem>(
-              groupValue: _system,
-              onChanged: (system) => _setSystem(system ?? _system),
+            RadioGroup<_CoordsMode>(
+              groupValue: _mode,
+              onChanged: (mode) => _setMode(mode ?? _mode),
               child: Column(
                 children: [
-                  _systemOption(CoordsSystem.wgs84),
+                  _modeOption(_CoordsMode.center, 'По центру экрана', key: const Key('coords_system_center')),
                   const SizedBox(height: 8),
-                  _systemOption(CoordsSystem.sk42),
+                  _modeOption(_CoordsMode.wgs84, CoordsSystem.wgs84.label, key: const Key('coords_system_wgs84')),
+                  const SizedBox(height: 8),
+                  _modeOption(_CoordsMode.sk42, CoordsSystem.sk42.label, key: const Key('coords_system_sk42')),
                 ],
               ),
             ),
@@ -295,10 +339,12 @@ class _CoordinatesDialogState extends State<CoordinatesDialog> {
               TextField(
                 key: const Key('coords_single_field'),
                 controller: _single,
-                autofocus: true,
+                enabled: !_isCenter,
+                autofocus: !_isCenter,
+                keyboardType: TextInputType.number,
                 minLines: 1,
                 maxLines: 3,
-                style: const TextStyle(fontSize: 16, color: _textColor),
+                style: TextStyle(fontSize: 16, color: _isCenter ? const Color(0xFF9E9E9E) : _textColor),
                 cursorColor: _accent,
                 decoration: _underline,
               )
@@ -327,20 +373,20 @@ class _CoordinatesDialogState extends State<CoordinatesDialog> {
             const SizedBox(height: 20),
             GestureDetector(
               behavior: HitTestBehavior.opaque,
-              onTap: () => _toggleSingleField(!_singleField),
+              onTap: _isCenter ? null : () => _toggleSingleField(!_singleField),
               child: Row(
                 children: [
                   Checkbox(
                     key: const Key('coords_single_checkbox'),
                     value: _singleField,
                     activeColor: _accent,
-                    onChanged: (value) => _toggleSingleField(value ?? false),
+                    onChanged: _isCenter ? null : (value) => _toggleSingleField(value ?? false),
                   ),
                   const SizedBox(width: 8),
-                  const Expanded(
+                  Expanded(
                     child: Text(
                       'Единое поле (для копирования/вставки)',
-                      style: TextStyle(fontSize: 15, color: _textColor),
+                      style: TextStyle(fontSize: 15, color: _isCenter ? const Color(0xFF9E9E9E) : _textColor),
                     ),
                   ),
                 ],
@@ -364,6 +410,7 @@ class _CoordinatesDialogState extends State<CoordinatesDialog> {
           child: const Text('ОК', style: buttonStyle),
         ),
       ],
+      ),
     );
   }
 }
