@@ -9,6 +9,8 @@ import 'package:maplibre_gl/maplibre_gl.dart' show LatLng;
 import '../../app/landmark_services_provider.dart';
 import '../../dialogs/confirm_dialog.dart';
 import '../../map/map_target.dart';
+import '../../map/drawing/shape_dialogs.dart';
+import '../../home/home_nav_scope.dart';
 import '../descriptors/context_menu_action.dart';
 import '../descriptors/menu_env.dart';
 import '../details/landmark_details_screen.dart';
@@ -173,6 +175,17 @@ abstract final class ItemMenuEntries {
         file = null;
       }
       if (!c.mounted) return;
+      if (file != null && isShape(file.content)) {
+        final original = file;
+        final saved = await editShapeProperties(
+          c,
+          original.content,
+          editor: s.editor,
+          save: (object) => s.repository.update(item.path, LandmarkFile.of(object), expected: original),
+        );
+        if (saved && c.mounted) await changed(c);
+        return;
+      }
       final props = await LandmarkPropertiesDialog.show(
         c,
         initial: file == null ? LandmarkProperties(name: item.name) : ItemActions.propertiesOf(file, item.path),
@@ -257,6 +270,23 @@ abstract final class ItemMenuEntries {
         await changed(c);
       } on Exception catch (e) {
         if (c.mounted) say(c, 'Не удалось изменить контур: $e');
+      }
+    },
+  );
+
+  static ContextMenuAction editArea(LandmarkItem item) => ContextMenuAction(
+    id: 'area_tools',
+    label: 'Управление метками',
+    icon: Icons.edit_location_alt_outlined,
+    iconColor: MenuColors.edit,
+    onTap: (c) async {
+      try {
+        await services(c).editMode.open(item.path, LandmarkType.area);
+        if (!c.mounted) return;
+        HomeNavScope.current?.closeMenu?.call();
+        Navigator.of(c).popUntil((route) => route.isFirst);
+      } on Exception catch (error) {
+        if (c.mounted) say(c, 'Не удалось открыть область: $error');
       }
     },
   );

@@ -4,6 +4,7 @@ import '../icons/icon_renderer.dart';
 import '../l10n/app_localizations.dart';
 import '../landmarks/map_data/landmark_features.dart';
 import '../landmarks/models/landmark_file.dart';
+import '../landmarks/models/shape_style.dart';
 import '../settings/settings_model.dart';
 import '../waypoints/waypoint_types.dart';
 import 'geo_utils.dart';
@@ -193,6 +194,28 @@ class LandmarkLayer {
       ),
       labelLayerId: SymbolLayerProperties(
         textField: const ['get', 'text'],
+        textAnchor: const [
+          'coalesce',
+          ['get', 'text_anchor'],
+          'center',
+        ],
+        textOffset: const [
+          'case',
+          [
+            '==',
+            ['get', 'text_point'],
+            true,
+          ],
+          [
+            'literal',
+            [0, .6],
+          ],
+          [
+            'literal',
+            [0, 0],
+          ],
+        ],
+        textOpacity: _opacity,
         textFont: labelFont,
         textSize: [
           '*',
@@ -311,7 +334,18 @@ class LandmarkLayer {
     await _controller.addFillLayer(
       sourceId,
       fillLayerId,
-      const FillLayerProperties(fillColor: _color, fillOpacity: ['*', 0.2, _opacity]),
+      const FillLayerProperties(
+        fillColor: _color,
+        fillOpacity: [
+          '*',
+          [
+            'coalesce',
+            ['get', 'fill_opacity'],
+            .2,
+          ],
+          _opacity,
+        ],
+      ),
       filter: _role(FeatureRole.fill),
     );
     for (final (id, filter) in [
@@ -352,7 +386,18 @@ class LandmarkLayer {
     await _controller.addFillLayer(
       draftSourceId,
       draftFillLayerId,
-      const FillLayerProperties(fillColor: draftColor, fillOpacity: 0.2),
+      const FillLayerProperties(
+        fillColor: [
+          'coalesce',
+          ['get', 'paint_color'],
+          draftColor,
+        ],
+        fillOpacity: [
+          'coalesce',
+          ['get', 'fill_opacity'],
+          .2,
+        ],
+      ),
       filter: _role(FeatureRole.fill),
       enableInteraction: false,
     );
@@ -360,7 +405,11 @@ class LandmarkLayer {
       draftSourceId,
       draftLineLayerId,
       const LineLayerProperties(
-        lineColor: draftColor,
+        lineColor: [
+          'coalesce',
+          ['get', 'paint_color'],
+          draftColor,
+        ],
         lineWidth: 3,
         lineCap: 'round',
         lineJoin: 'round',
@@ -381,7 +430,11 @@ class LandmarkLayer {
           3,
         ],
         circleColor: '#FFFFFF',
-        circleStrokeColor: draftColor,
+        circleStrokeColor: [
+          'coalesce',
+          ['get', 'paint_color'],
+          draftColor,
+        ],
         circleStrokeWidth: 1,
       ),
       filter: _role(FeatureRole.point),
@@ -451,9 +504,15 @@ class LandmarkLayer {
   }
 
   /// Рисуемый объект [object] — на карту; null — убрать.
-  Future<void> updateDraft(LandmarkObject? object) async {
+  Future<void> updateDraft(
+    LandmarkObject? object, {
+    int markerColorArgb = DisplaySettings.defaultMarkerColorArgb,
+  }) async {
     if (!_attached) return;
-    await _controller.setGeoJsonSource(draftSourceId, LandmarkFeatures.collection(draftFeatures(object)));
+    await _controller.setGeoJsonSource(
+      draftSourceId,
+      LandmarkFeatures.collection(draftFeatures(object, markerColorArgb: markerColorArgb)),
+    );
   }
 
   /// Рисуемый маршрут, путь, набор или область: линия по точкам (у
@@ -467,10 +526,17 @@ class LandmarkLayer {
     _ => const <LandmarkLocation>[],
   };
 
-  static List<Map<String, dynamic>> draftFeatures(LandmarkObject? object) {
+  static List<Map<String, dynamic>> draftFeatures(
+    LandmarkObject? object, {
+    int markerColorArgb = DisplaySettings.defaultMarkerColorArgb,
+  }) {
     if (object case CircleObject(:final center, :final radiusMeters)) {
       return draftFeatures(
-        AreaObject(polygons: [AreaPolygon(outline: LandmarkFeatures.circleOutline(center, radiusMeters))]),
+        AreaObject(
+          polygons: [AreaPolygon(outline: LandmarkFeatures.circleOutline(center, radiusMeters))],
+          userMetadata: object.userMetadata,
+        ),
+        markerColorArgb: markerColorArgb,
       ).where((f) => (f['properties'] as Map)['role'] != FeatureRole.point.name).toList()..add({
         'type': 'Feature',
         'geometry': {
@@ -492,7 +558,15 @@ class LandmarkLayer {
     ]) => {
       'type': 'Feature',
       'geometry': geometry,
-      'properties': {'role': role.name, ...extra},
+      'properties': {
+        'role': role.name,
+        if (object is AreaObject && object.userMetadata.style?[ShapeStyle.fillKey] != null) ...{
+          'paint_color':
+              '#${((object.userMetadata.colorValue ?? markerColorArgb) & 0xFFFFFF).toRadixString(16).padLeft(6, '0')}',
+          'fill_opacity': ShapeStyle.fromMetadata(object.userMetadata).fill == ShapeFill.solid ? 1.0 : .2,
+        },
+        ...extra,
+      },
     };
     return [
       if (closed)
@@ -590,7 +664,7 @@ class LandmarkLayer {
 
   /// Цвет объекта с учётом индивидуального цвета, категории и общей настройки.
   static (String, double) paintStyle(Map<String, dynamic> props, int markerColorArgb) {
-    if (props['color'] case final String color) return (color, 1);
+    if (props['color'] case final String color) return (color, (props['color_opacity'] as num?)?.toDouble() ?? 1);
     if (props['role'] == FeatureRole.label.name) return (defaultLabelColor, 1);
     if (props['role'] == FeatureRole.point.name) {
       if (waypointCategoryColor(props['kind'] as String?) case final color?) return (color, 1);

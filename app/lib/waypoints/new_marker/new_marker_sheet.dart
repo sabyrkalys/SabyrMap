@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 
+import '../../theme/app_text_scaler.dart';
 import '../../widgets/quick_entrance.dart';
 import 'marker_type.dart';
 import 'marker_type_item.dart';
@@ -60,23 +61,42 @@ class NewMarkerSheet extends StatelessWidget {
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
         const Padding(
-          padding: EdgeInsets.fromLTRB(20, 14, 20, 4),
-          child: Text('Новая метка', style: TextStyle(fontSize: 20, fontWeight: FontWeight.w600)),
+          padding: EdgeInsets.fromLTRB(24, 18, 24, 8),
+          child: Text(
+            'Новая метка',
+            style: TextStyle(
+              fontSize: 20 / AppTextScaler.factor,
+              height: 1.28,
+              letterSpacing: 0,
+              fontWeight: FontWeight.w600,
+            ),
+          ),
         ),
         Flexible(
-          child: ListView(
-            shrinkWrap: true,
-            padding: const EdgeInsets.symmetric(horizontal: 16),
-            children: [
-              for (final (category, label) in _sections) ...[
-                SectionHeader(label: label),
-                for (final type in types.where((t) => t.category == category && t.parentId == null)) ...[
-                  MarkerTypeItem(type: type, compact: true, onTap: () => onMarkerTypeSelected(type)),
-                  for (final child in types.where((t) => t.parentId == type.id))
-                    MarkerTypeItem(type: child, compact: true, onTap: () => onMarkerTypeSelected(child)),
+          child: SingleChildScrollView(
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                for (final (category, label) in _sections) ...[
+                  SectionHeader(label: label, referenceSpacing: true),
+                  for (final type in types.where((t) => t.category == category && t.parentId == null)) ...[
+                    MarkerTypeItem(
+                      type: type,
+                      compact: true,
+                      referenceSpacing: true,
+                      onTap: () => onMarkerTypeSelected(type),
+                    ),
+                    for (final child in types.where((t) => t.parentId == type.id))
+                      MarkerTypeItem(
+                        type: child,
+                        compact: true,
+                        referenceSpacing: true,
+                        onTap: () => onMarkerTypeSelected(child),
+                      ),
+                  ],
                 ],
               ],
-            ],
+            ),
           ),
         ),
         const Divider(height: 1),

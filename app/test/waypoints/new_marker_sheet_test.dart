@@ -1,17 +1,29 @@
 import 'package:app/theme/app_theme.dart';
+import 'package:app/theme/app_text_scaler.dart';
 import 'package:app/waypoints/new_marker/marker_type.dart';
 import 'package:app/waypoints/new_marker/marker_type_item.dart';
 import 'package:app/waypoints/new_marker/new_marker_sheet.dart';
+import 'package:app/waypoints/new_marker/section_header.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 void main() {
+  setUpAll(() async {
+    final fonts = FontLoader('Roboto')..addFont(rootBundle.load('assets/fonts/Roboto-Regular.ttf'));
+    await fonts.load();
+  });
+
   /// Opens the sheet from a button and records what it completes with.
-  Future<List<MarkerType?>> open(WidgetTester tester, {bool settle = true}) async {
+  Future<List<MarkerType?>> open(WidgetTester tester, {bool settle = true, double textScale = 1}) async {
     final results = <MarkerType?>[];
     await tester.pumpWidget(
       MaterialApp(
         theme: AppTheme.light,
+        builder: (context, child) => MediaQuery(
+          data: MediaQuery.of(context).copyWith(textScaler: AppTextScaler(TextScaler.linear(textScale))),
+          child: child!,
+        ),
         home: Builder(
           builder: (context) => Scaffold(
             body: TextButton(
@@ -130,6 +142,54 @@ void main() {
     expect(tester.getTopLeft(next).dx, tester.getTopLeft(waypoint).dx);
   });
 
+  testWidgets('reference row heights and title-description spacing survive app text scaling', (tester) async {
+    tester.view.physicalSize = const Size(1600, 2560);
+    tester.view.devicePixelRatio = 2.5;
+    addTearDown(tester.view.reset);
+    await open(tester);
+    for (final type in markerTypes) {
+      final row = find.byKey(Key('marker_type_${type.id}'));
+      expect(tester.getSize(row).height, closeTo(type.subtitle == null ? 48 : 55.2, .2), reason: type.title);
+    }
+    final title = find.text('Путевая точка');
+    final subtitle = find.text('Создать путевую точку на карте.');
+    expect(tester.getTopLeft(subtitle).dy, closeTo(tester.getBottomLeft(title).dy, .1));
+    expect(
+      tester.getTopLeft(title).dy - tester.getTopLeft(find.byKey(const Key('marker_type_waypoint'))).dy,
+      closeTo(8, .2),
+    );
+    final text = tester.widget<Text>(subtitle);
+    expect(text.style!.fontStyle, FontStyle.italic);
+    final scaler = MediaQuery.textScalerOf(tester.element(subtitle));
+    expect(scaler.scale(text.style!.fontSize!), closeTo(14, .01));
+    for (final section in find.byType(SectionHeader).evaluate()) {
+      expect(tester.getSize(find.byWidget(section.widget)).height, closeTo(36.4, .1));
+    }
+    expect(tester.getTopLeft(find.text('Поиск по имени')).dx - tester.getTopLeft(find.text('Поиск на карте')).dx, 32);
+    expect(
+      tester.getTopLeft(find.text('Спроектировать местоположение')).dx,
+      tester.getTopLeft(find.text('Поиск по имени')).dx,
+    );
+    expect(
+      tester.getTopLeft(find.text('Быстрая маршрутизация')).dx - tester.getTopLeft(find.text('Автомаршрутизация')).dx,
+      32,
+    );
+  });
+
+  testWidgets('large system text wraps without overflow and cancel stays fixed during scrolling', (tester) async {
+    tester.view.physicalSize = const Size(320, 480);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.reset);
+    await open(tester, textScale: 1.6);
+    final cancel = find.byKey(const Key('new_marker_cancel'));
+    final cancelBounds = tester.getRect(cancel);
+    await scrollTo(tester, find.text('Оповещение о сближении'));
+    expect(find.text('Оповещение о сближении').hitTestable(), findsOneWidget);
+    expect(tester.getRect(cancel), cancelBounds);
+    expect(cancel.hitTestable(), findsOneWidget);
+    expect(tester.takeException(), isNull);
+  });
+
   testWidgets('a tap on a row closes the sheet with that type', (tester) async {
     final results = await open(tester);
     await tester.tap(find.text('Путевая точка'));
@@ -166,6 +226,11 @@ void main() {
   testWidgets('the rows come from the list it is given', (tester) async {
     await tester.pumpWidget(
       MaterialApp(
+        theme: AppTheme.light,
+        builder: (context, child) => MediaQuery(
+          data: MediaQuery.of(context).copyWith(textScaler: const AppTextScaler(TextScaler.noScaling)),
+          child: child!,
+        ),
         home: Scaffold(
           body: NewMarkerSheet(
             onMarkerTypeSelected: (_) {},

@@ -1885,6 +1885,252 @@ abstract class AppLocalizations {
   /// In ru, this message translates to:
   /// **'Уже импортирован'**
   String get apexInboxAlreadyImported;
+
+  /// No description provided for @apexSendTitle.
+  ///
+  /// In ru, this message translates to:
+  /// **'Отправить через Apex'**
+  String get apexSendTitle;
+
+  /// No description provided for @apexSendLogin.
+  ///
+  /// In ru, this message translates to:
+  /// **'Войти через Apex'**
+  String get apexSendLogin;
+
+  /// No description provided for @apexSendProject.
+  ///
+  /// In ru, this message translates to:
+  /// **'Личный проект'**
+  String get apexSendProject;
+
+  /// No description provided for @apexSendAction.
+  ///
+  /// In ru, this message translates to:
+  /// **'Отправить'**
+  String get apexSendAction;
+
+  /// No description provided for @apexSendRetry.
+  ///
+  /// In ru, this message translates to:
+  /// **'Повторить'**
+  String get apexSendRetry;
+
+  /// No description provided for @apexSendQueued.
+  ///
+  /// In ru, this message translates to:
+  /// **'Принят в очередь Apex'**
+  String get apexSendQueued;
+
+  /// No description provided for @apexSendQueuedHint.
+  ///
+  /// In ru, this message translates to:
+  /// **'На втором устройстве откройте «Авторизация → Полученные файлы Apex» и импортируйте файл.'**
+  String get apexSendQueuedHint;
+
+  /// No description provided for @apexSendInProgress.
+  ///
+  /// In ru, this message translates to:
+  /// **'Отправляется…'**
+  String get apexSendInProgress;
+
+  /// No description provided for @apexSendChecking.
+  ///
+  /// In ru, this message translates to:
+  /// **'Проверка файла и входа…'**
+  String get apexSendChecking;
+
+  /// No description provided for @apexSendClose.
+  ///
+  /// In ru, this message translates to:
+  /// **'Закрыть'**
+  String get apexSendClose;
+
+  /// No description provided for @apexSendFileSize.
+  ///
+  /// In ru, this message translates to:
+  /// **'{bytes} Б'**
+  String apexSendFileSize(int bytes);
+
+  /// No description provided for @apexSendFileTooLarge.
+  ///
+  /// In ru, this message translates to:
+  /// **'Файл больше 1 МиБ. Уменьшите его и повторите экспорт.'**
+  String get apexSendFileTooLarge;
+
+  /// No description provided for @apexSendInvalidName.
+  ///
+  /// In ru, this message translates to:
+  /// **'Apex принимает KML, KMZ, GPX и LDK. Имя файла — до 120 символов, без специальных знаков.'**
+  String get apexSendInvalidName;
+
+  /// No description provided for @apexSendFileUnavailable.
+  ///
+  /// In ru, this message translates to:
+  /// **'Не удалось прочитать файл. Повторите экспорт или выберите другое место сохранения.'**
+  String get apexSendFileUnavailable;
+
+  /// No description provided for @apexSendSessionExpired.
+  ///
+  /// In ru, this message translates to:
+  /// **'Вход истёк. Войдите через Apex и повторите отправку. Выбранный файл сохранён.'**
+  String get apexSendSessionExpired;
+
+  /// No description provided for @apexSendAccountChanged.
+  ///
+  /// In ru, this message translates to:
+  /// **'Учётная запись изменилась. Выберите личный проект заново.'**
+  String get apexSendAccountChanged;
+
+  /// No description provided for @apexSendProjectUnavailable.
+  ///
+  /// In ru, this message translates to:
+  /// **'Проект больше недоступен. Обновите список проектов.'**
+  String get apexSendProjectUnavailable;
+
+  /// No description provided for @apexSendNotConfigured.
+  ///
+  /// In ru, this message translates to:
+  /// **'Отправка через Apex не настроена в этой сборке приложения.'**
+  String get apexSendNotConfigured;
+
+  /// No description provided for @apexSendTransportFailed.
+  ///
+  /// In ru, this message translates to:
+  /// **'Не удалось отправить файл. Проверьте соединение и нажмите «Повторить».'**
+  String get apexSendTransportFailed;
+
+  /// No description provided for @apexSendInvalidAcknowledgement.
+  ///
+  /// In ru, this message translates to:
+  /// **'Apex не подтвердил постановку файла в очередь. Можно повторить отправку.'**
+  String get apexSendInvalidAcknowledgement;
+
+  /// No description provided for @apexSendCertificateFailed.
+  ///
+  /// In ru, this message translates to:
+  /// **'Не удалось проверить сертификат Apex. Обратитесь к администратору сервера.'**
+  String get apexSendCertificateFailed;
+
+  /// No description provided for @apexSendSignInCancelled.
+  ///
+  /// In ru, this message translates to:
+  /// **'Вход не выполнен. Выбранный файл сохранён.'**
+  String get apexSendSignInCancelled;
+
+  /// No description provided for @mapToolsTitle.
+  ///
+  /// In ru, this message translates to:
+  /// **'Инструменты'**
+  String get mapToolsTitle;
+
+  /// No description provided for @mapToolsCoordinatesSection.
+  ///
+  /// In ru, this message translates to:
+  /// **'КООРДИНАТЫ ЦЕНТРА ЭКРАНА'**
+  String get mapToolsCoordinatesSection;
+
+  /// No description provided for @mapToolSearch.
+  ///
+  /// In ru, this message translates to:
+  /// **'Поиск на карте'**
+  String get mapToolSearch;
+
+  /// No description provided for @mapToolSearchDescription.
+  ///
+  /// In ru, this message translates to:
+  /// **'Искать названия, координаты и прочее.'**
+  String get mapToolSearchDescription;
+
+  /// No description provided for @mapToolNameSearch.
+  ///
+  /// In ru, this message translates to:
+  /// **'Поиск по имени'**
+  String get mapToolNameSearch;
+
+  /// No description provided for @mapToolProjectLocation.
+  ///
+  /// In ru, this message translates to:
+  /// **'Спроектировать местоположение'**
+  String get mapToolProjectLocation;
+
+  /// No description provided for @mapToolAutoRouting.
+  ///
+  /// In ru, this message translates to:
+  /// **'Автомаршрутизация'**
+  String get mapToolAutoRouting;
+
+  /// No description provided for @mapToolAutoRoutingDescription.
+  ///
+  /// In ru, this message translates to:
+  /// **'Проложить маршрут по дорогам на карте в автоматическом режиме.'**
+  String get mapToolAutoRoutingDescription;
+
+  /// No description provided for @mapToolFastRouting.
+  ///
+  /// In ru, this message translates to:
+  /// **'Быстрая маршрутизация'**
+  String get mapToolFastRouting;
+
+  /// No description provided for @mapToolMeasure.
+  ///
+  /// In ru, this message translates to:
+  /// **'Измерение'**
+  String get mapToolMeasure;
+
+  /// No description provided for @mapToolMeasureDescription.
+  ///
+  /// In ru, this message translates to:
+  /// **'Измерить расстояние и азимут между точками.'**
+  String get mapToolMeasureDescription;
+
+  /// No description provided for @mapToolSlope.
+  ///
+  /// In ru, this message translates to:
+  /// **'Уклон'**
+  String get mapToolSlope;
+
+  /// No description provided for @mapToolSlopeDescription.
+  ///
+  /// In ru, this message translates to:
+  /// **'Рассчитать уклоны между точками.'**
+  String get mapToolSlopeDescription;
+
+  /// No description provided for @mapToolProximityAlert.
+  ///
+  /// In ru, this message translates to:
+  /// **'Оповещение о сближении'**
+  String get mapToolProximityAlert;
+
+  /// No description provided for @mapToolProximityAlertDescription.
+  ///
+  /// In ru, this message translates to:
+  /// **'Получать звуковые уведомления о приближении к этому месту.'**
+  String get mapToolProximityAlertDescription;
+
+  /// No description provided for @mapToolInfo.
+  ///
+  /// In ru, this message translates to:
+  /// **'Информация'**
+  String get mapToolInfo;
+
+  /// No description provided for @mapToolOpenWith.
+  ///
+  /// In ru, this message translates to:
+  /// **'Открыть с помощью'**
+  String get mapToolOpenWith;
+
+  /// No description provided for @mapToolShare.
+  ///
+  /// In ru, this message translates to:
+  /// **'Поделиться'**
+  String get mapToolShare;
+
+  /// No description provided for @mapToolCopy.
+  ///
+  /// In ru, this message translates to:
+  /// **'Копировать'**
+  String get mapToolCopy;
 }
 
 class _AppLocalizationsDelegate

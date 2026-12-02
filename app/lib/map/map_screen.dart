@@ -38,6 +38,8 @@ import 'crosshair_menu.dart';
 import 'circular_scale.dart';
 import '../home/home_nav_scope.dart';
 import 'drawing/drawing_actions.dart';
+import 'drawing/area_panel.dart';
+import '../landmarks/composite/statistics/composite_calculator.dart';
 import 'drawing/drawing_bar.dart';
 import 'drawing/set_panel.dart';
 import 'drawing/shape_dialogs.dart';
@@ -49,6 +51,8 @@ import 'map_bearing.dart';
 import 'map_landmark_picker.dart';
 import 'map_touch_transform.dart';
 import 'target_menu_positioner.dart';
+import 'tools/map_tool.dart';
+import 'tools/map_tools_sheet.dart';
 import 'map_camera_store.dart';
 import 'map_crosshair.dart';
 import 'map_overlays.dart';
@@ -387,6 +391,7 @@ class _MapScreenState extends ConsumerState<MapScreen> {
   // Путь: «Начертить» включён — точки пути ставятся сами, пока карта
   // движется под прицелом (каждые [_drawStepDp] сдвига).
   bool _autoDraw = false;
+  bool _savingDrawing = false;
   static const double _drawStepDp = 8;
 
   /// «Удалить» у пути укорачивает его с конца на столько dp на экране —
@@ -1169,12 +1174,14 @@ class _MapScreenState extends ConsumerState<MapScreen> {
   }
 
   /// Рисуется новый маршрут или область (не правка существующего).
-  bool get _drawing => _editMode.state.target?.isNew ?? false;
+  bool get _drawing => _editMode.state.target != null;
 
   bool get _drawingTrack {
     final target = _editMode.state.target;
     return target != null && target.isNew && target.type == LandmarkType.track;
   }
+
+  bool get _drawingArea => _editMode.state.target?.type == LandmarkType.area;
 
   /// Точки пути из шторки (без путевых точек на нём).
   List<LandmarkLocation> get _trackLocations => switch (_editMode.state.target?.object) {
@@ -1185,9 +1192,9 @@ class _MapScreenState extends ConsumerState<MapScreen> {
   /// «Начертить»: путь продолжается до [position], если прицел ушёл от
   /// последней точки дальше [_drawStepDp] (на экране, в этом масштабе).
   void _drawTrackTo(CameraPosition position) {
-    if (!_drawingTrack) return;
+    if (!_drawingTrack && !_drawingArea) return;
     final at = position.target;
-    final points = _trackLocations;
+    final points = _drawingArea ? LandmarkLayer.drawnPoints(_editMode.state.target?.object) : _trackLocations;
     if (points.isNotEmpty) {
       final last = points.last;
       final meters = Haversine.distance(last, LandmarkLocation(latitude: at.latitude, longitude: at.longitude));
@@ -1200,7 +1207,14 @@ class _MapScreenState extends ConsumerState<MapScreen> {
     setState(() => _autoDraw = on);
     // Включили — путь начинается (или продолжается) с точки под прицелом.
     final camera = _controller?.cameraPosition;
-    if (on && camera != null) _drawTrackTo(camera);
+    if (on) {
+      final at = ref.read(mapCrosshairProvider);
+      if (camera != null) {
+        _drawTrackTo(camera);
+      } else if (at != null) {
+        _drawTrackTo(CameraPosition(target: at, zoom: _cameraZoom));
+      }
+    }
   }
 
   /// «Путевая точка» у пути: точка на путь, в прицел.
@@ -1246,7 +1260,7 @@ class _MapScreenState extends ConsumerState<MapScreen> {
   bool _movingToTrackEnd = false;
 
   void _onEditModeChanged() {
-    if (!_drawingTrack && _autoDraw) _autoDraw = false;
+    if (!_drawingTrack && !_drawingArea && _autoDraw) _autoDraw = false;
     if (!SetPanel.isActive(_editMode)) ref.read(setPanelHeightProvider.notifier).set(0);
     if (mounted) setState(() {});
     unawaited(_syncDraft());
@@ -1256,7 +1270,7 @@ class _MapScreenState extends ConsumerState<MapScreen> {
   /// прицела натив рисует отрезок (MainActivity «setDrawingLeg»).
   LandmarkLocation? get _legStart {
     final target = _editMode.state.target;
-    if (target == null || !target.isNew) return null;
+    if (target == null || !target.isNew && target.type != LandmarkType.area) return null;
     final points = LandmarkLayer.drawnPoints(target.object);
     // У набора отрезков нет; путь чертится за прицелом сам.
     if (target.type == LandmarkType.set || target.type == LandmarkType.track) return null;
@@ -1278,7 +1292,7 @@ class _MapScreenState extends ConsumerState<MapScreen> {
   Future<void> _syncDraft() async {
     unawaited(_syncDrawingLeg());
     try {
-      await _landmarkLayer?.updateDraft(_drawing ? _editMode.state.target!.object : ref.read(drawingPreviewProvider));
+      await _landmarkLayer?.updateDraft(_drawing ? _editMode.state.target!.object : ref.read(drawingPreviewProvider), markerColorArgb: _settings.value.display.markerColorArgb);
     } catch (_) {
       // Карта ещё не готова: черновик поставит следующая загрузка стиля.
     }
@@ -1286,8 +1300,12 @@ class _MapScreenState extends ConsumerState<MapScreen> {
 
   /// «Удалить» в «Управлении метками»: последняя точка набора или маршрута.
   void _removeLastDrawingPoint() {
-    final n = _editMode.pointCount;
-    if (n > 0) _editMode.execute(RemoveWaypointCommand(index: n - 1));
+    final n = _drawingArea ? LandmarkLayer.drawnPoints(_editMode.state.target?.object).length : _editMode.pointCount;
+    if (n > 0) {
+      _editMode.execute(_drawingArea
+          ? RemoveAreaOutlinePointCommand(polygonIndex: 0, index: n - 1)
+          : RemoveWaypointCommand(index: n - 1));
+    }
   }
 
   /// Точка в прицел — та, что под ним сейчас, а не при последней остановке.
@@ -1295,6 +1313,21 @@ class _MapScreenState extends ConsumerState<MapScreen> {
     final center = _controller?.cameraPosition?.target ?? ref.read(mapCrosshairProvider);
     if (center == null) return;
     _editMode.addPoint(LandmarkLocation(latitude: center.latitude, longitude: center.longitude));
+  }
+
+  Future<void> _finishArea() async {
+    if (_savingDrawing) return;
+    if (_editMode.pointCount == 0 && _editMode.state.target?.isNew == true) {
+      _editMode.close();
+      return;
+    }
+    if (!_editMode.canFinish) return;
+    setState(() => _savingDrawing = true);
+    try {
+      await finishDrawing(context, ref.read(landmarkServicesProvider));
+    } finally {
+      if (mounted) setState(() => _savingDrawing = false);
+    }
   }
 
   void _onLandmarksChanged() {
@@ -1512,6 +1545,35 @@ class _MapScreenState extends ConsumerState<MapScreen> {
     } finally {
       _landmarkPickerOpen = false;
     }
+  }
+
+  void _showCrosshairInfo() {
+    ref.read(crosshairMenuOpenProvider.notifier).close();
+    final center = _controller?.cameraPosition?.target ?? ref.read(mapCrosshairProvider);
+    if (center == null) {
+      ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Карта ещё не готова')));
+      return;
+    }
+    showPointInfoSheet(
+      context,
+      point: center,
+      sk42: _settings.value.display.coordinateSystem == 'sk42',
+      coordinateSystem: _settings.value.display.coordinateSystem,
+      coordinatePrecision: _settings.value.display.coordinatePrecision,
+    );
+  }
+
+  Future<void> _openMapTools() async {
+    ref.read(crosshairMenuOpenProvider.notifier).close();
+    final tool = await showMapToolsSheet(context);
+    if (!mounted || tool == null) return;
+    if (tool == MapTool.info) {
+      _showCrosshairInfo();
+      return;
+    }
+    // Individual tool workflows are the next implementation steps.
+    final t = AppLocalizations.of(context) ?? lookupAppLocalizations(const Locale('ru'));
+    ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('${tool.title(t)}: ${t.notImplemented}')));
   }
 
   /// Кнопки справа внизу: масштаб. Ортофотопланы включаются и
@@ -1973,7 +2035,21 @@ class _MapScreenState extends ConsumerState<MapScreen> {
                               onSize: (size) => ref.read(setPanelHeightProvider.notifier).set(size.height),
                               child: ListenableBuilder(
                                 listenable: _settings,
-                                builder: (context, _) => SetPanel(
+                                builder: (context, _) => _drawingArea
+                                    ? AreaPanel(
+                                        count: LandmarkLayer.drawnPoints(_editMode.state.target?.object).length,
+                                        newArea: _editMode.state.target!.isNew,
+                                        perimeter: const CompositeCalculator().forArea(_editMode.state.target!.object as AreaObject).perimeterMeters ?? 0,
+                                        drawing: _autoDraw,
+                                        units: _settings.value.units,
+                                        saving: _savingDrawing,
+                                        onDrawingChanged: _setAutoDraw,
+                                        onPosition: _addDrawingPoint,
+                                        onDelete: _removeLastDrawingPoint,
+                                        onSearch: () => showSetPointsSheet(context, ref),
+                                        onFinish: _finishArea,
+                                      )
+                                    : SetPanel(
                                   units: _settings.value.units,
                                   pointCount: _editMode.pointCount,
                                   lengthMeters: switch (_editMode.state.target!.type) {
@@ -2098,23 +2174,8 @@ class _MapScreenState extends ConsumerState<MapScreen> {
                               ref.read(crosshairMenuOpenProvider.notifier).close();
                               ref.read(mapTargetProvider.notifier).clear();
                             },
-                            onInfo: () {
-                              ref.read(crosshairMenuOpenProvider.notifier).close();
-                              final center = _controller?.cameraPosition?.target ?? ref.read(mapCrosshairProvider);
-                              if (center == null) {
-                                ScaffoldMessenger.of(
-                                  context,
-                                ).showSnackBar(const SnackBar(content: Text('Карта ещё не готова')));
-                                return;
-                              }
-                              showPointInfoSheet(
-                                context,
-                                point: center,
-                                sk42: _settings.value.display.coordinateSystem == 'sk42',
-                                coordinateSystem: _settings.value.display.coordinateSystem,
-                                coordinatePrecision: _settings.value.display.coordinatePrecision,
-                              );
-                            },
+                            onInfo: _showCrosshairInfo,
+                            onTools: _openMapTools,
                             onNewWaypoint: () {
                               ref.read(crosshairMenuOpenProvider.notifier).close();
                               openNewMarker(context, ref, iconScanner: _iconLibraryScanner);

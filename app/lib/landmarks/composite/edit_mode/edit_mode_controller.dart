@@ -51,6 +51,7 @@ class EditModeController extends ChangeNotifier {
 
   EditModeState _state = const EditModeState();
   LandmarkObject? _original;
+  Future<void> Function(LandmarkObject)? _customSave;
   final List<LandmarkObject> _undo = [];
   final List<LandmarkObject> _redo = [];
 
@@ -61,11 +62,14 @@ class EditModeController extends ChangeNotifier {
   /// Открывает файл [path] типа [type]. Путевая точка — [ArgumentError];
   /// файл другого типа — ошибка сервиса.
   Future<void> open(String path, LandmarkType type) async {
+    _customSave = null;
     final object = await _serviceFor(type).load(path);
     _original = object;
     _undo.clear();
     _redo.clear();
-    _state = EditModeState(target: EditModeTarget(filePath: path, type: type, object: object));
+    _state = EditModeState(
+      target: EditModeTarget(filePath: path, type: type, object: object),
+    );
     notifyListeners();
   }
 
@@ -74,6 +78,7 @@ class EditModeController extends ChangeNotifier {
   /// контур) с [metadata] (имя, цвет...); файл появится в [saveAndClose]
   /// в [folder] (по умолчанию — папка новых меток).
   void startNew(LandmarkType type, {String? folder, LandmarkMetadata metadata = const LandmarkMetadata()}) {
+    _customSave = null;
     final LandmarkObject object = switch (type) {
       LandmarkType.set => SetObject(userMetadata: metadata),
       LandmarkType.route => RouteObject(userMetadata: metadata),
@@ -84,7 +89,9 @@ class EditModeController extends ChangeNotifier {
     _original = object;
     _undo.clear();
     _redo.clear();
-    _state = EditModeState(target: EditModeTarget(folder: folder, type: type, object: object));
+    _state = EditModeState(
+      target: EditModeTarget(folder: folder, type: type, object: object),
+    );
     notifyListeners();
   }
 
@@ -122,6 +129,7 @@ class EditModeController extends ChangeNotifier {
 
   /// Закрывает без записи.
   void close() {
+    _customSave = null;
     _original = null;
     _undo.clear();
     _redo.clear();
@@ -143,10 +151,27 @@ class EditModeController extends ChangeNotifier {
       if (creation == null) throw StateError('Drawing needs CompositeCreationService');
       path = await creation.createObject(target.object, targetFolder: target.folder);
     } else if (target.isDirty) {
-      await _write(target);
+      if (_customSave case final save?) {
+        await save(target.object);
+      } else {
+        await _write(target);
+      }
     }
     close();
     return path;
+  }
+
+  /// Edits an existing object inside a container without creating a second file.
+  void editObject(LandmarkObject object, {required String path, required Future<void> Function(LandmarkObject) save}) {
+    if (object is! AreaObject) throw ArgumentError('Only an area contour can be edited here');
+    _customSave = save;
+    _original = object;
+    _undo.clear();
+    _redo.clear();
+    _state = EditModeState(
+      target: EditModeTarget(filePath: path, type: object.type, object: object),
+    );
+    notifyListeners();
   }
 
   /// Применяет команду. Неприменимая команда (не тот тип, неверный
@@ -200,11 +225,10 @@ class EditModeController extends ChangeNotifier {
     LandmarkType.route => _route,
     LandmarkType.track => _track,
     LandmarkType.area => _area,
-    LandmarkType.waypoint || LandmarkType.ldkFile || LandmarkType.circle || LandmarkType.text => throw ArgumentError.value(
-      type,
-      'type',
-      'edit mode is for sets, routes, tracks and areas',
-    ),
+    LandmarkType.waypoint ||
+    LandmarkType.ldkFile ||
+    LandmarkType.circle ||
+    LandmarkType.text => throw ArgumentError.value(type, 'type', 'edit mode is for sets, routes, tracks and areas'),
   };
 
   Future<void> _write(EditModeTarget target) => switch (target.object) {
@@ -216,40 +240,74 @@ class EditModeController extends ChangeNotifier {
   };
 
   LandmarkObject _apply(LandmarkObject o, EditCommand command) => switch (command) {
-    AddWaypointCommand(:final waypoint, :final atIndex) =>
-      _withWaypoints(o, WaypointOps.add(_waypoints(o), waypoint, atIndex: atIndex)),
+    AddWaypointCommand(:final waypoint, :final atIndex) => _withWaypoints(
+      o,
+      WaypointOps.add(_waypoints(o), waypoint, atIndex: atIndex),
+    ),
     RemoveWaypointCommand(:final index) => _withWaypoints(o, WaypointOps.removeAt(_waypoints(o), index)),
-    UpdateWaypointCommand(:final index, :final waypoint) =>
-      _withWaypoints(o, WaypointOps.replaceAt(_waypoints(o), index, waypoint)),
-    ReorderWaypointsCommand(:final fromIndex, :final toIndex) =>
-      _withWaypoints(o, WaypointOps.reorder(_waypoints(o), fromIndex, toIndex)),
+    UpdateWaypointCommand(:final index, :final waypoint) => _withWaypoints(
+      o,
+      WaypointOps.replaceAt(_waypoints(o), index, waypoint),
+    ),
+    ReorderWaypointsCommand(:final fromIndex, :final toIndex) => _withWaypoints(
+      o,
+      WaypointOps.reorder(_waypoints(o), fromIndex, toIndex),
+    ),
     AddTrackLocationCommand(:final segmentIndex, :final atIndex, :final location) => _changeTrack(
       o,
       (t) => SegmentOps.addLocation(t.segments, segmentIndex, location, atIndex: atIndex),
     ),
-    RemoveTrackLocationCommand(:final segmentIndex, :final index) =>
-      _changeTrack(o, (t) => SegmentOps.removeLocation(t.segments, segmentIndex, index)),
-    MoveTrackLocationCommand(:final segmentIndex, :final index, :final newLocation) =>
-      _changeTrack(o, (t) => SegmentOps.moveLocation(t.segments, segmentIndex, index, newLocation)),
-    SplitTrackSegmentCommand(:final segmentIndex, :final locIndex) =>
-      _changeTrack(o, (t) => SegmentOps.splitSegment(t.segments, segmentIndex, locIndex)),
-    DeleteTrackSegmentCommand(:final segmentIndex) =>
-      _changeTrack(o, (t) => SegmentOps.deleteSegment(t.segments, segmentIndex)),
-    MergeTrackSegmentsCommand(:final firstIndex, :final secondIndex) =>
-      _changeTrack(o, (t) => SegmentOps.mergeSegments(t.segments, firstIndex, secondIndex)),
-    AddAreaOutlinePointCommand(:final polygonIndex, :final atIndex, :final location) =>
-      _changePolygon(o, polygonIndex, (p) => PolygonOps.addOutlinePoint(p, location, atIndex: atIndex)),
-    RemoveAreaOutlinePointCommand(:final polygonIndex, :final index) =>
-      _changePolygon(o, polygonIndex, (p) => PolygonOps.removeOutlinePoint(p, index)),
-    MoveAreaOutlinePointCommand(:final polygonIndex, :final index, :final newLocation) =>
-      _changePolygon(o, polygonIndex, (p) => PolygonOps.moveOutlinePoint(p, index, newLocation)),
-    AddHoleCommand(:final polygonIndex, :final outline) =>
-      _changePolygon(o, polygonIndex, (p) => PolygonOps.addHole(p, outline)),
-    RemoveHoleCommand(:final polygonIndex, :final holeIndex) =>
-      _changePolygon(o, polygonIndex, (p) => PolygonOps.removeHole(p, holeIndex)),
+    RemoveTrackLocationCommand(:final segmentIndex, :final index) => _changeTrack(
+      o,
+      (t) => SegmentOps.removeLocation(t.segments, segmentIndex, index),
+    ),
+    MoveTrackLocationCommand(:final segmentIndex, :final index, :final newLocation) => _changeTrack(
+      o,
+      (t) => SegmentOps.moveLocation(t.segments, segmentIndex, index, newLocation),
+    ),
+    SplitTrackSegmentCommand(:final segmentIndex, :final locIndex) => _changeTrack(
+      o,
+      (t) => SegmentOps.splitSegment(t.segments, segmentIndex, locIndex),
+    ),
+    DeleteTrackSegmentCommand(:final segmentIndex) => _changeTrack(
+      o,
+      (t) => SegmentOps.deleteSegment(t.segments, segmentIndex),
+    ),
+    MergeTrackSegmentsCommand(:final firstIndex, :final secondIndex) => _changeTrack(
+      o,
+      (t) => SegmentOps.mergeSegments(t.segments, firstIndex, secondIndex),
+    ),
+    AddAreaOutlinePointCommand(:final polygonIndex, :final atIndex, :final location) => _changePolygon(
+      o,
+      polygonIndex,
+      (p) => PolygonOps.addOutlinePoint(p, location, atIndex: atIndex),
+    ),
+    RemoveAreaOutlinePointCommand(:final polygonIndex, :final index) => _changePolygon(
+      o,
+      polygonIndex,
+      (p) => PolygonOps.removeOutlinePoint(p, index),
+    ),
+    MoveAreaOutlinePointCommand(:final polygonIndex, :final index, :final newLocation) => _changePolygon(
+      o,
+      polygonIndex,
+      (p) => PolygonOps.moveOutlinePoint(p, index, newLocation),
+    ),
+    AddHoleCommand(:final polygonIndex, :final outline) => _changePolygon(
+      o,
+      polygonIndex,
+      (p) => PolygonOps.addHole(p, outline),
+    ),
+    RemoveHoleCommand(:final polygonIndex, :final holeIndex) => _changePolygon(
+      o,
+      polygonIndex,
+      (p) => PolygonOps.removeHole(p, holeIndex),
+    ),
     UpdateMetadataCommand(:final patch) => o.withUserMetadata(_set.editor.merge(o.userMetadata, patch)),
-    UpdateSegmentMetadataCommand(:final segmentIndex, :final patch) =>
-      _track.withSegmentMetadata(_asTrack(o), segmentIndex, patch),
+    UpdateSegmentMetadataCommand(:final segmentIndex, :final patch) => _track.withSegmentMetadata(
+      _asTrack(o),
+      segmentIndex,
+      patch,
+    ),
   };
 
   static List<WaypointObject> _waypoints(LandmarkObject o) => switch (o) {
@@ -258,9 +316,16 @@ class EditModeController extends ChangeNotifier {
   };
 
   static LandmarkObject _withWaypoints(LandmarkObject o, List<WaypointObject> waypoints) => switch (o) {
-    SetObject() => SetObject(waypoints: waypoints, userMetadata: o.userMetadata, technicalMetadata: o.technicalMetadata),
-    RouteObject() =>
-      RouteObject(waypoints: waypoints, userMetadata: o.userMetadata, technicalMetadata: o.technicalMetadata),
+    SetObject() => SetObject(
+      waypoints: waypoints,
+      userMetadata: o.userMetadata,
+      technicalMetadata: o.technicalMetadata,
+    ),
+    RouteObject() => RouteObject(
+      waypoints: waypoints,
+      userMetadata: o.userMetadata,
+      technicalMetadata: o.technicalMetadata,
+    ),
     TrackObject() => TrackService.withWaypoints(o, waypoints),
     _ => throw ArgumentError('${o.type.extension} has no waypoint list'),
   };

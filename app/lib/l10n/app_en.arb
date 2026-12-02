@@ -166,7 +166,13 @@
   "trackMinimum": "Min.",
   "trackMaximum": "Max.",
   "trackPause": "Pause · {minutes} min",
-  "@trackPause": {"placeholders": {"minutes": {"type": "int"}}},
+  "@trackPause": {
+    "placeholders": {
+      "minutes": {
+        "type": "int"
+      }
+    }
+  },
   "markerOutlines": "Landmark outlines",
   "markerOutlinesDescription": "Draw outlines around landmarks displayed on the map.",
   "markerShadows": "Landmark shadows",
@@ -298,5 +304,53 @@
   "apexInboxSessionError": "Sign in to the same Apex account.",
   "apexInboxImport": "Import",
   "apexInboxImported": "Imported",
-  "apexInboxAlreadyImported": "Already imported"
+  "apexInboxAlreadyImported": "Already imported",
+  "apexSendTitle": "Send via Apex",
+  "apexSendLogin": "Sign in with Apex",
+  "apexSendProject": "Personal project",
+  "apexSendAction": "Send",
+  "apexSendRetry": "Retry",
+  "apexSendQueued": "Queued by Apex",
+  "apexSendQueuedHint": "On the other device, open Sign in → Received Apex files and import the file.",
+  "apexSendInProgress": "Sending…",
+  "apexSendChecking": "Checking file and session…",
+  "apexSendClose": "Close",
+  "apexSendFileSize": "{bytes} bytes",
+  "apexSendFileTooLarge": "The file exceeds 1 MiB. Reduce its size and export again.",
+  "apexSendInvalidName": "Apex accepts KML, KMZ, GPX and LDK. Use a file name up to 120 characters without special symbols.",
+  "apexSendFileUnavailable": "Cannot read the file. Export again or choose another save location.",
+  "apexSendSessionExpired": "Your session expired. Sign in with Apex and retry. The selected file is retained.",
+  "apexSendAccountChanged": "The account changed. Select a personal project again.",
+  "apexSendProjectUnavailable": "The project is no longer available. Refresh the project list.",
+  "apexSendNotConfigured": "Sending via Apex is not configured in this build.",
+  "apexSendTransportFailed": "Could not send the file. Check your connection and tap Retry.",
+  "apexSendInvalidAcknowledgement": "Apex did not confirm the file was queued. You can retry.",
+  "apexSendCertificateFailed": "Cannot verify the Apex certificate. Contact the server administrator.",
+  "apexSendSignInCancelled": "Sign-in was not completed. The selected file is retained.",
+  "@apexSendFileSize": {
+    "placeholders": {
+      "bytes": {
+        "type": "int"
+      }
+    }
+  },
+  "mapToolsTitle": "Tools",
+  "mapToolsCoordinatesSection": "SCREEN CENTER COORDINATES",
+  "mapToolSearch": "Search on map",
+  "mapToolSearchDescription": "Search for names, coordinates and more.",
+  "mapToolNameSearch": "Search by name",
+  "mapToolProjectLocation": "Project a location",
+  "mapToolAutoRouting": "Auto-routing",
+  "mapToolAutoRoutingDescription": "Automatically plan a route along roads on the map.",
+  "mapToolFastRouting": "Quick routing",
+  "mapToolMeasure": "Measure",
+  "mapToolMeasureDescription": "Measure distance and bearing between points.",
+  "mapToolSlope": "Slope",
+  "mapToolSlopeDescription": "Calculate slopes between points.",
+  "mapToolProximityAlert": "Proximity alert",
+  "mapToolProximityAlertDescription": "Receive sound notifications when approaching this location.",
+  "mapToolInfo": "Information",
+  "mapToolOpenWith": "Open with",
+  "mapToolShare": "Share",
+  "mapToolCopy": "Copy"
 }

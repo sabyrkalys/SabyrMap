@@ -98,8 +98,11 @@ class SetPanel extends StatelessWidget {
   static bool isActive(EditModeController editMode) {
     final target = editMode.state.target;
     return target != null &&
-        target.isNew &&
-        (target.type == LandmarkType.set || target.type == LandmarkType.route || target.type == LandmarkType.track);
+        (target.isNew || target.type == LandmarkType.area) &&
+        (target.type == LandmarkType.set ||
+            target.type == LandmarkType.route ||
+            target.type == LandmarkType.track ||
+            target.type == LandmarkType.area);
   }
 
   /// «0 точ.», «12 точ.»; с длиной маршрута — «4 точ.   775 м».
@@ -107,7 +110,8 @@ class SetPanel extends StatelessWidget {
       meters == null || n < 2 ? '$n точ.' : '$n точ.   ${formatLength(meters, units)}';
 
   /// «775 м», «2,35 км».
-  static String formatLength(double meters, [UnitSettings units = const UnitSettings()]) => formatDistance(meters, units);
+  static String formatLength(double meters, [UnitSettings units = const UnitSettings()]) =>
+      formatDistance(meters, units);
 
   /// Высота системных кнопок внизу, dp — у самого окна: в карте нижний
   /// отступ MediaQuery занят нижним меню. Кнопки обычно спрятаны

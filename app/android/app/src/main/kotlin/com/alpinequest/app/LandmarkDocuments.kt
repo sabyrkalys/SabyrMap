@@ -34,6 +34,34 @@ class LandmarkDocuments(private val activity: Activity) {
         MethodChannel(messenger, "sabyrmap/landmark_documents").setMethodCallHandler { call, result ->
             try {
                 when (call.method) {
+                    "readExport" -> {
+                        val uri = Uri.parse(checkNotNull(call.argument<String>("uri")))
+                        require(uri.scheme == "content")
+                        val maxBytes = checkNotNull(call.argument<Number>("maxBytes")).toInt()
+                        require(maxBytes in 1..(1024 * 1024))
+                        Thread {
+                            try {
+                                val stream = activity.contentResolver.openInputStream(uri)
+                                    ?: throw IOException("Export unavailable")
+                                val bytes = stream.use { input ->
+                                    val output = java.io.ByteArrayOutputStream()
+                                    val buffer = ByteArray(DEFAULT_BUFFER_SIZE)
+                                    while (true) {
+                                        val count = input.read(buffer)
+                                        if (count < 0) break
+                                        if (output.size() + count > maxBytes) throw ExportTooLarge()
+                                        output.write(buffer, 0, count)
+                                    }
+                                    output.toByteArray()
+                                }
+                                activity.runOnUiThread { result.success(bytes) }
+                            } catch (_: ExportTooLarge) {
+                                activity.runOnUiThread { result.error("export_too_large", null, null) }
+                            } catch (_: Exception) {
+                                activity.runOnUiThread { result.error("export_unavailable", null, null) }
+                            }
+                        }.start()
+                    }
                     "pick" -> pick(call.argument("folder"), call.argument<Boolean>("maps") == true, result)
                     "copyPickedMap" -> {
                         val uri = checkNotNull(pickedMap)
@@ -113,6 +141,8 @@ class LandmarkDocuments(private val activity: Activity) {
             }
         }
     }
+
+    private class ExportTooLarge : IOException()
 
     private fun documentUri(path: String): Uri? {
         val root = sharedStorage().absolutePath

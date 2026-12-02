@@ -1,5 +1,6 @@
 import 'package:app/map/crosshair_menu.dart';
 import 'package:app/map/target_menu_positioner.dart';
+import 'package:app/theme/app_theme.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 
@@ -26,6 +27,7 @@ void main() {
   Future<Offset> showMenu(WidgetTester tester, Offset? target) async {
     await tester.pumpWidget(
       MaterialApp(
+        theme: AppTheme.light,
         home: Scaffold(
           body: Center(
             child: SizedBox(
@@ -43,6 +45,7 @@ void main() {
                   onNewWaypoint: () {},
                   onTargetWaypoint: () {},
                   onInfo: () {},
+                  onTools: () {},
                 ),
               ),
             ),

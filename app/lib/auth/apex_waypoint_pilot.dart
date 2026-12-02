@@ -11,6 +11,7 @@ import 'package:uuid/uuid.dart';
 import '../landmarks/models/landmark_file.dart';
 import '../landmarks/repository/landmark_repository.dart';
 import '../landmarks/serialization/landmark_codec.dart';
+import 'apex_http_client.dart';
 import 'apex_map_transport.dart';
 import 'apex_sign_in.dart';
 import 'apex_waypoint_operation.dart';
@@ -96,32 +97,8 @@ class ApexWaypointPilot {
 
 /// Dial an explicit address while leaving the HTTPS host unchanged for TLS
 /// SNI and certificate verification. This client's trust is local to Apex.
-IOClient pilotHttpsClient(Uri origin, Uint8List certificate, {InternetAddress? connectAddress}) {
-  final context = SecurityContext(withTrustedRoots: false)..setTrustedCertificatesBytes(certificate);
-  final client = HttpClient(context: context)..findProxy = (_) => 'DIRECT';
-  if (connectAddress != null) {
-    client.connectionFactory = (uri, proxyHost, proxyPort) async {
-      if (uri.scheme != 'https' ||
-          uri.host != origin.host ||
-          uri.port != origin.port ||
-          proxyHost != null ||
-          proxyPort != null) {
-        throw const SocketException('Неожиданный адрес Apex');
-      }
-      final connection = await Socket.startConnect(connectAddress, uri.port);
-      Socket? connected;
-      final handshake = connection.socket.then((socket) {
-        connected = socket;
-        return SecureSocket.secure(socket, host: uri.host, context: context);
-      });
-      return ConnectionTask.fromSocket(handshake, () {
-        connection.cancel();
-        connected?.destroy();
-      });
-    };
-  }
-  return IOClient(client);
-}
+IOClient pilotHttpsClient(Uri origin, Uint8List certificate, {InternetAddress? connectAddress}) =>
+    apexHttpsClient(origin, certificate, connectHost: connectAddress?.address);
 
 /// The operation ID is saved atomically in the same file as the marker.
 class ApexPilotWaypointImporter {

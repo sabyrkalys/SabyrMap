@@ -4,6 +4,7 @@ import 'package:app/landmarks/composite/distance/haversine.dart';
 import 'package:app/landmarks/composite/statistics/composite_calculator.dart';
 import 'package:app/landmarks/explorer/listing/landmark_item.dart';
 import 'package:app/landmarks/models/landmark_file.dart';
+import 'package:app/landmarks/models/shape_style.dart';
 
 /// Как объект рисуется на карте: точка (значок или кружок), линия,
 /// заливка с контуром, подпись.
@@ -84,11 +85,15 @@ abstract final class LandmarkFeatures {
         feature(_polygon([circleOutline(center, radiusMeters)]), FeatureRole.fill, {'radius': radiusMeters}),
       ],
       TextObject(:final location, :final text) => [
-        feature(_point(location), FeatureRole.label, {
-          'text': text,
-          if (object.userMetadata.entries[TextObject.textSizeKey] case final num size) 'text_size': size,
-          if (object.userMetadata.entries[TextObject.rotationKey] case final num rotation) 'rotation': rotation,
-        }),
+        if (ShapeStyle.fromMetadata(object.userMetadata).showsPoint) feature(_point(location), FeatureRole.point),
+        if (ShapeStyle.fromMetadata(object.userMetadata).showsName)
+          feature(_point(location), FeatureRole.label, {
+            'text': text,
+            'text_anchor': ShapeStyle.fromMetadata(object.userMetadata).anchor,
+            'text_point': ShapeStyle.fromMetadata(object.userMetadata).showsPoint,
+            if (object.userMetadata.entries[TextObject.textSizeKey] case final num size) 'text_size': size,
+            if (object.userMetadata.entries[TextObject.rotationKey] case final num rotation) 'rotation': rotation,
+          }),
       ],
       _ => const [],
     };
@@ -196,6 +201,10 @@ abstract final class LandmarkFeatures {
       if (m.iconId case final icon?) 'icon': icon,
       if (m.userIcon case final icon?) 'user_icon': icon,
       if (m.kind case final kind?) 'kind': kind,
+      if (object is AreaObject || object is CircleObject)
+        'fill_opacity': ShapeStyle.fromMetadata(m).fill == ShapeFill.solid ? 1.0 : .2,
+      if (object is AreaObject || object is CircleObject || object is TextObject)
+        if (m.colorValue case final color?) 'color_opacity': (color >>> 24) / 255,
     };
   }
 

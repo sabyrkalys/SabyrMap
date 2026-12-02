@@ -1,22 +1,14 @@
 import 'package:app/map/crosshair_menu.dart';
+import 'package:app/theme/app_theme.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 void main() {
-  const tools = [
-    'Поиск на карте (по имени)',
-    'Спроектировать местоположение',
-    'Автомаршрутизация',
-    'Измерение',
-    'Уклон',
-    'Оповещение о сближении',
-    'Поделиться',
-  ];
-
   Future<List<String>> pump(WidgetTester tester, {bool hasTarget = false, Widget? landmarkShortcut}) async {
     final calls = <String>[];
     await tester.pumpWidget(
       MaterialApp(
+        theme: AppTheme.light,
         home: Scaffold(
           body: Center(
             child: CrosshairMenu(
@@ -27,6 +19,7 @@ void main() {
               onNewWaypoint: () => calls.add('new'),
               onTargetWaypoint: () => calls.add('waypoint'),
               onInfo: () => calls.add('info'),
+              onTools: () => calls.add('tools'),
             ),
           ),
         ),
@@ -93,20 +86,13 @@ void main() {
     expect(opened, isTrue);
   });
 
-  testWidgets('«Инструменты...» shows the tools list and back returns', (tester) async {
-    await pump(tester);
+  testWidgets('tools opens the separate picker through its callback', (tester) async {
+    final calls = await pump(tester);
     await tester.tap(find.text('Инструменты...'));
     await tester.pumpAndSettle();
-
-    for (final tool in tools) {
-      expect(find.text(tool), findsOneWidget, reason: tool);
-    }
-    expect(find.text('Задать цель'), findsNothing);
-
-    await tester.tap(find.byKey(const Key('crosshair_menu_tools_back')));
-    await tester.pumpAndSettle();
+    expect(calls, ['tools']);
     expect(find.text('Задать цель'), findsOneWidget);
-    expect(find.text(tools.first), findsNothing);
+    expect(find.text('Поиск на карте (по имени)'), findsNothing);
   });
 
   testWidgets('triangle sits under the card, horizontally centred', (tester) async {

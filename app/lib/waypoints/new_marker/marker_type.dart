@@ -110,12 +110,19 @@ const List<MarkerType> markerTypes = [
     icon: Icons.search_sharp,
     category: MarkerCategory.tool,
   ),
-  MarkerType(id: 'name_search', title: 'Поиск по имени', icon: Icons.abc_sharp, category: MarkerCategory.tool),
+  MarkerType(
+    id: 'name_search',
+    title: 'Поиск по имени',
+    icon: Icons.abc_sharp,
+    category: MarkerCategory.tool,
+    parentId: 'map_search',
+  ),
   MarkerType(
     id: 'project_location',
     title: 'Спроектировать местоположение',
     icon: Icons.how_to_reg_sharp,
     category: MarkerCategory.tool,
+    parentId: 'map_search',
   ),
   MarkerType(
     id: 'auto_routing',
@@ -124,7 +131,13 @@ const List<MarkerType> markerTypes = [
     icon: Icons.alt_route_sharp,
     category: MarkerCategory.tool,
   ),
-  MarkerType(id: 'fast_routing', title: 'Быстрая маршрутизация', icon: Icons.bolt_sharp, category: MarkerCategory.tool),
+  MarkerType(
+    id: 'fast_routing',
+    title: 'Быстрая маршрутизация',
+    icon: Icons.bolt_sharp,
+    category: MarkerCategory.tool,
+    parentId: 'auto_routing',
+  ),
   MarkerType(
     id: 'measure',
     title: 'Измерение',

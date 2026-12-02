@@ -119,7 +119,7 @@ void main() {
     await tester.tap(find.byKey(const Key('ldk_export_format_gpx')));
     await pumpUntil(tester, find.byKey(const Key('ldk_export_result')));
 
-    for (final key in ['ldk_export_share', 'ldk_export_open', 'ldk_export_ok']) {
+    for (final key in ['ldk_export_send_apex', 'ldk_export_share', 'ldk_export_open', 'ldk_export_ok']) {
       expect(find.byKey(Key(key)).hitTestable(), findsOneWidget);
     }
     final shown = tester.widget<SelectableText>(find.byType(SelectableText));
@@ -156,6 +156,7 @@ void main() {
     expect(row.hitTestable(), findsOneWidget);
     await tester.tap(row);
     await pumpUntil(tester, find.byKey(const Key('ldk_export_result')));
+    expect(find.byKey(const Key('ldk_export_send_apex')), findsNothing);
     await tester.tap(find.byKey(const Key('ldk_export_ok')));
     await tester.pumpAndSettle();
     expect(File(result!.filePath!).readAsStringSync(), 'Перевал');

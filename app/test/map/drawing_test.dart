@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:app/app/landmark_services_provider.dart';
 import 'package:app/landmarks/models/landmark_file.dart';
 import 'package:app/map/drawing/drawing_actions.dart';
@@ -12,6 +14,9 @@ import 'package:app/map/map_screen.dart';
 import 'package:app/menu/menu_toggles.dart';
 import 'package:app/theme/app_theme.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
+import 'package:shared_preferences/shared_preferences.dart';
+import 'package:app/landmarks/models/shape_style.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:maplibre_gl/maplibre_gl.dart';
@@ -220,13 +225,26 @@ void main() {
 
   group('on the map', () {
     late ServicesFixture f;
-    setUp(() async => f = await ServicesFixture.create());
+    setUp(() async {
+      SharedPreferences.setMockInitialValues({});
+      f = await ServicesFixture.create();
+    });
     tearDown(() => f.dispose());
 
     Future<ProviderContainer> pumpMap(WidgetTester tester) async {
       tester.view.physicalSize = const Size(1080, 2400);
       tester.view.devicePixelRatio = 2.5;
       addTearDown(tester.view.reset);
+      final messenger = tester.binding.defaultBinaryMessenger;
+      messenger.setMockMethodCallHandler(SystemChannels.platform_views, (_) async => null);
+      addTearDown(() => messenger.setMockMethodCallHandler(SystemChannels.platform_views, null));
+      for (var id = 0; id < 32; id++) {
+        final channel = MethodChannel('plugins.flutter.io/maplibre_gl_$id');
+        // There is no native map in this test. Keep initialization pending so
+        // its default camera cannot replace the crosshair supplied by the test.
+        messenger.setMockMethodCallHandler(channel, (_) => Completer<Object?>().future);
+        addTearDown(() => messenger.setMockMethodCallHandler(channel, null));
+      }
       final container = ProviderContainer(
         overrides: [
           menuTogglesStoreProvider.overrideWithValue(_NoopTogglesStore()),
@@ -241,7 +259,7 @@ void main() {
       await tester.pumpWidget(
         UncontrolledProviderScope(
           container: container,
-          child: const MaterialApp(home: MapScreen()),
+          child: MaterialApp(theme: AppTheme.light, home: const MapScreen()),
         ),
       );
       await tester.pump();
@@ -256,31 +274,31 @@ void main() {
       await tester.pump();
     }
 
-    String status(WidgetTester tester) => tester.widget<Text>(find.byKey(const Key('drawing_status'))).data!;
+    String status(WidgetTester tester) => tester.widget<Text>(find.byKey(const Key('area_panel_count'))).data!;
 
-    testWidgets('a new area shows the drawing bar; «Точка» adds the point under the crosshair', (tester) async {
+    testWidgets('a new area uses position controls and deletes the last point', (tester) async {
       await pumpMap(tester);
       expect(find.byKey(const Key('drawing_bar')), findsNothing);
 
       await startArea(tester);
-      expect(find.text('Новая область'), findsOneWidget);
-      expect(tester.widget<FilledButton>(find.byKey(const Key('drawing_finish'))).onPressed, isNull);
+      expect(find.text('Управление метками'), findsOneWidget);
+      expect(tester.widget<IconButton>(find.byKey(const Key('area_panel_done'))).onPressed, isNotNull);
 
       for (var i = 0; i < 3; i++) {
-        await tester.tap(find.byKey(const Key('drawing_add_point')));
+        await tester.tap(find.byKey(const Key('area_panel_position')));
         await tester.pump();
       }
 
-      expect(status(tester), 'Точек: 3');
+      expect(status(tester), startsWith('3 позиц.'));
       expect(f.services.editMode.pointCount, 3);
-      expect(tester.widget<FilledButton>(find.byKey(const Key('drawing_finish'))).onPressed, isNotNull);
+      expect(tester.widget<IconButton>(find.byKey(const Key('area_panel_done'))).onPressed, isNotNull);
 
-      await tester.tap(find.byKey(const Key('drawing_undo')));
+      await tester.tap(find.byKey(const Key('area_panel_delete')));
       await tester.pump();
       expect(f.services.editMode.pointCount, 2);
     });
 
-    testWidgets('while drawing, a tap on the crosshair adds a point instead of opening the card', (tester) async {
+    testWidgets('area controls leave the crosshair card accessible without adding a position', (tester) async {
       await pumpMap(tester);
       await startArea(tester);
 
@@ -288,8 +306,8 @@ void main() {
       await tester.pump(const Duration(milliseconds: 261));
       await tester.pump();
 
-      expect(f.services.editMode.pointCount, 1);
-      expect(find.byKey(const Key('crosshair_menu_barrier')), findsNothing);
+      expect(f.services.editMode.pointCount, 0);
+      expect(find.byKey(const Key('crosshair_menu_barrier')), findsOneWidget);
     });
 
     testWidgets('«Готово» asks for a name and saves the route as a file', (tester) async {
@@ -379,10 +397,8 @@ void main() {
     ) async {
       final container = await pumpHost(tester, createCircleAtCrosshair);
       expect(tester.takeException(), isNull);
-      expect((container.read(drawingPreviewProvider) as CircleObject).radiusMeters, 100);
-      expect(tester.widget<TextField>(find.byKey(const Key('circle_name_field'))).controller!.text, 'Круг 1');
-
-      await tester.tap(find.byKey(const Key('circle_radius_500')));
+      expect((container.read(drawingPreviewProvider) as CircleObject).radiusMeters, 50);
+      await tester.enterText(find.byKey(const Key('circle_radius_field')), '500');
       await tester.pump();
       final preview = container.read(drawingPreviewProvider) as CircleObject;
       expect(preview.radiusMeters, 500);
@@ -390,7 +406,7 @@ void main() {
 
       await tester.enterText(find.byKey(const Key('circle_radius_field')), '0');
       await tester.pump();
-      expect(tester.widget<FilledButton>(find.byKey(const Key('circle_ok'))).onPressed, isNull);
+      expect(tester.widget<TextButton>(find.byKey(const Key('circle_ok'))).onPressed, isNull);
       await tester.enterText(find.byKey(const Key('circle_radius_field')), '750');
       await tester.pump();
 
@@ -406,10 +422,12 @@ void main() {
 
     testWidgets('«Текст»: the label and its size are saved at the crosshair', (tester) async {
       await pumpHost(tester, createTextAtCrosshair);
-      expect(tester.widget<FilledButton>(find.byKey(const Key('text_ok'))).onPressed, isNull);
+      expect(tester.widget<TextButton>(find.byKey(const Key('text_ok'))).onPressed, isNotNull);
 
       await tester.enterText(find.byKey(const Key('text_field')), 'Брод');
-      await tester.tap(find.byKey(const Key('text_size_24')));
+      await tester.tap(find.byKey(const Key('shape_text_style')));
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const Key('shape_text_style_right')));
       await tester.pump();
       await tester.tap(find.byKey(const Key('text_ok')));
       await waitForIndex(tester, LandmarkType.text);
@@ -418,7 +436,7 @@ void main() {
       expect(item.name, 'Брод');
       final stored = (await tester.runAsync(() => f.services.repository.load(item.path)))!.content as TextObject;
       expect(stored.text, 'Брод');
-      expect(stored.userMetadata.entries[TextObject.textSizeKey], 24);
+      expect(ShapeStyle.fromMetadata(stored.userMetadata).placement, TextPlacement.right);
       expect(stored.location.latitude, closeTo(48.5, 1e-6));
     });
 
@@ -453,23 +471,23 @@ void main() {
       expect(f.services.index.byType(LandmarkType.set).single.name, 'Посты');
     });
 
-    testWidgets('the cross closes an empty drawing at once, one with points after a confirmation', (tester) async {
+    testWidgets('system back closes an empty area, or asks before discarding positions', (tester) async {
       await pumpMap(tester);
       await startArea(tester);
-      await tester.tap(find.byKey(const Key('drawing_cancel')));
+      await tester.binding.handlePopRoute();
       await tester.pumpAndSettle();
       expect(find.byKey(const Key('drawing_bar')), findsNothing);
 
       await startArea(tester);
       f.services.editMode.addPoint(_loc(48.5, 37.0));
       await tester.pump();
-      await tester.tap(find.byKey(const Key('drawing_cancel')));
+      await tester.binding.handlePopRoute();
       await tester.pumpAndSettle();
       expect(find.text('Закрыть без сохранения?'), findsOneWidget);
       await tester.tap(find.byKey(const Key('drawing_discard')));
       await tester.pumpAndSettle();
 
-      expect(find.byKey(const Key('drawing_bar')), findsNothing);
+      expect(find.byKey(const Key('area_panel')), findsNothing);
       expect(f.services.index.byType(LandmarkType.area), isEmpty);
     });
 
@@ -682,8 +700,30 @@ void main() {
       await tester.tap(find.text('Область'));
       await tester.pumpAndSettle();
 
+      expect(find.byKey(const Key('area_dialog')), findsOneWidget);
+      expect(f.services.editMode.state.target, isNull);
+      await tester.enterText(find.byKey(const Key('waypoint_dialog_name_field')), 'Полигон');
+      await tester.tap(find.byKey(const Key('waypoint_dialog_ok')));
+      await tester.pumpAndSettle();
       expect(f.services.editMode.state.target?.type, LandmarkType.area);
-      expect(find.text('Новая область'), findsOneWidget);
+      expect(f.services.editMode.state.target!.object.userMetadata.name, 'Полигон');
+      expect(find.byKey(const Key('area_panel')), findsOneWidget);
+      final container = ProviderScope.containerOf(tester.element(find.byType(MapScreen)), listen: false);
+      for (final point in [const LatLng(48.5, 37), const LatLng(48.51, 37), const LatLng(48.5, 37.01)]) {
+        container.read(mapCrosshairProvider.notifier).set(point);
+        await tester.tap(find.byKey(const Key('area_panel_position')));
+        await tester.pump();
+      }
+      await tester.tap(find.byKey(const Key('area_panel_done')));
+      for (var i = 0; i < 100 && f.services.index.byType(LandmarkType.area).isEmpty; i++) {
+        await tester.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 20)));
+      }
+      await tester.pumpAndSettle();
+      final item = f.services.index.byType(LandmarkType.area).single;
+      expect(item.name, 'Полигон');
+      final saved = (await tester.runAsync(() => f.services.repository.load(item.path)))!.content as AreaObject;
+      expect(saved.polygons.single.outline.length, 3);
+      expect(saved.polygons.single.outline.last.longitude, closeTo(37.01, 1e-6));
     });
   });
 }

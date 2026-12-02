@@ -1,5 +1,9 @@
 import 'dart:io';
 
+import '../../auth/apex_outgoing_file.dart';
+import '../../auth/apex_send_sheet.dart';
+import '../../l10n/app_localizations.dart';
+
 import 'package:app/landmarks/explorer/listing/landmark_item.dart';
 import 'package:app/landmarks/import_export/export/export_options.dart';
 import 'package:app/landmarks/import_export/export/export_options_schema.dart';
@@ -295,6 +299,12 @@ abstract final class LandmarkExportFlow {
           ],
         ),
         actions: [
+          if (ApexOutgoingFile.supports(path))
+            TextButton(
+              key: const Key('ldk_export_send_apex'),
+              onPressed: () => showApexSendSheet(context, path: path, contentUri: result.contentUri),
+              child: Text((AppLocalizations.of(context) ?? lookupAppLocalizations(const Locale('ru'))).apexSendTitle),
+            ),
           TextButton(
             key: const Key('ldk_export_share'),
             onPressed: () async {

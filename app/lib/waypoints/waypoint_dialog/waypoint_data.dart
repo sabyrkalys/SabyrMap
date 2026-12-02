@@ -5,6 +5,7 @@ import 'package:maplibre_gl/maplibre_gl.dart' show LatLng;
 
 import '../waypoint_color.dart';
 import '../waypoint_types.dart';
+import '../../landmarks/models/shape_style.dart';
 import 'marker_group.dart';
 
 /// What the «Путевая точка» dialog returns on «ОК».
@@ -25,6 +26,9 @@ class WaypointData {
     this.photo,
     this.audio,
     this.course,
+    this.radiusMeters,
+    this.shapeStyle,
+    this.radiusInKilometres = false,
   });
 
   /// «Несортированные метки», where waypoints go by default.
@@ -65,6 +69,9 @@ class WaypointData {
   final Uint8List? photo;
   final Uint8List? audio;
   final double? course;
+  final double? radiusMeters;
+  final ShapeStyle? shapeStyle;
+  final bool radiusInKilometres;
 
   /// [colorValue] as the API's `#RRGGBB`.
   String? get colorHex => colorValue == null ? null : colorToHex(Color(colorValue!));

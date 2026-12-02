@@ -10,14 +10,19 @@ import 'package:http/http.dart' as http;
 import '../config.dart';
 import 'apex_map_transport.dart';
 import 'apex_workspace.dart';
+import 'apex_outgoing_file.dart';
+import 'apex_transfer_error.dart';
 
 class ApexSignIn {
-  ApexSignIn({http.Client? client}) : _client = client ?? http.Client();
+  ApexSignIn({http.Client? client, String? clientId})
+    : _client = client ?? http.Client(),
+      _clientId = clientId ?? AppConfig.apexClientId;
 
   static const _storage = FlutterSecureStorage();
   static const _tokenKey = 'apex_sso_token';
   static const _channel = MethodChannel('sabyrmap/apex_sso');
   final http.Client _client;
+  final String _clientId;
   bool _cancelled = false;
 
   void close() {
@@ -43,7 +48,7 @@ class ApexSignIn {
   Future<ApexWorkspace> loadWorkspace() async {
     final token = await _storage.read(key: _tokenKey);
     if (token == null || token.isEmpty) throw const FormatException('Войдите в Apex');
-    return const ApexWorkspaceClient().load(clientId: AppConfig.apexClientId, token: token);
+    return const ApexWorkspaceClient().load(clientId: _clientId, token: token);
   }
 
   Future<String> sendPilotWaypoint({
@@ -64,6 +69,26 @@ class ApexSignIn {
     return transport.send(token: token, encryptedText: ciphertext, projectId: projectId);
   }
 
+  Future<String> sendAsset({
+    required ApexMapTransport transport,
+    required String subject,
+    required String projectId,
+    required ApexOutgoingFile file,
+  }) async {
+    final token = await _storage.read(key: _tokenKey);
+    if (token == null || token.isEmpty) {
+      throw const ApexTransferException(ApexTransferErrorCode.sessionExpired);
+    }
+    final session = await _post('validate', {'accessToken': token});
+    if (session['active'] != true) throw const ApexTransferException(ApexTransferErrorCode.sessionExpired);
+    if (session['subject'] != subject) throw const ApexTransferException(ApexTransferErrorCode.accountChanged);
+    final workspace = await const ApexWorkspaceClient().load(clientId: _clientId, token: token);
+    if (!workspace.projects.any((project) => project.id == projectId)) {
+      throw const ApexTransferException(ApexTransferErrorCode.projectUnavailable);
+    }
+    return transport.sendAsset(token: token, projectId: projectId, file: file);
+  }
+
   Future<void> signOut() async {
     final token = await _storage.read(key: _tokenKey);
     if (token != null && token.isNotEmpty) await _post('revoke', {'accessToken': token});
@@ -71,11 +96,11 @@ class ApexSignIn {
   }
 
   Future<Map<String, dynamic>> _post(String operation, Map<String, Object> body) async {
-    final response = await _client.post(
-      Uri.parse('${AppConfig.apiBaseUrl}/sso/apex/$operation'),
-      headers: {'Content-Type': 'application/json'},
-      body: jsonEncode(body),
-    ).timeout(const Duration(seconds: 15));
+    final request = http.Request('POST', Uri.parse('${AppConfig.apiBaseUrl}/sso/apex/$operation'))
+      ..followRedirects = false
+      ..headers['Content-Type'] = 'application/json'
+      ..body = jsonEncode(body);
+    final response = await _client.send(request).then(http.Response.fromStream).timeout(const Duration(seconds: 15));
     if (response.statusCode != 200) throw const FormatException('Сервер авторизации недоступен');
     final data = jsonDecode(response.body);
     if (data is! Map<String, dynamic>) throw const FormatException('Неверный ответ сервера');
@@ -92,8 +117,14 @@ class ApexSignIn {
     final uri = request['uri'];
     final expires = request['expiresIn'];
     final interval = request['interval'];
-    if (id is! String || id.isEmpty || uri is! String || Uri.tryParse(uri)?.scheme != 'apex-auth' ||
-        expires is! num || expires <= 0 || interval is! num || interval <= 0) {
+    if (id is! String ||
+        id.isEmpty ||
+        uri is! String ||
+        Uri.tryParse(uri)?.scheme != 'apex-auth' ||
+        expires is! num ||
+        expires <= 0 ||
+        interval is! num ||
+        interval <= 0) {
       throw const FormatException('Неверный ответ Apex');
     }
     if (_cancelled) return false;

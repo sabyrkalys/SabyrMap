@@ -10,7 +10,7 @@ import '../widgets/app_icon.dart';
 
 /// Context card opened by tapping the map crosshair, with shortcuts beside
 /// the main actions. An existing target has its own two actions.
-class CrosshairMenu extends StatefulWidget {
+class CrosshairMenu extends StatelessWidget {
   const CrosshairMenu({
     super.key,
     required this.hasTarget,
@@ -19,6 +19,7 @@ class CrosshairMenu extends StatefulWidget {
     required this.onNewWaypoint,
     required this.onTargetWaypoint,
     required this.onInfo,
+    required this.onTools,
     this.landmarkShortcut,
     this.triangleAlignment = 0,
     this.triangleOnTop = false,
@@ -54,32 +55,16 @@ class CrosshairMenu extends StatefulWidget {
     return math.max(viewport.shortestSide * .444, actionWidth);
   }
 
-  static const tools = [
-    'Поиск на карте (по имени)',
-    'Спроектировать местоположение',
-    'Автомаршрутизация',
-    'Измерение',
-    'Уклон',
-    'Оповещение о сближении',
-    'Поделиться',
-  ];
-
   final bool hasTarget;
   final VoidCallback onSetTarget;
   final VoidCallback onRemoveTarget;
   final VoidCallback onNewWaypoint;
   final VoidCallback onTargetWaypoint;
   final VoidCallback onInfo;
+  final VoidCallback onTools;
   final Widget? landmarkShortcut;
   final double triangleAlignment;
   final bool triangleOnTop;
-
-  @override
-  State<CrosshairMenu> createState() => _CrosshairMenuState();
-}
-
-class _CrosshairMenuState extends State<CrosshairMenu> {
-  bool _showTools = false;
 
   @override
   Widget build(BuildContext context) {
@@ -88,7 +73,7 @@ class _CrosshairMenuState extends State<CrosshairMenu> {
       child: Column(
         mainAxisSize: MainAxisSize.min,
         children: [
-          if (widget.triangleOnTop) _triangle(context),
+          if (triangleOnTop) _triangle(context),
           Flexible(
             child: ClipRRect(
               key: const Key('crosshair_menu'),
@@ -104,14 +89,8 @@ class _CrosshairMenuState extends State<CrosshairMenu> {
                       child: Column(
                         mainAxisSize: MainAxisSize.min,
                         children: [
-                          if (widget.hasTarget)
-                            _buildTarget()
-                          else if (_showTools)
-                            _buildTools(context)
-                          else
-                            _buildMain(context),
-                          if (widget.hasTarget || !_showTools)
-                            if (widget.landmarkShortcut case final shortcut?) ...[const Divider(height: 1), shortcut],
+                          if (hasTarget) _buildTarget() else _buildMain(context),
+                          if (landmarkShortcut case final shortcut?) ...[const Divider(height: 1), shortcut],
                         ],
                       ),
                     ),
@@ -120,7 +99,7 @@ class _CrosshairMenuState extends State<CrosshairMenu> {
               ),
             ),
           ),
-          if (!widget.triangleOnTop) _triangle(context),
+          if (!triangleOnTop) _triangle(context),
         ],
       ),
     );
@@ -129,11 +108,11 @@ class _CrosshairMenuState extends State<CrosshairMenu> {
   Widget _triangle(BuildContext context) => SizedBox(
     width: double.infinity,
     child: Align(
-      alignment: Alignment(widget.triangleAlignment, 0),
+      alignment: Alignment(triangleAlignment, 0),
       child: CustomPaint(
         key: const Key('crosshair_menu_triangle'),
         size: Size(CrosshairMenu.triangleWidthOf(context), CrosshairMenu.rowHeightOf(context) * .35),
-        painter: _TrianglePainter(MenuPanel.background, pointUp: widget.triangleOnTop),
+        painter: _TrianglePainter(MenuPanel.background, pointUp: triangleOnTop),
       ),
     ),
   );
@@ -183,13 +162,13 @@ class _CrosshairMenuState extends State<CrosshairMenu> {
     return Column(
       mainAxisSize: MainAxisSize.min,
       children: [
-        row(action(AppIcons.arrowRight, 'Задать цель', widget.onSetTarget)),
-        row(action(AppIcons.flagPlus, CrosshairMenu._newMarkerLabel, widget.onNewWaypoint), [
+        row(action(AppIcons.arrowRight, 'Задать цель', onSetTarget)),
+        row(action(AppIcons.flagPlus, CrosshairMenu._newMarkerLabel, onNewWaypoint), [
           shortcut('crosshair_menu_pin', AppIcons.pinPlus),
           shortcut('crosshair_menu_camera', AppIcons.camera),
         ]),
-        row(action(AppIcons.wrench, CrosshairMenu._toolsLabel, () => setState(() => _showTools = true)), [
-          shortcut('crosshair_menu_info', AppIcons.info, widget.onInfo),
+        row(action(AppIcons.wrench, CrosshairMenu._toolsLabel, onTools), [
+          shortcut('crosshair_menu_info', AppIcons.info, onInfo),
           shortcut('crosshair_menu_share', AppIcons.export),
         ]),
       ],
@@ -200,36 +179,8 @@ class _CrosshairMenuState extends State<CrosshairMenu> {
     return Column(
       mainAxisSize: MainAxisSize.min,
       children: [
-        MenuListItem(icon: AppIcons.close, label: 'Убрать цель', onTap: widget.onRemoveTarget),
-        MenuListItem(icon: AppIcons.pinPlus, label: 'Путевая точка', onTap: widget.onTargetWaypoint),
-      ],
-    );
-  }
-
-  Widget _buildTools(BuildContext context) {
-    final style = AppTextStyles.sectionHeader(context);
-    return Column(
-      mainAxisSize: MainAxisSize.min,
-      children: [
-        InkWell(
-          key: const Key('crosshair_menu_tools_back'),
-          onTap: () => setState(() => _showTools = false),
-          child: SizedBox(
-            height: 48,
-            child: Padding(
-              padding: const EdgeInsets.symmetric(horizontal: 16),
-              child: Row(
-                children: [
-                  Transform.flip(flipX: true, child: AppIcon(AppIcons.arrowRight, size: 24, color: style.color)),
-                  const SizedBox(width: 16),
-                  Text('Инструменты', style: style),
-                ],
-              ),
-            ),
-          ),
-        ),
-        const Divider(height: 1, thickness: 0.5, color: Color(0xFFDADCE0)),
-        for (final tool in CrosshairMenu.tools) MenuListItem(label: tool),
+        MenuListItem(icon: AppIcons.close, label: 'Убрать цель', onTap: onRemoveTarget),
+        MenuListItem(icon: AppIcons.pinPlus, label: 'Путевая точка', onTap: onTargetWaypoint),
       ],
     );
   }

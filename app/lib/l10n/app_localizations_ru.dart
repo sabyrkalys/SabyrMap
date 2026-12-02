@@ -930,4 +930,145 @@ class AppLocalizationsRu extends AppLocalizations {
 
   @override
   String get apexInboxAlreadyImported => 'Уже импортирован';
+
+  @override
+  String get apexSendTitle => 'Отправить через Apex';
+
+  @override
+  String get apexSendLogin => 'Войти через Apex';
+
+  @override
+  String get apexSendProject => 'Личный проект';
+
+  @override
+  String get apexSendAction => 'Отправить';
+
+  @override
+  String get apexSendRetry => 'Повторить';
+
+  @override
+  String get apexSendQueued => 'Принят в очередь Apex';
+
+  @override
+  String get apexSendQueuedHint =>
+      'На втором устройстве откройте «Авторизация → Полученные файлы Apex» и импортируйте файл.';
+
+  @override
+  String get apexSendInProgress => 'Отправляется…';
+
+  @override
+  String get apexSendChecking => 'Проверка файла и входа…';
+
+  @override
+  String get apexSendClose => 'Закрыть';
+
+  @override
+  String apexSendFileSize(int bytes) {
+    return '$bytes Б';
+  }
+
+  @override
+  String get apexSendFileTooLarge =>
+      'Файл больше 1 МиБ. Уменьшите его и повторите экспорт.';
+
+  @override
+  String get apexSendInvalidName =>
+      'Apex принимает KML, KMZ, GPX и LDK. Имя файла — до 120 символов, без специальных знаков.';
+
+  @override
+  String get apexSendFileUnavailable =>
+      'Не удалось прочитать файл. Повторите экспорт или выберите другое место сохранения.';
+
+  @override
+  String get apexSendSessionExpired =>
+      'Вход истёк. Войдите через Apex и повторите отправку. Выбранный файл сохранён.';
+
+  @override
+  String get apexSendAccountChanged =>
+      'Учётная запись изменилась. Выберите личный проект заново.';
+
+  @override
+  String get apexSendProjectUnavailable =>
+      'Проект больше недоступен. Обновите список проектов.';
+
+  @override
+  String get apexSendNotConfigured =>
+      'Отправка через Apex не настроена в этой сборке приложения.';
+
+  @override
+  String get apexSendTransportFailed =>
+      'Не удалось отправить файл. Проверьте соединение и нажмите «Повторить».';
+
+  @override
+  String get apexSendInvalidAcknowledgement =>
+      'Apex не подтвердил постановку файла в очередь. Можно повторить отправку.';
+
+  @override
+  String get apexSendCertificateFailed =>
+      'Не удалось проверить сертификат Apex. Обратитесь к администратору сервера.';
+
+  @override
+  String get apexSendSignInCancelled =>
+      'Вход не выполнен. Выбранный файл сохранён.';
+
+  @override
+  String get mapToolsTitle => 'Инструменты';
+
+  @override
+  String get mapToolsCoordinatesSection => 'КООРДИНАТЫ ЦЕНТРА ЭКРАНА';
+
+  @override
+  String get mapToolSearch => 'Поиск на карте';
+
+  @override
+  String get mapToolSearchDescription =>
+      'Искать названия, координаты и прочее.';
+
+  @override
+  String get mapToolNameSearch => 'Поиск по имени';
+
+  @override
+  String get mapToolProjectLocation => 'Спроектировать местоположение';
+
+  @override
+  String get mapToolAutoRouting => 'Автомаршрутизация';
+
+  @override
+  String get mapToolAutoRoutingDescription =>
+      'Проложить маршрут по дорогам на карте в автоматическом режиме.';
+
+  @override
+  String get mapToolFastRouting => 'Быстрая маршрутизация';
+
+  @override
+  String get mapToolMeasure => 'Измерение';
+
+  @override
+  String get mapToolMeasureDescription =>
+      'Измерить расстояние и азимут между точками.';
+
+  @override
+  String get mapToolSlope => 'Уклон';
+
+  @override
+  String get mapToolSlopeDescription => 'Рассчитать уклоны между точками.';
+
+  @override
+  String get mapToolProximityAlert => 'Оповещение о сближении';
+
+  @override
+  String get mapToolProximityAlertDescription =>
+      'Получать звуковые уведомления о приближении к этому месту.';
+
+  @override
+  String get mapToolInfo => 'Информация';
+
+  @override
+  String get mapToolOpenWith => 'Открыть с помощью';
+
+  @override
+  String get mapToolShare => 'Поделиться';
+
+  @override
+  String get mapToolCopy => 'Копировать';
 }

@@ -110,6 +110,13 @@ class LdkEditor {
     return _save(file.folderTree, objects);
   }
 
+  Future<void> replaceObject(int index, LandmarkObject object) {
+    final objects = [...file.objects];
+    if (objects[index].type != object.type) throw ArgumentError('Object type must stay the same');
+    objects[index] = object;
+    return _save(file.folderTree, objects);
+  }
+
   Future<void> delete(List<int> address) async {
     final tree = _change(ldkRoot(file), address, (_) => null);
     await _removeUnreferenced(tree);

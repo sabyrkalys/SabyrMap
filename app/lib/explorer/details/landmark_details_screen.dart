@@ -27,6 +27,7 @@ import '../descriptors/detail_section.dart';
 import '../descriptors/detail_field.dart';
 import '../dialogs/color_picker_sheet.dart';
 import '../dialogs/landmark_properties_dialog.dart';
+import '../../map/drawing/shape_dialogs.dart';
 import '../export/landmark_export_flow.dart';
 import '../../dialogs/confirm_dialog.dart';
 import '../../landmarks/drafts/metadata_patch.dart';
@@ -450,6 +451,15 @@ class _LandmarkDetailsScreenState extends ConsumerState<LandmarkDetailsScreen> {
         ContextMenuSection(
           title: 'РЕДАКТИРОВАНИЕ',
           actions: [
+            if (entry is LandmarkTreeItem && object is AreaObject)
+              _action('area_tools', 'Управление метками', Icons.edit_location_alt_outlined, (c) async {
+                _services.editMode.editObject(
+                  object,
+                  path: LandmarkItem.nestedPath(editor.path, entry.index),
+                  save: (next) => editor.replaceObject(entry.index, next),
+                );
+                Navigator.of(c).popUntil((route) => route.isFirst);
+              }),
             if (entry is LandmarkTreeItem && object != null)
               _action('color', 'Редактировать цвет', Icons.palette_outlined, (c) async {
                 final color = await ColorPickerSheet.show(c, current: object.userMetadata.colorValue);
@@ -462,6 +472,16 @@ class _LandmarkDetailsScreenState extends ConsumerState<LandmarkDetailsScreen> {
                 );
               }),
             _action('properties', 'Редактировать параметры', Icons.edit_outlined, (c) async {
+              if (entry is LandmarkTreeItem && object != null && isShape(object)) {
+                final saved = await editShapeProperties(
+                  c,
+                  object,
+                  editor: _services.editor,
+                  save: (next) => editor.replaceObject(entry.index, next),
+                );
+                if (saved && mounted) await _reload();
+                return;
+              }
               final props = await LandmarkPropertiesDialog.show(
                 c,
                 initial: LandmarkProperties(

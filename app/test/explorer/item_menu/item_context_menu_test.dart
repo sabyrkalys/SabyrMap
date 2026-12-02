@@ -116,7 +116,7 @@ void main() {
   testWidgets('area: tools; the contour label follows the state', (tester) async {
     await start(tester);
     await openMenu(tester, LandmarkType.area);
-    expectLabels(['Инструменты области', 'Разомкнуть контур']);
+    expectLabels(['Управление метками', 'Разомкнуть контур']);
     await pick(tester, 'closed', until: find.text('Контур разомкнут'));
     expect(find.text('Контур разомкнут'), findsOneWidget);
     await openMenu(tester, LandmarkType.area);

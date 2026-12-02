@@ -12,6 +12,11 @@ import '../../app/landmark_services_provider.dart';
 import '../../icons/icon_library_scanner.dart';
 import '../../l10n/app_localizations.dart';
 import '../../landmarks/models/landmark_file.dart';
+import '../../landmarks/models/shape_style.dart';
+import '../../landmarks/services/shape_defaults.dart';
+import '../../landmarks/validation/waypoint_validator.dart';
+import '../../map/drawing/shape_style_dialog.dart';
+import '../../theme/app_text_scaler.dart';
 import '../../map/coordinate_format.dart';
 import '../../map/map_crosshair.dart';
 import '../../settings/settings_service.dart';
@@ -85,6 +90,46 @@ Future<WaypointData?> showRouteDialog(BuildContext context, {IconLibraryScanner?
 Future<WaypointData?> showTrackDialog(BuildContext context) =>
     _showPointsDialog(context, 'Путь', Icons.polyline_sharp, null, properties: trackProperties, showIcon: false);
 
+Future<WaypointData?> showShapePropertiesDialog(
+  BuildContext context,
+  LandmarkType type, {
+  LandmarkObject? existing,
+  ValueChanged<double>? onRadius,
+  Future<bool> Function(WaypointData)? onSubmit,
+}) async {
+  final defaults = await ShapeDefaultsStore.load();
+  if (!context.mounted) return null;
+  final point = switch (existing) {
+    CircleObject(:final center) => LatLng(center.latitude, center.longitude),
+    TextObject(:final location) => LatLng(location.latitude, location.longitude),
+    _ => null,
+  };
+  return showDialog<WaypointData>(
+    context: context,
+    builder: (_) => WaypointDialog(
+      title: switch (type) {
+        LandmarkType.area => 'Область',
+        LandmarkType.circle => 'Круг',
+        _ => 'Текст',
+      },
+      titleIcon: switch (type) {
+        LandmarkType.area => Icons.pentagon_outlined,
+        LandmarkType.circle => Icons.circle_outlined,
+        _ => Icons.title,
+      },
+      showCoordinates: type == LandmarkType.text,
+      showIcon: false,
+      properties: type == LandmarkType.text ? shapeTextProperties : trackProperties,
+      fixedPoint: point,
+      shapeType: type,
+      existingShape: existing,
+      shapeDefaults: defaults,
+      onShapeRadius: onRadius,
+      onShapeSubmit: onSubmit,
+    ),
+  );
+}
+
 Future<WaypointData?> _showPointsDialog(
   BuildContext context,
   String title,
@@ -122,12 +167,22 @@ class WaypointDialog extends ConsumerStatefulWidget {
     this.properties = waypointProperties,
     this.showIcon = true,
     this.existingMediaPoint,
+    this.shapeType,
+    this.existingShape,
+    this.shapeDefaults = const ShapeDefaults(),
+    this.onShapeRadius,
+    this.onShapeSubmit,
   });
 
   /// The flag button (the icon); a path has none.
   final bool showIcon;
 
   final WaypointObject? existingMediaPoint;
+  final LandmarkType? shapeType;
+  final LandmarkObject? existingShape;
+  final ShapeDefaults shapeDefaults;
+  final ValueChanged<double>? onShapeRadius;
+  final Future<bool> Function(WaypointData)? onShapeSubmit;
 
   final IconLibraryScanner? iconScanner;
   final String pointLabel;
@@ -147,6 +202,21 @@ class WaypointDialog extends ConsumerStatefulWidget {
 
 class _WaypointDialogState extends ConsumerState<WaypointDialog> {
   final _name = TextEditingController();
+  final _radius = TextEditingController();
+  late bool _kilometres = widget.shapeDefaults.kilometres;
+  late ShapeStyle _shapeStyle = widget.existingShape == null
+      ? widget.shapeDefaults.style
+      : ShapeStyle.fromMetadata(widget.existingShape!.userMetadata);
+  bool get _shape => widget.shapeType != null;
+  bool _shapeSaving = false;
+  double? get _radiusMeters {
+    final value = double.tryParse(_radius.text.trim().replaceAll(',', '.'));
+    final meters = value == null ? null : value * (_kilometres ? 1000 : 1);
+    return meters != null && meters.isFinite && meters > 0 && meters <= WaypointValidator.maxRadiusMeters
+        ? meters
+        : null;
+  }
+
   final _course = TextEditingController();
   Uint8List? _photo;
   Uint8List? _audio;
@@ -182,7 +252,7 @@ class _WaypointDialogState extends ConsumerState<WaypointDialog> {
   @override
   void initState() {
     super.initState();
-    if (widget.existingMediaPoint case final point?) {
+    if ((widget.existingMediaPoint ?? widget.existingShape) case final point?) {
       final metadata = point.userMetadata;
       _name.text = metadata.name ?? '';
       _type = metadata.kind ?? defaultWaypointType;
@@ -212,6 +282,17 @@ class _WaypointDialogState extends ConsumerState<WaypointDialog> {
       _photo = metadata.waypointPhoto;
       _audio = metadata.waypointAudio;
     }
+    if (widget.existingShape case TextObject(:final text)) _name.text = text;
+    if (widget.shapeType == LandmarkType.circle) {
+      final radius = switch (widget.existingShape) {
+        CircleObject(:final radiusMeters) => radiusMeters,
+        _ => widget.shapeDefaults.radiusMeters,
+      };
+      _radius.text = _radiusText(radius / (_kilometres ? 1000 : 1));
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (mounted) widget.onShapeRadius?.call(radius);
+      });
+    }
     // Leaving the field with something that isn't a colour puts the colour back.
     _hexFocus.addListener(() {
       if (!_hexFocus.hasFocus) _restoreHex();
@@ -239,6 +320,7 @@ class _WaypointDialogState extends ConsumerState<WaypointDialog> {
   @override
   void dispose() {
     _name.dispose();
+    _radius.dispose();
     _course.dispose();
     _iconLabel.dispose();
     _hex.dispose();
@@ -306,6 +388,16 @@ class _WaypointDialogState extends ConsumerState<WaypointDialog> {
   }
 
   Future<void> _pickType() async {
+    if (_shape) {
+      final selected = await showShapeStyleDialog(
+        context,
+        _shapeStyle,
+        color: _effectiveColor,
+        text: widget.shapeType == LandmarkType.text,
+      );
+      if (mounted && selected != null) setState(() => _shapeStyle = selected);
+      return;
+    }
     final type = await showDialog<String>(
       context: context,
       builder: (context) => SimpleDialog(
@@ -340,7 +432,9 @@ class _WaypointDialogState extends ConsumerState<WaypointDialog> {
   }
 
   Future<void> _onMoreProperties() async {
-    final selected = await showMorePropertiesSheet(context, properties: widget.properties);
+    final selected = _shape
+        ? await showShapeMoreProperties(context, widget.properties)
+        : await showMorePropertiesSheet(context, properties: widget.properties);
     if (selected == null || !mounted) return;
     switch (selected) {
       case WaypointPropertyType.icon:
@@ -527,7 +621,11 @@ class _WaypointDialogState extends ConsumerState<WaypointDialog> {
                             precision: ref.read(settingsServiceProvider).value.display.coordinatePrecision,
                           )
                         : _coordsTitle,
-                    style: const TextStyle(fontSize: 16, color: _textColor),
+                    style: TextStyle(
+                      fontSize: _shape ? 18 / AppTextScaler.factor : 16,
+                      color: _textColor,
+                      height: _shape ? 1.33 : null,
+                    ),
                   ),
                 ),
                 AnimatedRotation(
@@ -601,7 +699,14 @@ class _WaypointDialogState extends ConsumerState<WaypointDialog> {
                 const Icon(Icons.bookmark_sharp, size: 20, color: _iconColor),
                 const SizedBox(width: 12),
                 Expanded(
-                  child: Text(selected.title, style: const TextStyle(fontSize: 16, color: _textColor)),
+                  child: Text(
+                    selected.title,
+                    style: TextStyle(
+                      fontSize: _shape ? 18 / AppTextScaler.factor : 16,
+                      color: _textColor,
+                      height: _shape ? 1.33 : null,
+                    ),
+                  ),
                 ),
                 AnimatedRotation(
                   key: const Key('waypoint_dialog_group_chevron'),
@@ -822,37 +927,308 @@ class _WaypointDialogState extends ConsumerState<WaypointDialog> {
     );
   }
 
-  void _ok() {
+  Future<void> _ok() async {
+    if (_shapeSaving) return;
+    if (widget.shapeType == LandmarkType.circle && _radiusMeters == null) return;
     final text = _course.text.trim().replaceAll(',', '.');
     final course = double.tryParse(text);
     if (_courseVisible && text.isNotEmpty && (course == null || !course.isFinite || course < 0 || course >= 360)) {
       setState(() => _courseError = _labels.waypointInvalidCourse);
       return;
     }
-    Navigator.of(context).pop(
-      WaypointData(
-        name: _name.text.trim(),
-        point: _enteredPoint,
-        groupId: _groupId,
-        iconId: _icon?.fileName,
-        markerIconId: _icon == null || _icon!.isFile ? null : _icon!.id,
-        iconLabel: _icon == null ? null : _iconLabel.text.trim(),
-        colorValue: _colorValue,
-        type: _type,
-        // «Описание» is the waypoint's note on the server.
-        note: _descriptionVisible ? _description.text.trim() : '',
-        comment: _commentVisible ? _comment.text.trim() : null,
-        website: _websiteVisible ? _website.text.trim() : null,
-        keywords: _keywordsVisible ? _keywords.text.trim() : null,
-        photo: _photo,
-        audio: _audio,
-        course: course,
+    final data = WaypointData(
+      name: _name.text.trim(),
+      point: _enteredPoint,
+      groupId: _groupId,
+      iconId: _icon?.fileName,
+      markerIconId: _icon == null || _icon!.isFile ? null : _icon!.id,
+      iconLabel: _icon == null ? null : _iconLabel.text.trim(),
+      colorValue: _colorValue,
+      type: _type,
+      // «Описание» is the waypoint's note on the server.
+      note: _descriptionVisible ? _description.text.trim() : '',
+      comment: _commentVisible ? _comment.text.trim() : null,
+      website: _websiteVisible ? _website.text.trim() : null,
+      keywords: _keywordsVisible ? _keywords.text.trim() : null,
+      photo: _photo,
+      audio: _audio,
+      course: course,
+      radiusMeters: widget.shapeType == LandmarkType.circle ? _radiusMeters : null,
+      radiusInKilometres: _kilometres,
+      shapeStyle: _shape ? _shapeStyle : null,
+    );
+    if (widget.onShapeSubmit case final submit?) {
+      setState(() => _shapeSaving = true);
+      var saved = false;
+      try {
+        saved = await submit(data);
+      } on Exception catch (error) {
+        if (mounted) {
+          ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('Не удалось сохранить: $error')));
+        }
+      }
+      if (!mounted) return;
+      setState(() => _shapeSaving = false);
+      if (!saved) return;
+    }
+    if (mounted) Navigator.of(context).pop(data);
+  }
+
+  static String _radiusText(double value) => value == value.roundToDouble() ? '${value.toInt()}' : '$value';
+
+  Future<void> _pickRadiusUnit() async {
+    final selected = await showDialog<bool>(
+      context: context,
+      builder: (context) => Dialog(
+        backgroundColor: Colors.white,
+        surfaceTintColor: Colors.transparent,
+        constraints: BoxConstraints(maxWidth: MediaQuery.sizeOf(context).shortestSide * .85625),
+        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(2)),
+        child: SizedBox(
+          width: double.maxFinite,
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              for (final km in [false, true])
+                ListTile(
+                  key: Key(km ? 'circle_unit_km' : 'circle_unit_m'),
+                  title: Text(km ? 'км' : 'м', style: const TextStyle(fontSize: 18 / AppTextScaler.factor)),
+                  onTap: () => Navigator.pop(context, km),
+                ),
+              Align(
+                alignment: Alignment.centerRight,
+                child: TextButton(onPressed: () => Navigator.pop(context), child: const Text('ОТМЕНА')),
+              ),
+            ],
+          ),
+        ),
       ),
+    );
+    if (!mounted || selected == null) return;
+    final meters = _radiusMeters;
+    setState(() {
+      _kilometres = selected;
+      if (meters != null) _radius.text = _radiusText(meters / (_kilometres ? 1000 : 1));
+    });
+  }
+
+  Widget _shapeAction(String key, Widget child, VoidCallback onTap) => Material(
+    color: const Color(0xFFD8D8D8),
+    borderRadius: BorderRadius.circular(2),
+    child: InkWell(
+      key: Key(key),
+      onTap: onTap,
+      child: SizedBox(height: 40, child: Center(child: child)),
+    ),
+  );
+
+  Widget _buildShapeDialog(BuildContext context) {
+    final size = MediaQuery.sizeOf(context);
+    final width = size.shortestSide * .85625;
+    final circle = widget.shapeType == LandmarkType.circle;
+    final text = widget.shapeType == LandmarkType.text;
+    const bodyStyle = TextStyle(fontSize: 18 / AppTextScaler.factor, color: _textColor, letterSpacing: 0);
+    const labelStyle = TextStyle(fontSize: 14 / AppTextScaler.factor, color: _accent, letterSpacing: 0);
+    const border = UnderlineInputBorder(borderSide: BorderSide(color: _accent, width: 1.5));
+    return AlertDialog(
+      key: Key('${widget.shapeType!.name}_dialog'),
+      insetPadding: EdgeInsets.symmetric(horizontal: (size.width - width) / 2, vertical: 16),
+      backgroundColor: Colors.white,
+      surfaceTintColor: Colors.transparent,
+      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(2)),
+      contentPadding: const EdgeInsets.fromLTRB(14, 18, 14, 0),
+      actionsPadding: const EdgeInsets.fromLTRB(12, 0, 12, 4),
+      scrollable: true,
+      content: SizedBox(
+        width: double.maxFinite,
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            Padding(
+              padding: const EdgeInsets.only(left: 10, bottom: 20),
+              child: Row(
+                children: [
+                  Icon(widget.titleIcon, size: 28, color: _iconColor),
+                  const SizedBox(width: 12),
+                  Expanded(
+                    child: Text(
+                      widget.title,
+                      style: const TextStyle(fontSize: 20 / AppTextScaler.factor, color: _textColor, letterSpacing: 0),
+                    ),
+                  ),
+                ],
+              ),
+            ),
+            Text(circle ? 'Расстояние' : 'Имя', style: labelStyle),
+            if (circle)
+              Row(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Expanded(
+                    child: TextField(
+                      key: const Key('circle_radius_field'),
+                      controller: _radius,
+                      style: bodyStyle,
+                      keyboardType: const TextInputType.numberWithOptions(decimal: true),
+                      decoration: InputDecoration(
+                        enabledBorder: border,
+                        focusedBorder: border,
+                        contentPadding: const EdgeInsets.symmetric(vertical: 8),
+                        errorText: _radiusMeters == null ? 'Введите положительное расстояние до 20 000 км' : null,
+                      ),
+                      onChanged: (_) {
+                        setState(() {});
+                        if (_radiusMeters case final radius?) widget.onShapeRadius?.call(radius);
+                      },
+                    ),
+                  ),
+                  TextButton(
+                    key: const Key('circle_radius_unit'),
+                    onPressed: _pickRadiusUnit,
+                    style: TextButton.styleFrom(minimumSize: const Size(60, 44), foregroundColor: _accent),
+                    child: Text(_kilometres ? 'КМ' : 'М', style: bodyStyle),
+                  ),
+                ],
+              )
+            else
+              TextField(
+                key: Key(text ? 'text_field' : 'waypoint_dialog_name_field'),
+                controller: _name,
+                autofocus: true,
+                style: bodyStyle,
+                maxLength: widget.existingShape is TextObject ? WaypointValidator.maxTextLength : WaypointValidator.maxNameLength,
+                cursorColor: _accent,
+                onChanged: (_) => setState(() {}),
+                decoration: const InputDecoration(
+                  hintText: 'Необязательно',
+                  counterText: '',
+                  enabledBorder: border,
+                  focusedBorder: border,
+                  contentPadding: EdgeInsets.symmetric(vertical: 8),
+                ),
+              ),
+            SizedBox(height: circle ? 6 : 20),
+            if (text) ...[_coordsSection(), const SizedBox(height: 14)],
+            if (widget.existingShape == null) _groupSection(),
+            if (text) ...[
+              const SizedBox(height: 14),
+              const Text(
+                'Стиль',
+                style: TextStyle(fontSize: 14 / AppTextScaler.factor, color: Color(0xFF757575)),
+              ),
+              InkWell(
+                key: const Key('shape_text_style'),
+                onTap: _pickType,
+                child: SizedBox(
+                  height: 48,
+                  child: Row(
+                    mainAxisAlignment: switch (_shapeStyle.placement) {
+                      TextPlacement.right => MainAxisAlignment.start,
+                      TextPlacement.left => MainAxisAlignment.end,
+                      _ => MainAxisAlignment.center,
+                    },
+                    children: [
+                      if (_shapeStyle.showsPoint) ...[const Icon(Icons.circle, size: 12), const SizedBox(width: 8)],
+                      if (_shapeStyle.showsName)
+                        Flexible(child: Text(_name.text.trim().isEmpty ? 'ИМЯ' : _name.text.trim(), style: bodyStyle)),
+                    ],
+                  ),
+                ),
+              ),
+            ],
+            const SizedBox(height: 22),
+            if (_colorValue case final color?) ...[_colorRow(Color(color)), const SizedBox(height: 16)],
+            if (_commentVisible) ...[_commentField(), const SizedBox(height: 16)],
+            if (_websiteVisible) ...[
+              _lineField('Сайт', const Key('waypoint_dialog_website'), _website, _websiteFocus, hint: 'https://'),
+              const SizedBox(height: 16),
+            ],
+            if (_keywordsVisible) ...[
+              _lineField('Ключевые слова', const Key('waypoint_dialog_keywords'), _keywords, _keywordsFocus),
+              const SizedBox(height: 16),
+            ],
+            if (_descriptionVisible) ...[_descriptionField(), const SizedBox(height: 16)],
+            SizedBox(
+              height: 48,
+              child: Row(
+                children: [
+                  if (_colorValue == null)
+                    SizedBox(
+                      width: 48,
+                      child: Padding(
+                        padding: const EdgeInsets.all(4),
+                        child: _shapeAction(
+                          'waypoint_dialog_color',
+                          const Icon(Icons.palette, color: _iconColor),
+                          _pickColor,
+                        ),
+                      ),
+                    ),
+                  if (!_commentVisible)
+                    SizedBox(
+                      width: 48,
+                      child: Padding(
+                        padding: const EdgeInsets.all(4),
+                        child: _shapeAction(
+                          'waypoint_dialog_note',
+                          const Icon(Icons.edit_note, color: _iconColor),
+                          () => _show(() => _commentVisible = true, _commentFocus),
+                        ),
+                      ),
+                    ),
+                  Expanded(
+                    child: Padding(
+                      padding: const EdgeInsets.all(4),
+                      child: _shapeAction(
+                        'waypoint_dialog_more',
+                        const Text(
+                          'ЕЩЁ…',
+                          style: TextStyle(fontSize: 16 / AppTextScaler.factor, color: _textColor),
+                        ),
+                        _onMoreProperties,
+                      ),
+                    ),
+                  ),
+                ],
+              ),
+            ),
+            const SizedBox(height: 18),
+          ],
+        ),
+      ),
+      actions: [
+        TextButton(
+          key: const Key('waypoint_dialog_cancel'),
+          onPressed: _shapeSaving ? null : () => Navigator.pop(context),
+          style: TextButton.styleFrom(foregroundColor: _accent, minimumSize: const Size(64, 54)),
+          child: const Text('ОТМЕНА', style: TextStyle(fontSize: 14 / AppTextScaler.factor)),
+        ),
+        TextButton(
+          key: Key(
+            circle
+                ? 'circle_ok'
+                : text
+                ? 'text_ok'
+                : 'waypoint_dialog_ok',
+          ),
+          onPressed: _shapeSaving || circle && _radiusMeters == null ? null : _ok,
+          style: TextButton.styleFrom(foregroundColor: _accent, minimumSize: const Size(64, 54)),
+          child: const Text('ОК', style: TextStyle(fontSize: 14 / AppTextScaler.factor)),
+        ),
+      ],
     );
   }
 
   @override
   Widget build(BuildContext context) {
+    if (_shape) {
+      return PopScope(
+        canPop: !_shapeSaving,
+        child: AbsorbPointer(absorbing: _shapeSaving, child: _buildShapeDialog(context)),
+      );
+    }
     final width = MediaQuery.sizeOf(context).width;
     const buttonStyle = TextStyle(fontWeight: FontWeight.w600, letterSpacing: 0.5);
     return AlertDialog(

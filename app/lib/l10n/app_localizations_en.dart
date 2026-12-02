@@ -927,4 +927,145 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get apexInboxAlreadyImported => 'Already imported';
+
+  @override
+  String get apexSendTitle => 'Send via Apex';
+
+  @override
+  String get apexSendLogin => 'Sign in with Apex';
+
+  @override
+  String get apexSendProject => 'Personal project';
+
+  @override
+  String get apexSendAction => 'Send';
+
+  @override
+  String get apexSendRetry => 'Retry';
+
+  @override
+  String get apexSendQueued => 'Queued by Apex';
+
+  @override
+  String get apexSendQueuedHint =>
+      'On the other device, open Sign in → Received Apex files and import the file.';
+
+  @override
+  String get apexSendInProgress => 'Sending…';
+
+  @override
+  String get apexSendChecking => 'Checking file and session…';
+
+  @override
+  String get apexSendClose => 'Close';
+
+  @override
+  String apexSendFileSize(int bytes) {
+    return '$bytes bytes';
+  }
+
+  @override
+  String get apexSendFileTooLarge =>
+      'The file exceeds 1 MiB. Reduce its size and export again.';
+
+  @override
+  String get apexSendInvalidName =>
+      'Apex accepts KML, KMZ, GPX and LDK. Use a file name up to 120 characters without special symbols.';
+
+  @override
+  String get apexSendFileUnavailable =>
+      'Cannot read the file. Export again or choose another save location.';
+
+  @override
+  String get apexSendSessionExpired =>
+      'Your session expired. Sign in with Apex and retry. The selected file is retained.';
+
+  @override
+  String get apexSendAccountChanged =>
+      'The account changed. Select a personal project again.';
+
+  @override
+  String get apexSendProjectUnavailable =>
+      'The project is no longer available. Refresh the project list.';
+
+  @override
+  String get apexSendNotConfigured =>
+      'Sending via Apex is not configured in this build.';
+
+  @override
+  String get apexSendTransportFailed =>
+      'Could not send the file. Check your connection and tap Retry.';
+
+  @override
+  String get apexSendInvalidAcknowledgement =>
+      'Apex did not confirm the file was queued. You can retry.';
+
+  @override
+  String get apexSendCertificateFailed =>
+      'Cannot verify the Apex certificate. Contact the server administrator.';
+
+  @override
+  String get apexSendSignInCancelled =>
+      'Sign-in was not completed. The selected file is retained.';
+
+  @override
+  String get mapToolsTitle => 'Tools';
+
+  @override
+  String get mapToolsCoordinatesSection => 'SCREEN CENTER COORDINATES';
+
+  @override
+  String get mapToolSearch => 'Search on map';
+
+  @override
+  String get mapToolSearchDescription =>
+      'Search for names, coordinates and more.';
+
+  @override
+  String get mapToolNameSearch => 'Search by name';
+
+  @override
+  String get mapToolProjectLocation => 'Project a location';
+
+  @override
+  String get mapToolAutoRouting => 'Auto-routing';
+
+  @override
+  String get mapToolAutoRoutingDescription =>
+      'Automatically plan a route along roads on the map.';
+
+  @override
+  String get mapToolFastRouting => 'Quick routing';
+
+  @override
+  String get mapToolMeasure => 'Measure';
+
+  @override
+  String get mapToolMeasureDescription =>
+      'Measure distance and bearing between points.';
+
+  @override
+  String get mapToolSlope => 'Slope';
+
+  @override
+  String get mapToolSlopeDescription => 'Calculate slopes between points.';
+
+  @override
+  String get mapToolProximityAlert => 'Proximity alert';
+
+  @override
+  String get mapToolProximityAlertDescription =>
+      'Receive sound notifications when approaching this location.';
+
+  @override
+  String get mapToolInfo => 'Information';
+
+  @override
+  String get mapToolOpenWith => 'Open with';
+
+  @override
+  String get mapToolShare => 'Share';
+
+  @override
+  String get mapToolCopy => 'Copy';
 }

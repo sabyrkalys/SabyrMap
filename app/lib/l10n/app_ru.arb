@@ -166,7 +166,13 @@
   "trackMinimum": "Мин.",
   "trackMaximum": "Макс.",
   "trackPause": "Остановка · {minutes} мин",
-  "@trackPause": {"placeholders": {"minutes": {"type": "int"}}},
+  "@trackPause": {
+    "placeholders": {
+      "minutes": {
+        "type": "int"
+      }
+    }
+  },
   "markerOutlines": "Контуры меток",
   "markerOutlinesDescription": "Очертить контуры меток, отображаемых на карте.",
   "markerShadows": "Тени от меток",
@@ -298,5 +304,53 @@
   "apexInboxSessionError": "Войдите в ту же учётную запись Apex.",
   "apexInboxImport": "Импортировать",
   "apexInboxImported": "Импортирован",
-  "apexInboxAlreadyImported": "Уже импортирован"
+  "apexInboxAlreadyImported": "Уже импортирован",
+  "apexSendTitle": "Отправить через Apex",
+  "apexSendLogin": "Войти через Apex",
+  "apexSendProject": "Личный проект",
+  "apexSendAction": "Отправить",
+  "apexSendRetry": "Повторить",
+  "apexSendQueued": "Принят в очередь Apex",
+  "apexSendQueuedHint": "На втором устройстве откройте «Авторизация → Полученные файлы Apex» и импортируйте файл.",
+  "apexSendInProgress": "Отправляется…",
+  "apexSendChecking": "Проверка файла и входа…",
+  "apexSendClose": "Закрыть",
+  "apexSendFileSize": "{bytes} Б",
+  "apexSendFileTooLarge": "Файл больше 1 МиБ. Уменьшите его и повторите экспорт.",
+  "apexSendInvalidName": "Apex принимает KML, KMZ, GPX и LDK. Имя файла — до 120 символов, без специальных знаков.",
+  "apexSendFileUnavailable": "Не удалось прочитать файл. Повторите экспорт или выберите другое место сохранения.",
+  "apexSendSessionExpired": "Вход истёк. Войдите через Apex и повторите отправку. Выбранный файл сохранён.",
+  "apexSendAccountChanged": "Учётная запись изменилась. Выберите личный проект заново.",
+  "apexSendProjectUnavailable": "Проект больше недоступен. Обновите список проектов.",
+  "apexSendNotConfigured": "Отправка через Apex не настроена в этой сборке приложения.",
+  "apexSendTransportFailed": "Не удалось отправить файл. Проверьте соединение и нажмите «Повторить».",
+  "apexSendInvalidAcknowledgement": "Apex не подтвердил постановку файла в очередь. Можно повторить отправку.",
+  "apexSendCertificateFailed": "Не удалось проверить сертификат Apex. Обратитесь к администратору сервера.",
+  "apexSendSignInCancelled": "Вход не выполнен. Выбранный файл сохранён.",
+  "@apexSendFileSize": {
+    "placeholders": {
+      "bytes": {
+        "type": "int"
+      }
+    }
+  },
+  "mapToolsTitle": "Инструменты",
+  "mapToolsCoordinatesSection": "КООРДИНАТЫ ЦЕНТРА ЭКРАНА",
+  "mapToolSearch": "Поиск на карте",
+  "mapToolSearchDescription": "Искать названия, координаты и прочее.",
+  "mapToolNameSearch": "Поиск по имени",
+  "mapToolProjectLocation": "Спроектировать местоположение",
+  "mapToolAutoRouting": "Автомаршрутизация",
+  "mapToolAutoRoutingDescription": "Проложить маршрут по дорогам на карте в автоматическом режиме.",
+  "mapToolFastRouting": "Быстрая маршрутизация",
+  "mapToolMeasure": "Измерение",
+  "mapToolMeasureDescription": "Измерить расстояние и азимут между точками.",
+  "mapToolSlope": "Уклон",
+  "mapToolSlopeDescription": "Рассчитать уклоны между точками.",
+  "mapToolProximityAlert": "Оповещение о сближении",
+  "mapToolProximityAlertDescription": "Получать звуковые уведомления о приближении к этому месту.",
+  "mapToolInfo": "Информация",
+  "mapToolOpenWith": "Открыть с помощью",
+  "mapToolShare": "Поделиться",
+  "mapToolCopy": "Копировать"
 }

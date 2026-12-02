@@ -1,4 +1,5 @@
 import 'dart:io';
+import 'dart:typed_data';
 
 import 'package:file_picker/file_picker.dart';
 import 'package:flutter/services.dart';
@@ -7,10 +8,33 @@ import 'package:path/path.dart' as p;
 import 'share_service.dart';
 import 'share_target.dart';
 
+class ExportFileTooLargeException implements Exception {}
+
 class LandmarkDocuments extends ShareService {
   const LandmarkDocuments();
 
   static const _channel = MethodChannel('sabyrmap/landmark_documents');
+
+  /// Read the published document, including a SAF destination without a path.
+  static Future<Uint8List> readExport(String path, {String? contentUri, required int maxBytes}) async {
+    if (contentUri != null) {
+      try {
+        final bytes = await _channel.invokeMethod<Uint8List>('readExport', {'uri': contentUri, 'maxBytes': maxBytes});
+        if (bytes == null) throw const FileSystemException('Export unavailable');
+        if (bytes.length > maxBytes) throw ExportFileTooLargeException();
+        return bytes;
+      } on PlatformException catch (error) {
+        if (error.code == 'export_too_large') throw ExportFileTooLargeException();
+        rethrow;
+      }
+    }
+    final builder = BytesBuilder();
+    await for (final chunk in File(path).openRead()) {
+      if (builder.length + chunk.length > maxBytes) throw ExportFileTooLargeException();
+      builder.add(chunk);
+    }
+    return builder.takeBytes();
+  }
 
   static Future<({String path, String name, bool temporary})?> pick({String? folder}) async {
     if (Platform.isAndroid) {

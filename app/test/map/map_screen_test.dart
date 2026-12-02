@@ -12,6 +12,7 @@ import 'package:app/menu/menu_toggles.dart';
 import 'package:app/settings/settings_model.dart';
 import 'package:app/settings/settings_service.dart';
 import 'package:app/settings/settings_screen.dart';
+import 'package:app/theme/app_theme.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'dart:io';
 import 'package:app/tracks/track_models.dart';
@@ -97,7 +98,7 @@ void main() {
     await tester.pumpWidget(
       ProviderScope(
         overrides: _baseOverrides(),
-        child: const MaterialApp(home: MapScreen()),
+        child: MaterialApp(theme: AppTheme.light, home: const MapScreen()),
       ),
     );
     await tester.pump();
@@ -116,7 +117,7 @@ void main() {
     await tester.pumpWidget(
       UncontrolledProviderScope(
         container: container,
-        child: const MaterialApp(home: MapScreen()),
+        child: MaterialApp(theme: AppTheme.light, home: const MapScreen()),
       ),
     );
     await tester.pump();
@@ -774,6 +775,45 @@ void main() {
     await tester.pumpAndSettle();
     expect(find.byKey(const Key('new_marker_sheet')), findsNothing);
     expect(find.byType(BottomSheet), findsNothing);
+  });
+
+  testWidgets('tools replaces the crosshair card and cancel preserves the mounted map', (tester) async {
+    await pumpMap(tester);
+    final map = tester.state(find.byType(MapLibreMap));
+    final center = screenCenter(tester);
+    await tester.tapAt(center);
+    await tester.pump(const Duration(milliseconds: 261));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Инструменты...'));
+    await tester.pumpAndSettle();
+    expect(find.byKey(const Key('crosshair_menu')), findsNothing);
+    expect(find.byKey(const Key('map_tools_sheet')), findsOneWidget);
+    expect(tester.state(find.byType(MapLibreMap)), same(map));
+    await tester.tap(find.byKey(const Key('map_tools_cancel')));
+    await tester.pumpAndSettle();
+    expect(find.byKey(const Key('map_tools_sheet')), findsNothing);
+    expect(tester.state(find.byType(MapLibreMap)), same(map));
+    expect(screenCenter(tester), center);
+  });
+
+  testWidgets('information in tools uses the existing point info workflow', (tester) async {
+    final container = await pumpMap(tester);
+    container.read(mapCrosshairProvider.notifier).set(const LatLng(47.9958, 37.81465));
+    await tester.tapAt(screenCenter(tester));
+    await tester.pump(const Duration(milliseconds: 261));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Инструменты...'));
+    await tester.pumpAndSettle();
+    await tester.scrollUntilVisible(
+      find.byKey(const Key('map_tool_info')),
+      200,
+      scrollable: find.descendant(of: find.byKey(const Key('map_tools_list')), matching: find.byType(Scrollable)),
+    );
+    await tester.tap(find.byKey(const Key('map_tool_info')));
+    await tester.pumpAndSettle();
+    expect(find.byKey(const Key('map_tools_sheet')), findsNothing);
+    expect(find.text('ИНФОРМАЦИЯ'), findsOneWidget);
+    expect(find.text('47.995800° N 37.814650° E'), findsOneWidget);
   });
 
   testWidgets('«Путевая точка» in the sheet goes on to the waypoint form (map not ready yet here)', (tester) async {

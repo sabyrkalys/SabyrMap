@@ -39,6 +39,7 @@ Future<void> openNewMarker(
     MarkerTypeIds.set => LandmarkType.set,
     MarkerTypeIds.route => LandmarkType.route,
     MarkerTypeIds.path => LandmarkType.track,
+    MarkerTypeIds.area => LandmarkType.area,
     _ => null,
   };
   if (pointsType != null) {
@@ -46,11 +47,17 @@ Future<void> openNewMarker(
     final dialog = switch (pointsType) {
       LandmarkType.set => showSetDialog(context, iconScanner: iconScanner),
       LandmarkType.track => showTrackDialog(context),
+      LandmarkType.area => showShapePropertiesDialog(context, LandmarkType.area),
       _ => showRouteDialog(context, iconScanner: iconScanner),
     };
     final data = await dialog;
     if (data == null) return;
     final services = container.read(landmarkServicesProvider);
+    if (services.editMode.state.target != null) {
+      if (!context.mounted) return;
+      await cancelDrawing(context, services);
+      if (services.editMode.state.target != null) return;
+    }
     final folders = container.read(markerGroupFoldersProvider);
     container.read(crosshairMenuOpenProvider.notifier).close();
     services.editMode.startNew(
@@ -58,15 +65,6 @@ Future<void> openNewMarker(
       folder: folderFor(folders, data.groupId) ?? folders.unsorted,
       metadata: setMetadata(data, services.index.byType(pointsType).map((i) => i.name), type: pointsType),
     );
-    onDrawingStarted?.call();
-    return;
-  }
-  final drawn = switch (type.id) {
-    MarkerTypeIds.area => LandmarkType.area,
-    _ => null,
-  };
-  if (drawn != null) {
-    startDrawing(ref, drawn);
     onDrawingStarted?.call();
     return;
   }
@@ -103,6 +101,10 @@ Future<void> showSetPointsSheet(BuildContext context, WidgetRef ref) async {
   final object = ref.read(landmarkServicesProvider).editMode.state.target?.object;
   final waypoints = switch (object) {
     SetObject(:final waypoints) || RouteObject(:final waypoints) => waypoints,
+    AreaObject(:final polygons) => [
+      for (final p in polygons)
+        for (final l in p.outline) WaypointObject(location: l),
+    ],
     _ => const <WaypointObject>[],
   };
   if (waypoints.isEmpty) return;
@@ -119,7 +121,7 @@ Future<void> showSetPointsSheet(BuildContext context, WidgetRef ref) async {
             ListTile(
               key: Key('set_point_$i'),
               leading: const Icon(Icons.location_on_sharp),
-              title: Text(w.userMetadata.name ?? 'Точка ${i + 1}'),
+              title: Text(w.userMetadata.name ?? (object is AreaObject ? 'Позиция ${i + 1}' : 'Точка ${i + 1}')),
               subtitle: Text('${w.location.latitude.toStringAsFixed(5)}, ${w.location.longitude.toStringAsFixed(5)}'),
               onTap: () {
                 Navigator.of(context).pop();
@@ -152,6 +154,7 @@ LandmarkMetadata setMetadata(
       LandmarkMetadata.descriptionKey: ?text(data.note),
       LandmarkMetadata.websiteKey: ?text(data.website),
       LandmarkMetadata.keywordsKey: ?text(data.keywords),
+      if (data.shapeStyle case final style?) LandmarkMetadata.styleKey: style.encode(),
     },
   );
 }
@@ -165,6 +168,7 @@ String nextDrawingName(LandmarkType type, Iterable<String> existingNames) {
     LandmarkType.track => 'Путь',
     LandmarkType.set => 'Набор точек',
     LandmarkType.circle => 'Круг',
+    LandmarkType.text => 'Текст',
     _ => 'Метка',
   };
   final pattern = RegExp('^${RegExp.escape(base)} (\\d+)\$');
@@ -217,7 +221,7 @@ Future<void> cancelDrawing(BuildContext context, LandmarkServices services) asyn
       context: context,
       builder: (context) => AlertDialog(
         title: const Text('Закрыть без сохранения?'),
-        content: const Text('Нарисованные точки пропадут.'),
+        content: const Text('Изменения не будут сохранены.'),
         actions: [
           TextButton(onPressed: () => Navigator.of(context).pop(false), child: const Text('Рисовать дальше')),
           TextButton(

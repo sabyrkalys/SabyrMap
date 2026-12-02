@@ -421,7 +421,7 @@ abstract final class TypeDescriptors {
       base: [
         ItemMenuEntries.details(item),
         ItemMenuEntries.display(item),
-        ItemMenuEntries.stub(item, id: 'area_tools', label: 'Инструменты области', icon: Icons.handyman_outlined),
+        ItemMenuEntries.editArea(item),
         ItemMenuEntries.share(item),
         ItemMenuEntries.export(item),
       ],
