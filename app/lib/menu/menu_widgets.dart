@@ -58,85 +58,92 @@ class _MenuPanelState extends State<MenuPanel> {
     final style = AppTextStyles.sectionHeader(context);
     return ConstrainedBox(
       constraints: const BoxConstraints(maxWidth: MenuPanel.maxWidth),
-      child: Column(
-        mainAxisSize: MainAxisSize.min,
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Flexible(
-            child: DecoratedBox(
-              decoration: BoxDecoration(
-                borderRadius: BorderRadius.circular(6),
-                boxShadow: [
-                  BoxShadow(
-                    color: Colors.black.withValues(alpha: 0.22),
-                    blurRadius: 10,
-                    offset: const Offset(0, 3),
+      child: LayoutBuilder(
+        builder: (context, constraints) {
+          final connectorW = widget.connectorWidth ?? MenuPanel.arrowWidth;
+          final maxLeft = (constraints.maxWidth - connectorW).clamp(0.0, double.infinity);
+          final connectorLeft = (widget.arrowCenterX - connectorW / 2).clamp(0.0, maxLeft);
+          final rightGap = constraints.maxWidth - (connectorLeft + connectorW);
+          final cardRadius = BorderRadius.only(
+            topLeft: const Radius.circular(6),
+            topRight: const Radius.circular(6),
+            bottomLeft: Radius.circular(connectorLeft < 6 ? 0 : 6),
+            bottomRight: Radius.circular(rightGap < 6 ? 0 : 6),
+          );
+          return Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Flexible(
+                child: DecoratedBox(
+                  decoration: BoxDecoration(
+                    borderRadius: cardRadius,
+                    boxShadow: [
+                      BoxShadow(
+                        color: Colors.black.withValues(alpha: 0.22),
+                        blurRadius: 10,
+                        offset: const Offset(0, 3),
+                      ),
+                    ],
                   ),
-                ],
-              ),
-              child: ClipRRect(
-                key: const Key('menu_panel_card'),
-                borderRadius: BorderRadius.circular(6),
-                child: BackdropFilter(
-                  filter: ImageFilter.blur(sigmaX: 10, sigmaY: 10),
-                  child: Material(
-                    color: MenuPanel.background,
-                    child: SingleChildScrollView(
-                      child: AnimatedSize(
-                        duration: const Duration(milliseconds: 200),
-                        curve: Curves.easeOut,
-                        alignment: Alignment.bottomCenter,
-                        child: Column(
-                          mainAxisSize: MainAxisSize.min,
-                          children: [
-                            _PanelHeader(title: widget.title),
-                            ...widget.items,
-                            if (hasSections && !_sectionsExpanded)
-                              InkWell(
-                                key: const Key('menu_section_ОПЦИИ'),
-                                onTap: () => setState(() => _sectionsExpanded = true),
-                                child: SizedBox(
-                                  height: _headerHeight,
-                                  child: Padding(
-                                    padding: const EdgeInsets.symmetric(horizontal: _horizontalPadding),
-                                    child: Row(
-                                      children: [
-                                        Icon(Icons.unfold_more, size: 18, color: style.color),
-                                        const SizedBox(width: 8),
-                                        Text('ОПЦИИ', style: style),
-                                      ],
+                  child: ClipRRect(
+                    key: const Key('menu_panel_card'),
+                    borderRadius: cardRadius,
+                    child: BackdropFilter(
+                      filter: ImageFilter.blur(sigmaX: 10, sigmaY: 10),
+                      child: Material(
+                        color: MenuPanel.background,
+                        child: SingleChildScrollView(
+                          child: AnimatedSize(
+                            duration: const Duration(milliseconds: 200),
+                            curve: Curves.easeOut,
+                            alignment: Alignment.bottomCenter,
+                            child: Column(
+                              mainAxisSize: MainAxisSize.min,
+                              children: [
+                                _PanelHeader(title: widget.title),
+                                ...widget.items,
+                                if (hasSections && !_sectionsExpanded)
+                                  InkWell(
+                                    key: const Key('menu_section_ОПЦИИ'),
+                                    onTap: () => setState(() => _sectionsExpanded = true),
+                                    child: SizedBox(
+                                      height: _headerHeight,
+                                      child: Padding(
+                                        padding: const EdgeInsets.symmetric(horizontal: _horizontalPadding),
+                                        child: Row(
+                                          children: [
+                                            Icon(Icons.unfold_more, size: 18, color: style.color),
+                                            const SizedBox(width: 8),
+                                            Text('ОПЦИИ', style: style),
+                                          ],
+                                        ),
+                                      ),
                                     ),
-                                  ),
-                                ),
-                              )
-                            else if (hasSections)
-                              for (final section in widget.sections) ...[
-                                const Divider(height: 1, thickness: 0.5, color: _dividerColor),
-                                MenuSection(
-                                  key: section.key,
-                                  title: section.title,
-                                  children: section.children,
-                                  initiallyExpanded: true,
-                                  referenceStyle: section.referenceStyle,
-                                  onSettings: section.onSettings,
-                                ),
+                                  )
+                                else if (hasSections)
+                                  for (final section in widget.sections) ...[
+                                    const Divider(height: 1, thickness: 0.5, color: _dividerColor),
+                                    MenuSection(
+                                      key: section.key,
+                                      title: section.title,
+                                      children: section.children,
+                                      initiallyExpanded: true,
+                                      referenceStyle: section.referenceStyle,
+                                      onSettings: section.onSettings,
+                                    ),
+                                  ],
                               ],
-                          ],
+                            ),
+                          ),
                         ),
                       ),
                     ),
                   ),
                 ),
               ),
-            ),
-          ),
-          LayoutBuilder(
-            builder: (context, constraints) {
-              final connectorW = widget.connectorWidth ?? MenuPanel.arrowWidth;
-              final maxLeft = (constraints.maxWidth - connectorW).clamp(0.0, double.infinity);
-              final left = (widget.arrowCenterX - connectorW / 2).clamp(0.0, maxLeft);
-              return Padding(
-                padding: EdgeInsets.only(left: left),
+              Padding(
+                padding: EdgeInsets.only(left: connectorLeft),
                 child: CustomPaint(
                   key: const Key('menu_panel_arrow'),
                   size: Size(connectorW, MenuPanel.arrowHeight),
@@ -145,10 +152,10 @@ class _MenuPanelState extends State<MenuPanel> {
                     widget.connectorBottomColor ?? MenuPanel.background,
                   ),
                 ),
-              );
-            },
-          ),
-        ],
+              ),
+            ],
+          );
+        },
       ),
     );
   }
@@ -437,7 +444,7 @@ class _DownArrowPainter extends CustomPainter {
 
   @override
   void paint(Canvas canvas, Size size) {
-    final rect = Offset.zero & size;
+    final rect = Rect.fromLTWH(0, -1, size.width, size.height + 2);
     final paint = Paint()
       ..shader = LinearGradient(
         begin: Alignment.topCenter,
