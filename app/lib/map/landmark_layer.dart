@@ -32,7 +32,7 @@ class LandmarkLayer {
   /// начатое на прежнем стиле, не считается подключением к новому.
   int _style = 0;
   final _registeredMediaIcons = <String, (int, int)>{};
-  static const _mediaIcons = {'waypoint_photo': 'camera', 'waypoint_audio': 'microphone'};
+  static const String defaultPhotoColor = '#000000';
   (MarkerSize, bool, bool)? _appliedAppearance;
 
   /// Пути меток по id объектов из последнего [update].
@@ -413,17 +413,34 @@ class LandmarkLayer {
     final style = _style;
     final mediaImages = <String, String>{};
     final pixels = (22 * devicePixelRatio).round().clamp(22, 128);
-    for (final entry in _mediaIcons.entries) {
-      if (!features.any((feature) => (feature['properties'] as Map)[entry.key] == true)) continue;
-      final asset = entry.value;
-      final sprite = 'landmark-media-$asset';
+    if (features.any((feature) => (feature['properties'] as Map)['waypoint_audio'] == true)) {
+      const asset = 'microphone';
+      const sprite = 'landmark-media-$asset';
       if (_registeredMediaIcons[asset] != (style, pixels)) {
         final png = await renderMediaMarkerBytes(asset, pixels);
         if (style != _style) return;
         await _controller.addImage(sprite, png);
         _registeredMediaIcons[asset] = (style, pixels);
       }
-      mediaImages[entry.key] = sprite;
+      mediaImages['waypoint_audio'] = sprite;
+    }
+    final photoImages = <String, String>{};
+    for (final f in features) {
+      final props = f['properties'] as Map<String, dynamic>;
+      if (props['role'] != FeatureRole.point.name || props['user_icon'] != null || props['waypoint_photo'] != true) {
+        continue;
+      }
+      final (color, _) = paintStyle(props, display.markerColorArgb);
+      if (photoImages.containsKey(color)) continue;
+      final key = 'camera|$color';
+      final sprite = 'landmark-media-camera-$color';
+      if (_registeredMediaIcons[key] != (style, pixels)) {
+        final png = await renderMediaMarkerBytes('camera', pixels, colorHex: color);
+        if (style != _style) return;
+        await _controller.addImage(sprite, png);
+        _registeredMediaIcons[key] = (style, pixels);
+      }
+      photoImages[color] = sprite;
     }
     final images = <String, String?>{};
     for (final f in features) {
@@ -438,7 +455,7 @@ class LandmarkLayer {
     final prepared = prepare(
       features,
       (icon, color) => images['$icon|$color'],
-      photoIconImage: mediaImages['waypoint_photo'],
+      photoIconImageForColor: (color) => photoImages[color],
       audioIconImage: mediaImages['waypoint_audio'],
       markerColorArgb: display.markerColorArgb,
       trackTimeBounds: display.trackTimeBounds,
@@ -539,6 +556,7 @@ class LandmarkLayer {
     List<Map<String, dynamic>> features,
     String? Function(String fileName, String colorHex) iconImage, {
     String? photoIconImage,
+    String? Function(String colorHex)? photoIconImageForColor,
     String? audioIconImage,
     int markerColorArgb = DisplaySettings.defaultMarkerColorArgb,
     bool trackTimeBounds = true,
@@ -557,9 +575,12 @@ class LandmarkLayer {
       final text = _trackAnnotationText(props, units, labels);
       final icon = props['user_icon'] as String?;
       final customImage = icon != null && role == FeatureRole.point.name ? iconImage(icon, color) : null;
+      final photoImage = props['waypoint_photo'] == true
+          ? (photoIconImageForColor?.call(color) ?? photoIconImage)
+          : null;
       final image =
           customImage ??
-          (props['waypoint_photo'] == true ? photoIconImage : null) ??
+          photoImage ??
           (props['waypoint_audio'] == true ? audioIconImage : null);
       out.add({
         ...f,
@@ -594,6 +615,7 @@ class LandmarkLayer {
     if (props['role'] == FeatureRole.label.name) return (defaultLabelColor, 1);
     if (props['role'] == FeatureRole.point.name) {
       if (waypointCategoryColor(props['kind'] as String?) case final color?) return (color, 1);
+      if (props['waypoint_photo'] == true) return (defaultPhotoColor, 1);
     }
     final rgb = (markerColorArgb & 0xFFFFFF).toRadixString(16).padLeft(6, '0').toUpperCase();
     return ('#$rgb', (markerColorArgb >>> 24) / 255);

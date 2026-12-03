@@ -104,7 +104,7 @@ class _WaypointFormSheetState extends State<WaypointFormSheet> {
   @override
   Widget build(BuildContext context) {
     final isEditing = widget.existing != null;
-    return Padding(
+    return SingleChildScrollView(
       padding: EdgeInsets.only(
         left: 16,
         right: 16,

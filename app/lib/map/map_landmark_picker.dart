@@ -172,84 +172,106 @@ class _LandmarkPickerState extends State<_LandmarkPicker> {
       ...widget.setWaypoints.keys,
     ];
     final hasMultiple = widget.groups.length > 1 || widget.setWaypoints.isNotEmpty;
+    final cards = <Widget>[
+      for (final (parent, children) in widget.groups)
+        if (parent == null)
+          for (final item in children)
+            if (widget.setWaypoints[item.path] case final setChildren? when setChildren.isNotEmpty)
+              _card(Column(mainAxisSize: MainAxisSize.min, children: _setGroupRows(item, setChildren, colors)))
+            else
+              _card(_row(item))
+        else if (widget.count == 1 &&
+            (widget.photos.containsKey(children.single.path) || widget.recordings.contains(children.single.path)))
+          _card(_row(children.single, parent: parent))
+        else
+          _card(
+            Column(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                ListTile(
+                  key: ValueKey('map_landmark_group_${parent.path}'),
+                  dense: true,
+                  leading: Icon(
+                    ItemRow.iconFor(parent.type),
+                    color: parent.colorValue == null ? colors.primary : Color(parent.colorValue!),
+                  ),
+                  title: Text(parent.name, maxLines: 2, overflow: TextOverflow.ellipsis),
+                  trailing: widget.groups.length == 1
+                      ? null
+                      : _expanded.contains(parent.path)
+                      ? const Icon(Icons.expand_less)
+                      : Text('${children.length}  ⌄'),
+                  onTap: widget.groups.length == 1
+                      ? () => _pick(parent)
+                      : () => setState(() {
+                          if (!_expanded.remove(parent.path)) _expanded.add(parent.path);
+                        }),
+                ),
+                if (_expanded.contains(parent.path))
+                  for (final item in children) _row(item, parent: parent),
+              ],
+            ),
+          ),
+      if (hasMultiple && expandablePaths.isNotEmpty)
+        _card(
+          InkWell(
+            key: const Key('map_landmark_picker_expand_all'),
+            onTap: () {
+              if (_expanded.isNotEmpty) {
+                Navigator.of(context).pop();
+              } else {
+                setState(() => _expanded.addAll(expandablePaths));
+              }
+            },
+            child: Padding(
+              padding: const EdgeInsets.symmetric(vertical: 10),
+              child: Row(
+                mainAxisAlignment: MainAxisAlignment.center,
+                children: _expanded.isNotEmpty
+                    ? [
+                        Icon(Icons.close, size: 16, color: colors.onSurfaceVariant),
+                        const SizedBox(width: 6),
+                        Text(
+                          'Закрыть',
+                          style: TextStyle(fontSize: 13, fontStyle: FontStyle.italic, color: colors.onSurfaceVariant),
+                        ),
+                      ]
+                    : [
+                        Icon(Icons.expand_more, size: 18, color: colors.onSurfaceVariant),
+                        const SizedBox(width: 6),
+                        Text(
+                          '${widget.count} элем.',
+                          style: TextStyle(fontSize: 13, fontStyle: FontStyle.italic, color: colors.onSurfaceVariant),
+                        ),
+                        const SizedBox(width: 6),
+                        Icon(Icons.expand_more, size: 18, color: colors.onSurfaceVariant),
+                      ],
+              ),
+            ),
+          ),
+        ),
+    ];
     return Material(
       key: const Key('map_landmark_picker'),
-      color: colors.surface,
-      elevation: 5,
-      borderRadius: BorderRadius.circular(12),
-      clipBehavior: Clip.antiAlias,
-      child: ListView(
+      type: MaterialType.transparency,
+      child: ListView.separated(
         padding: EdgeInsets.zero,
         primary: false,
         shrinkWrap: true,
-        children: [
-          for (final (parent, children) in widget.groups)
-            if (parent == null)
-              for (final item in children)
-                if (widget.setWaypoints[item.path] case final setChildren? when setChildren.isNotEmpty)
-                  ..._setGroupRows(item, setChildren, colors)
-                else
-                  _row(item)
-            else if (widget.count == 1 &&
-                (widget.photos.containsKey(children.single.path) || widget.recordings.contains(children.single.path)))
-              _row(children.single, parent: parent)
-            else ...[
-              ListTile(
-                key: ValueKey('map_landmark_group_${parent.path}'),
-                dense: true,
-                leading: Icon(
-                  ItemRow.iconFor(parent.type),
-                  color: parent.colorValue == null ? colors.primary : Color(parent.colorValue!),
-                ),
-                title: Text(parent.name, maxLines: 2, overflow: TextOverflow.ellipsis),
-                trailing: widget.groups.length == 1
-                    ? null
-                    : _expanded.contains(parent.path)
-                    ? const Icon(Icons.expand_less)
-                    : Text('${children.length}  ⌄'),
-                onTap: widget.groups.length == 1
-                    ? () => _pick(parent)
-                    : () => setState(() {
-                        if (!_expanded.remove(parent.path)) _expanded.add(parent.path);
-                      }),
-              ),
-              if (_expanded.contains(parent.path)) ...[
-                for (final item in children) _row(item, parent: parent),
-              ],
-            ],
-          if (hasMultiple && expandablePaths.isNotEmpty) ...[
-            const Divider(height: 1),
-            InkWell(
-              key: const Key('map_landmark_picker_expand_all'),
-              onTap: () => setState(() {
-                if (_expanded.isNotEmpty) {
-                  _expanded.clear();
-                } else {
-                  _expanded.addAll(expandablePaths);
-                }
-              }),
-              child: Padding(
-                padding: const EdgeInsets.symmetric(vertical: 10),
-                child: Row(
-                  mainAxisAlignment: MainAxisAlignment.center,
-                  children: [
-                    Icon(_expanded.isNotEmpty ? Icons.expand_less : Icons.expand_more, size: 18, color: colors.onSurfaceVariant),
-                    const SizedBox(width: 6),
-                    Text(
-                      '${widget.count} элем.',
-                      style: TextStyle(fontSize: 13, fontStyle: FontStyle.italic, color: colors.onSurfaceVariant),
-                    ),
-                    const SizedBox(width: 6),
-                    Icon(_expanded.isNotEmpty ? Icons.expand_less : Icons.expand_more, size: 18, color: colors.onSurfaceVariant),
-                  ],
-                ),
-              ),
-            ),
-          ],
-        ],
+        itemCount: cards.length,
+        separatorBuilder: (_, _) => const SizedBox(height: 4),
+        itemBuilder: (_, index) => cards[index],
       ),
     );
   }
+
+  Widget _card(Widget child) => Material(
+    color: Theme.of(context).colorScheme.surface,
+    elevation: 4,
+    borderRadius: BorderRadius.circular(6),
+    clipBehavior: Clip.antiAlias,
+    child: child,
+  );
 
   List<Widget> _setGroupRows(LandmarkItem setItem, List<WaypointObject> children, ColorScheme colors) {
     final isExpanded = _expanded.contains(setItem.path);
@@ -321,16 +343,87 @@ class _LandmarkPickerState extends State<_LandmarkPicker> {
     ];
   }
 
+  Widget _subtitleLines(LandmarkItem item) {
+    final description = item.description?.trim();
+    final altitude = item.maxElevationMeters;
+    final lines = <String>[
+      if (altitude != null) DetailsFormat.elevation(altitude, units: widget.units),
+      if (description != null && description.isNotEmpty) description,
+    ];
+    if (lines.isEmpty) return const SizedBox.shrink();
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        for (final line in lines)
+          Text(
+            line,
+            maxLines: 2,
+            overflow: TextOverflow.ellipsis,
+            style: const TextStyle(fontSize: 12, fontStyle: FontStyle.italic, color: Color(0xFF757575)),
+          ),
+      ],
+    );
+  }
+
   Widget _row(LandmarkItem item, {LandmarkItem? parent}) {
     if (widget.photos[item.path] case final photo?) return _photoRow(item, photo, parent);
     final hasRecording = widget.recordings.contains(item.path);
-    final description = item.description?.trim();
-    final altitude = item.maxElevationMeters;
-    final line = description?.isNotEmpty == true
-        ? description
-        : altitude == null
-        ? null
-        : DetailsFormat.elevation(altitude, units: widget.units);
+    final hasSubtitle = item.maxElevationMeters != null || (item.description?.trim().isNotEmpty ?? false);
+    final isTrack = item.type == LandmarkType.track || item.type == LandmarkType.route;
+    final color = item.colorValue == null ? Theme.of(context).colorScheme.primary : Color(item.colorValue!);
+    if (isTrack) {
+      final gain = item.elevationGainMeters == null
+          ? '•'
+          : '+${DetailsFormat.elevation(item.elevationGainMeters!, units: widget.units)}';
+      final duration = item.durationMs == null ? '•' : DetailsFormat.duration(item.durationMs!);
+      return InkWell(
+        key: ValueKey('map_landmark_pick_${item.path}'),
+        onTap: () => _pick(item),
+        onLongPress: () => _pick(item, MapLandmarkAction.details),
+        child: Padding(
+          padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
+          child: Row(
+            children: [
+              Icon(ItemRow.iconFor(item.type), size: 22, color: color),
+              const SizedBox(width: 14),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    Text(item.name, maxLines: 1, overflow: TextOverflow.ellipsis),
+                    const SizedBox(height: 2),
+                    Row(
+                      children: [
+                        Expanded(
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              const Text('ПОДЪЁМ', style: TextStyle(fontSize: 9, color: Color(0xFF757575))),
+                              Text(gain, style: const TextStyle(fontSize: 14, fontWeight: FontWeight.w500)),
+                            ],
+                          ),
+                        ),
+                        Expanded(
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              const Text('ВРЕМЯ', style: TextStyle(fontSize: 9, color: Color(0xFF757575))),
+                              Text(duration, style: const TextStyle(fontSize: 14, fontWeight: FontWeight.w500)),
+                            ],
+                          ),
+                        ),
+                      ],
+                    ),
+                  ],
+                ),
+              ),
+            ],
+          ),
+        ),
+      );
+    }
     final tile = ListTile(
       key: ValueKey('map_landmark_pick_${item.path}'),
       dense: true,
@@ -339,17 +432,10 @@ class _LandmarkPickerState extends State<_LandmarkPicker> {
       leading: Icon(
         hasRecording ? Icons.mic_none_outlined : ItemRow.iconFor(item.type),
         size: 20,
-        color: item.colorValue == null ? Theme.of(context).colorScheme.primary : Color(item.colorValue!),
+        color: color,
       ),
       title: Text(item.name, maxLines: 2, overflow: TextOverflow.ellipsis),
-      subtitle: line == null
-          ? null
-          : Text(
-              line,
-              maxLines: 2,
-              overflow: TextOverflow.ellipsis,
-              style: const TextStyle(fontSize: 12, fontStyle: FontStyle.italic, color: Color(0xFF757575)),
-            ),
+      subtitle: hasSubtitle ? _subtitleLines(item) : null,
       onTap: () => _pick(item),
       onLongPress: () => _pick(item, hasRecording ? MapLandmarkAction.playAudio : MapLandmarkAction.details),
     );
@@ -364,6 +450,7 @@ class _LandmarkPickerState extends State<_LandmarkPicker> {
 
   Widget _photoRow(LandmarkItem item, Uint8List photo, LandmarkItem? parent) {
     final theme = Theme.of(context);
+    final hasSubtitle = item.maxElevationMeters != null || (item.description?.trim().isNotEmpty ?? false);
     return Row(
       children: [
         Expanded(
@@ -377,10 +464,20 @@ class _LandmarkPickerState extends State<_LandmarkPicker> {
                 crossAxisAlignment: CrossAxisAlignment.stretch,
                 children: [
                   Row(
+                    crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
                       Icon(Icons.camera_alt_outlined, size: 18, color: theme.colorScheme.primary),
                       const SizedBox(width: 8),
-                      Expanded(child: Text(item.name, maxLines: 2, overflow: TextOverflow.ellipsis)),
+                      Expanded(
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                            Text(item.name, maxLines: 2, overflow: TextOverflow.ellipsis),
+                            if (hasSubtitle) _subtitleLines(item),
+                          ],
+                        ),
+                      ),
                     ],
                   ),
                   const SizedBox(height: 6),

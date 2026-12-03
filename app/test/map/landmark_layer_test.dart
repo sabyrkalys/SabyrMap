@@ -155,6 +155,37 @@ void main() {
       expect(result.features[4]['properties'], isNot(contains(LandmarkMetadata.waypointAudioKey)));
     });
 
+    test('photo points default to black and pass their custom or category color to photoIconImageForColor', () {
+      WaypointObject photoPoint({int? color, String? kind}) => WaypointObject(
+        location: _loc(1, 2),
+        userMetadata: LandmarkMetadata(
+          entries: {
+            LandmarkMetadata.waypointPhotoKey: Uint8List.fromList([1]),
+            LandmarkMetadata.colorKey: ?color,
+            LandmarkMetadata.kindKey: ?kind,
+          },
+        ),
+      );
+      final features = [
+        ...LandmarkFeatures.of('/default.wpt', photoPoint()),
+        ...LandmarkFeatures.of('/custom.wpt', photoPoint(color: 0xFFFF0000)),
+        ...LandmarkFeatures.of('/water.wpt', photoPoint(kind: 'water')),
+      ];
+      final result = LandmarkLayer.prepare(
+        features,
+        (_, _) => null,
+        photoIconImageForColor: (color) => 'camera-$color',
+      );
+      expect(
+        result.features.map((f) => _props(f)['paint_color']),
+        ['#000000', '#FF0000', '#2196F3'],
+      );
+      expect(
+        result.features.map((f) => _props(f)['icon_image']),
+        ['camera-#000000', 'camera-#FF0000', 'camera-#2196F3'],
+      );
+    });
+
     test('a track segment with its own color keeps it when the default changes', () {
       final track = TrackObject(
         segments: [

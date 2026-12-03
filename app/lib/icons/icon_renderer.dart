@@ -48,9 +48,9 @@ Future<Uint8List> renderIconBytes(
   return _renderSvg(SvgStringLoader(await File(icon.path).readAsString()), colorHex, size, margin, effects);
 }
 
-Future<Uint8List> renderMediaMarkerBytes(String icon, int size) => _renderSvg(
+Future<Uint8List> renderMediaMarkerBytes(String icon, int size, {String colorHex = '#212121'}) => _renderSvg(
   SvgAssetLoader('assets/icons/$icon.svg'),
-  '#212121',
+  colorHex,
   size,
   size * kIconGlowMargin,
   (outline: false, shadow: true),
