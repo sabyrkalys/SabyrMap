@@ -369,12 +369,24 @@ class _MapLandmarkSheetState extends ConsumerState<MapLandmarkSheet> {
                   : null;
               final track = _item.type == LandmarkType.track;
               final isWaypoint = _item.type == LandmarkType.waypoint;
+              final isSet = _item.type == LandmarkType.set || _item.type == LandmarkType.ldkFile;
               final profile = track && data != null ? descriptor.buildDetailsHeader?.call(context, data) : null;
               final iconColor = Color(_item.colorValue ?? settings.display.markerColorArgb);
               return ListView(
                 padding: const EdgeInsets.only(bottom: 12),
                 controller: scroll,
                 children: [
+                  Center(
+                    child: Container(
+                      width: 32,
+                      height: 4,
+                      margin: const EdgeInsets.only(top: 8, bottom: 4),
+                      decoration: BoxDecoration(
+                        color: Theme.of(context).colorScheme.outlineVariant,
+                        borderRadius: BorderRadius.circular(4),
+                      ),
+                    ),
+                  ),
                   Padding(
                     padding: const EdgeInsets.fromLTRB(16, 12, 8, 10),
                     child: Row(
@@ -445,12 +457,13 @@ class _MapLandmarkSheetState extends ConsumerState<MapLandmarkSheet> {
                         child: Row(
                           mainAxisSize: MainAxisSize.min,
                           children: [
-                            _action(
-                              'center',
-                              track ? 'Показать весь трек' : 'Центр экрана в точку',
-                              Icons.subdirectory_arrow_left,
-                              _SheetAction.center,
-                            ),
+                            if (!isSet)
+                              _action(
+                                'center',
+                                track ? 'Показать весь трек' : 'Центр экрана в точку',
+                                Icons.subdirectory_arrow_left,
+                                _SheetAction.center,
+                              ),
                             if (isWaypoint)
                               _action('target', 'Установить как цель', Icons.arrow_forward, _SheetAction.target),
                             if (track)
@@ -477,10 +490,11 @@ class _MapLandmarkSheetState extends ConsumerState<MapLandmarkSheet> {
                                       },
                               ),
                             if (!track) _action('share', 'Поделиться', Icons.share, _SheetAction.share),
-                            if (isWaypoint || (!track && !_item.isNested))
+                            if (!isSet && (isWaypoint || (!track && !_item.isNested)))
                               _action('open', 'Открыть с помощью...', Icons.open_in_browser, _SheetAction.open),
                             _action('export', 'Экспортировать как...', Icons.exit_to_app, _SheetAction.export),
                             _action('details', 'Детали', Icons.find_in_page_outlined, _SheetAction.details),
+                            if (isSet) _action('remove', 'Убрать', Icons.close, _SheetAction.remove),
                             if (!_item.isNested) ...[
                               const SizedBox(
                                 height: 22,
@@ -543,29 +557,46 @@ class _MapLandmarkSheetState extends ConsumerState<MapLandmarkSheet> {
                         data: data,
                         onMore: () => _pick(_SheetAction.details),
                       ),
-                  _sectionHeader(track ? 'ТРЕК' : 'ПУТЕВАЯ ТОЧКА'),
-                  _menuRow(
-                    Icons.subdirectory_arrow_left,
-                    track ? 'Показать весь трек' : 'Центр экрана в точку',
-                    onTap: () => _pick(_SheetAction.center),
-                  ),
-                  if (isWaypoint)
-                    _menuRow(Icons.arrow_forward, 'Установить как цель', onTap: () => _pick(_SheetAction.target)),
-                  if (isWaypoint)
+                  _sectionHeader(track ? 'ТРЕК' : isSet ? 'НАБОР ТОЧЕК' : 'ПУТЕВАЯ ТОЧКА'),
+                  if (isSet) ...[
+                    _menuRow(
+                      Icons.arrow_forward,
+                      'Автомат. цель - ближ. точка',
+                      onTap: () => ItemMenuEntries.say(context, 'Скоро будет доступно'),
+                    ),
                     _menuRow(
                       Icons.sensors,
                       'Оповещение о сближении',
                       onTap: () => ItemMenuEntries.say(context, 'Скоро будет доступно'),
                     ),
-                  if (!track) _menuRow(Icons.share, 'Поделиться', onTap: () => _pick(_SheetAction.share)),
-                  if (isWaypoint || (!track && !_item.isNested))
-                    _menuRow(Icons.open_in_browser, 'Открыть с помощью...', onTap: () => _pick(_SheetAction.open)),
-                  _menuRow(Icons.exit_to_app, 'Экспортировать как...', onTap: () => _pick(_SheetAction.export)),
-                  _menuRow(Icons.find_in_page_outlined, 'Детали', onTap: () => _pick(_SheetAction.details)),
-                  _menuRow(Icons.close, 'Убрать', onTap: () => _pick(_SheetAction.remove)),
+                    _menuRow(Icons.share, 'Поделиться', onTap: () => _pick(_SheetAction.share)),
+                    _menuRow(Icons.exit_to_app, 'Экспортировать как...', onTap: () => _pick(_SheetAction.export)),
+                    _menuRow(Icons.find_in_page_outlined, 'Детали', onTap: () => _pick(_SheetAction.details)),
+                    _menuRow(Icons.close, 'Убрать', onTap: () => _pick(_SheetAction.remove)),
+                  ] else ...[
+                    _menuRow(
+                      Icons.subdirectory_arrow_left,
+                      track ? 'Показать весь трек' : 'Центр экрана в точку',
+                      onTap: () => _pick(_SheetAction.center),
+                    ),
+                    if (isWaypoint)
+                      _menuRow(Icons.arrow_forward, 'Установить как цель', onTap: () => _pick(_SheetAction.target)),
+                    if (isWaypoint)
+                      _menuRow(
+                        Icons.sensors,
+                        'Оповещение о сближении',
+                        onTap: () => ItemMenuEntries.say(context, 'Скоро будет доступно'),
+                      ),
+                    if (!track) _menuRow(Icons.share, 'Поделиться', onTap: () => _pick(_SheetAction.share)),
+                    if (isWaypoint || (!track && !_item.isNested))
+                      _menuRow(Icons.open_in_browser, 'Открыть с помощью...', onTap: () => _pick(_SheetAction.open)),
+                    _menuRow(Icons.exit_to_app, 'Экспортировать как...', onTap: () => _pick(_SheetAction.export)),
+                    _menuRow(Icons.find_in_page_outlined, 'Детали', onTap: () => _pick(_SheetAction.details)),
+                    _menuRow(Icons.close, 'Убрать', onTap: () => _pick(_SheetAction.remove)),
+                  ],
                   if (!_item.isNested) ...[
                     _sectionHeader('ИЗМЕНИТЬ'),
-                    if (isWaypoint)
+                    if (isWaypoint || isSet)
                       _menuRow(
                         Icons.palette,
                         'Изменить цвет',
@@ -578,6 +609,13 @@ class _MapLandmarkSheetState extends ConsumerState<MapLandmarkSheet> {
                       color: _sheetDangerDark,
                       onTap: () => _pick(_SheetAction.edit),
                     ),
+                    if (isSet)
+                      _menuRow(
+                        Icons.timeline,
+                        'Изменить точки',
+                        color: _sheetDangerDark,
+                        onTap: () => ItemMenuEntries.say(context, 'Скоро будет доступно'),
+                      ),
                     _menuRow(
                       Icons.delete,
                       'Удалить',

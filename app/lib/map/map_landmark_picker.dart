@@ -6,7 +6,9 @@ import 'package:flutter/material.dart';
 import '../explorer/details/landmark_details_format.dart';
 import '../explorer/item_row.dart';
 import '../l10n/app_localizations.dart';
+import '../landmarks/composite/statistics/elevation_profile.dart';
 import '../landmarks/explorer/listing/landmark_item.dart';
+import '../landmarks/models/landmark_file.dart';
 import '../settings/settings_model.dart';
 import '../widgets/quick_entrance.dart';
 
@@ -30,6 +32,7 @@ Future<MapLandmarkChoice?> showMapLandmarkPicker(
   required UnitSettings units,
   Map<String, Uint8List> photos = const {},
   Set<String> recordings = const {},
+  Map<String, List<WaypointObject>> setWaypoints = const {},
 }) {
   final groups = <String, (LandmarkItem?, List<LandmarkItem>)>{};
   for (final item in items) {
@@ -70,6 +73,7 @@ Future<MapLandmarkChoice?> showMapLandmarkPicker(
         units: units,
         photos: photos,
         recordings: recordings,
+        setWaypoints: setWaypoints,
       ),
     ),
   );
@@ -140,6 +144,7 @@ class _LandmarkPicker extends StatefulWidget {
     required this.units,
     required this.photos,
     required this.recordings,
+    this.setWaypoints = const {},
   });
 
   final List<(LandmarkItem?, List<LandmarkItem>)> groups;
@@ -147,6 +152,7 @@ class _LandmarkPicker extends StatefulWidget {
   final UnitSettings units;
   final Map<String, Uint8List> photos;
   final Set<String> recordings;
+  final Map<String, List<WaypointObject>> setWaypoints;
 
   @override
   State<_LandmarkPicker> createState() => _LandmarkPickerState();
@@ -161,6 +167,11 @@ class _LandmarkPickerState extends State<_LandmarkPicker> {
   @override
   Widget build(BuildContext context) {
     final colors = Theme.of(context).colorScheme;
+    final expandablePaths = <String>[
+      ...widget.groups.map((entry) => entry.$1?.path).whereType<String>(),
+      ...widget.setWaypoints.keys,
+    ];
+    final hasMultiple = widget.groups.length > 1 || widget.setWaypoints.isNotEmpty;
     return Material(
       key: const Key('map_landmark_picker'),
       color: colors.surface,
@@ -174,7 +185,11 @@ class _LandmarkPickerState extends State<_LandmarkPicker> {
         children: [
           for (final (parent, children) in widget.groups)
             if (parent == null)
-              for (final item in children) _row(item)
+              for (final item in children)
+                if (widget.setWaypoints[item.path] case final setChildren? when setChildren.isNotEmpty)
+                  ..._setGroupRows(item, setChildren, colors)
+                else
+                  _row(item)
             else if (widget.count == 1 &&
                 (widget.photos.containsKey(children.single.path) || widget.recordings.contains(children.single.path)))
               _row(children.single, parent: parent)
@@ -182,36 +197,128 @@ class _LandmarkPickerState extends State<_LandmarkPicker> {
               ListTile(
                 key: ValueKey('map_landmark_group_${parent.path}'),
                 dense: true,
-                leading: const Icon(Icons.folder_outlined),
+                leading: Icon(
+                  ItemRow.iconFor(parent.type),
+                  color: parent.colorValue == null ? colors.primary : Color(parent.colorValue!),
+                ),
                 title: Text(parent.name, maxLines: 2, overflow: TextOverflow.ellipsis),
-                trailing: _expanded.contains(parent.path)
+                trailing: widget.groups.length == 1
+                    ? null
+                    : _expanded.contains(parent.path)
                     ? const Icon(Icons.expand_less)
                     : Text('${children.length}  ⌄'),
-                onTap: () => setState(() {
-                  if (!_expanded.remove(parent.path)) _expanded.add(parent.path);
-                }),
+                onTap: widget.groups.length == 1
+                    ? () => _pick(parent)
+                    : () => setState(() {
+                        if (!_expanded.remove(parent.path)) _expanded.add(parent.path);
+                      }),
               ),
               if (_expanded.contains(parent.path)) ...[
-                const Divider(height: 1),
                 for (final item in children) _row(item, parent: parent),
               ],
             ],
-          if (widget.groups.length > 1) ...[
+          if (hasMultiple && expandablePaths.isNotEmpty) ...[
             const Divider(height: 1),
-            TextButton(
-              onPressed: () => setState(() {
+            InkWell(
+              key: const Key('map_landmark_picker_expand_all'),
+              onTap: () => setState(() {
                 if (_expanded.isNotEmpty) {
                   _expanded.clear();
                 } else {
-                  _expanded.addAll(widget.groups.map((entry) => entry.$1?.path).whereType<String>());
+                  _expanded.addAll(expandablePaths);
                 }
               }),
-              child: Text('${widget.count} элем.'),
+              child: Padding(
+                padding: const EdgeInsets.symmetric(vertical: 10),
+                child: Row(
+                  mainAxisAlignment: MainAxisAlignment.center,
+                  children: [
+                    Icon(_expanded.isNotEmpty ? Icons.expand_less : Icons.expand_more, size: 18, color: colors.onSurfaceVariant),
+                    const SizedBox(width: 6),
+                    Text(
+                      '${widget.count} элем.',
+                      style: TextStyle(fontSize: 13, fontStyle: FontStyle.italic, color: colors.onSurfaceVariant),
+                    ),
+                    const SizedBox(width: 6),
+                    Icon(_expanded.isNotEmpty ? Icons.expand_less : Icons.expand_more, size: 18, color: colors.onSurfaceVariant),
+                  ],
+                ),
+              ),
             ),
           ],
         ],
       ),
     );
+  }
+
+  List<Widget> _setGroupRows(LandmarkItem setItem, List<WaypointObject> children, ColorScheme colors) {
+    final isExpanded = _expanded.contains(setItem.path);
+    final setColor = setItem.colorValue == null ? colors.primary : Color(setItem.colorValue!);
+    return [
+      Row(
+        children: [
+          Expanded(
+            child: InkWell(
+              key: ValueKey('map_landmark_pick_${setItem.path}'),
+              onTap: () => _pick(setItem),
+              child: Padding(
+                padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
+                child: Row(
+                  children: [
+                    Icon(ItemRow.iconFor(setItem.type), size: 22, color: setColor),
+                    const SizedBox(width: 14),
+                    Expanded(child: Text(setItem.name, maxLines: 2, overflow: TextOverflow.ellipsis)),
+                  ],
+                ),
+              ),
+            ),
+          ),
+          ColoredBox(color: Theme.of(context).dividerColor, child: const SizedBox(width: 1, height: 28)),
+          InkWell(
+            key: ValueKey('map_landmark_group_toggle_${setItem.path}'),
+            onTap: () => setState(() {
+              if (!_expanded.remove(setItem.path)) _expanded.add(setItem.path);
+            }),
+            child: Padding(
+              padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
+              child: Row(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  Icon(isExpanded ? Icons.expand_less : Icons.expand_more, size: 18, color: colors.onSurfaceVariant),
+                  const SizedBox(width: 4),
+                  Text('${children.length}', style: TextStyle(fontSize: 13, color: colors.onSurfaceVariant)),
+                ],
+              ),
+            ),
+          ),
+        ],
+      ),
+      if (isExpanded)
+        for (final (i, wp) in children.indexed) ...[
+          () {
+            final alt = ElevationProfileBuilder.elevationOf(wp.location);
+            return ListTile(
+              key: ValueKey('map_landmark_set_wp_${setItem.path}_$i'),
+              dense: true,
+              visualDensity: VisualDensity.compact,
+              contentPadding: const EdgeInsets.only(left: 26, right: 12),
+              leading: Icon(ItemRow.iconFor(LandmarkType.waypoint), size: 18, color: setColor),
+              title: Text(
+                wp.userMetadata.name?.trim().isNotEmpty == true ? wp.userMetadata.name!.trim() : 'Точка ${i + 1}',
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+              ),
+              subtitle: alt == null
+                  ? null
+                  : Text(
+                      DetailsFormat.elevation(alt, units: widget.units),
+                      style: const TextStyle(fontSize: 12, fontStyle: FontStyle.italic, color: Color(0xFF757575)),
+                    ),
+              onTap: () => _pick(setItem),
+            );
+          }(),
+        ],
+    ];
   }
 
   Widget _row(LandmarkItem item, {LandmarkItem? parent}) {
@@ -226,14 +333,23 @@ class _LandmarkPickerState extends State<_LandmarkPicker> {
         : DetailsFormat.elevation(altitude, units: widget.units);
     final tile = ListTile(
       key: ValueKey('map_landmark_pick_${item.path}'),
-      contentPadding: EdgeInsets.only(left: parent == null ? 12 : 22, right: 12),
+      dense: true,
+      visualDensity: VisualDensity.compact,
+      contentPadding: EdgeInsets.only(left: parent == null ? 14 : 26, right: 12),
       leading: Icon(
         hasRecording ? Icons.mic_none_outlined : ItemRow.iconFor(item.type),
         size: 20,
         color: item.colorValue == null ? Theme.of(context).colorScheme.primary : Color(item.colorValue!),
       ),
       title: Text(item.name, maxLines: 2, overflow: TextOverflow.ellipsis),
-      subtitle: line == null ? null : Text(line, maxLines: 2, overflow: TextOverflow.ellipsis),
+      subtitle: line == null
+          ? null
+          : Text(
+              line,
+              maxLines: 2,
+              overflow: TextOverflow.ellipsis,
+              style: const TextStyle(fontSize: 12, fontStyle: FontStyle.italic, color: Color(0xFF757575)),
+            ),
       onTap: () => _pick(item),
       onLongPress: () => _pick(item, hasRecording ? MapLandmarkAction.playAudio : MapLandmarkAction.details),
     );

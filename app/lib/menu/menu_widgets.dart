@@ -420,10 +420,10 @@ class _MenuRow extends StatelessWidget {
   Widget build(BuildContext context) {
     final leading = this.leading;
     final trailing = this.trailing;
-    return SizedBox(
-      height: _itemHeight,
+    return ConstrainedBox(
+      constraints: const BoxConstraints(minHeight: _itemHeight),
       child: Padding(
-        padding: const EdgeInsets.symmetric(horizontal: _horizontalPadding),
+        padding: const EdgeInsets.symmetric(horizontal: _horizontalPadding, vertical: 6),
         child: Row(
           children: [
             if (leading != null) ...[leading, const SizedBox(width: _iconTextGap)],

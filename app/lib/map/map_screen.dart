@@ -13,6 +13,7 @@ import 'package:maplibre_gl/maplibre_gl.dart';
 import '../app/landmark_services_provider.dart';
 import '../explorer/details/landmark_details_screen.dart';
 import '../explorer/details/map_landmark_sheet.dart';
+import '../explorer/item_row.dart';
 import '../landmarks/index/landmark_index.dart';
 import '../landmarks/explorer/listing/landmark_item.dart';
 import '../landmarks/composite/distance/haversine.dart';
@@ -1480,7 +1481,13 @@ class _MapScreenState extends ConsumerState<MapScreen> {
       final geometry = ref.read(landmarkServicesProvider).geometry;
       final photos = <String, Uint8List>{};
       final recordings = <String, Uint8List>{};
+      final setWaypoints = <String, List<WaypointObject>>{};
       for (final item in items) {
+        if (item.type == LandmarkType.set) {
+          final obj = await geometry.objectFor(item);
+          if (obj is SetObject && obj.waypoints.isNotEmpty) setWaypoints[item.path] = obj.waypoints;
+          continue;
+        }
         if (item.type != LandmarkType.waypoint) continue;
         final metadata = (await geometry.objectFor(item))?.userMetadata;
         if (metadata?.waypointPhoto case final photo? when photo.isNotEmpty) photos[item.path] = photo;
@@ -1496,6 +1503,7 @@ class _MapScreenState extends ConsumerState<MapScreen> {
         units: _landmarkUnits,
         photos: photos,
         recordings: recordings.keys.toSet(),
+        setWaypoints: setWaypoints,
       );
       if (!mounted || selected == null) return;
       switch (selected.action) {
@@ -2046,32 +2054,13 @@ class _MapScreenState extends ConsumerState<MapScreen> {
                             triangleOnTop: triangleOnTop,
                             hasTarget: target != null,
                             landmarkShortcut: _targetMenuAnchor == null && _crosshairLandmarks.isNotEmpty
-                                ? Builder(
-                                    builder: (rowContext) {
-                                      final items = _crosshairLandmarks;
-                                      return ListTile(
-                                        key: const Key('crosshair_landmark_choice'),
-                                        leading: const Icon(Icons.place_outlined),
-                                        title: Text(
-                                          items.length == 1 ? items.single.name : 'Метки · ${items.length}',
-                                          maxLines: 1,
-                                          overflow: TextOverflow.ellipsis,
-                                        ),
-                                        trailing: const Icon(Icons.chevron_right),
-                                        onTap: () {
-                                          final box = rowContext.findRenderObject();
-                                          final anchor = box is RenderBox
-                                              ? box.localToGlobal(box.size.center(Offset.zero))
-                                              : MediaQuery.sizeOf(context).center(Offset.zero);
-                                          ref.read(crosshairMenuOpenProvider.notifier).close();
-                                          if (items.length == 1) {
-                                            unawaited(showMapLandmarkSheet(context, ref, items.single));
-                                          } else {
-                                            final crosshair = MediaQuery.sizeOf(context).center(Offset.zero);
-                                            unawaited(_openLandmarks(items, anchor, crosshair));
-                                          }
-                                        },
-                                      );
+                                ? _CrosshairLandmarksShortcut(
+                                    items: _crosshairLandmarks,
+                                    findParent: _landmarkIndex.byPath,
+                                    defaultColor: Color(_settings.value.display.markerColorArgb),
+                                    onSelect: (item) {
+                                      ref.read(crosshairMenuOpenProvider.notifier).close();
+                                      unawaited(showMapLandmarkSheet(context, ref, item));
                                     },
                                   )
                                 : null,
@@ -2341,6 +2330,98 @@ class _MapScreenState extends ConsumerState<MapScreen> {
             ),
         ],
       ),
+    );
+  }
+}
+
+class _CrosshairLandmarksShortcut extends StatefulWidget {
+  const _CrosshairLandmarksShortcut({
+    required this.items,
+    required this.findParent,
+    required this.defaultColor,
+    required this.onSelect,
+  });
+
+  final List<LandmarkItem> items;
+  final LandmarkItem? Function(String path) findParent;
+  final Color defaultColor;
+  final ValueChanged<LandmarkItem> onSelect;
+
+  @override
+  State<_CrosshairLandmarksShortcut> createState() => _CrosshairLandmarksShortcutState();
+}
+
+class _CrosshairLandmarksShortcutState extends State<_CrosshairLandmarksShortcut> {
+  bool _expanded = false;
+
+  Color _colorOf(LandmarkItem item) => item.colorValue == null ? widget.defaultColor : Color(item.colorValue!);
+
+  @override
+  Widget build(BuildContext context) {
+    final items = widget.items;
+    if (items.length == 1) {
+      final item = items.single;
+      return ListTile(
+        key: const Key('crosshair_landmark_choice'),
+        dense: true,
+        leading: Icon(ItemRow.iconFor(item.type), size: 20, color: _colorOf(item)),
+        title: Text(item.name, maxLines: 1, overflow: TextOverflow.ellipsis),
+        trailing: const Icon(Icons.chevron_right),
+        onTap: () => widget.onSelect(item),
+      );
+    }
+    if (!_expanded) {
+      return ListTile(
+        key: const Key('crosshair_landmark_choice'),
+        dense: true,
+        leading: const Icon(Icons.place_outlined, size: 20),
+        title: Text('Ещё ${items.length} элем.', maxLines: 1, overflow: TextOverflow.ellipsis),
+        trailing: const Icon(Icons.expand_more),
+        onTap: () => setState(() => _expanded = true),
+      );
+    }
+    final groups = <String, (LandmarkItem?, List<LandmarkItem>)>{};
+    for (final item in items) {
+      final parent = item.isNested ? widget.findParent(item.filePath) : null;
+      groups.putIfAbsent(item.filePath, () => (parent, [])).$2.add(item);
+    }
+    return Column(
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        for (final (parent, children) in groups.values) ...[
+          if (parent != null)
+            ListTile(
+              key: ValueKey('crosshair_landmark_group_${parent.path}'),
+              dense: true,
+              visualDensity: VisualDensity.compact,
+              leading: Icon(ItemRow.iconFor(parent.type), size: 20, color: _colorOf(parent)),
+              title: Text(parent.name, maxLines: 1, overflow: TextOverflow.ellipsis),
+              trailing: IconButton(
+                icon: const Icon(Icons.expand_less, size: 20),
+                padding: EdgeInsets.zero,
+                constraints: const BoxConstraints(minWidth: 32, minHeight: 32),
+                onPressed: () => setState(() => _expanded = false),
+              ),
+              onTap: () => widget.onSelect(parent),
+            ),
+          for (final item in children)
+            ListTile(
+              key: ValueKey('crosshair_landmark_pick_${item.path}'),
+              dense: true,
+              visualDensity: VisualDensity.compact,
+              contentPadding: EdgeInsets.only(left: parent == null ? 16 : 28, right: 12),
+              leading: Icon(ItemRow.iconFor(item.type), size: 18, color: _colorOf(item)),
+              title: Text(item.name, maxLines: 1, overflow: TextOverflow.ellipsis),
+              subtitle: item.maxElevationMeters != null
+                  ? Text(
+                      '+${item.maxElevationMeters!.round()} м',
+                      style: const TextStyle(fontSize: 12, fontStyle: FontStyle.italic, color: Color(0xFF757575)),
+                    )
+                  : null,
+              onTap: () => widget.onSelect(item),
+            ),
+        ],
+      ],
     );
   }
 }
