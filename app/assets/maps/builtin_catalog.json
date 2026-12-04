@@ -208,9 +208,21 @@
     {
       "id": "weather",
       "name": "Погода",
-      "attribution": "© Visual Crossing",
+      "attribution": "© RainViewer · © Visual Crossing",
       "isolated": false,
       "sources": [
+        {
+          "id": "weather-radar",
+          "name": "Радар осадков — живой (слой)",
+          "format": "raster",
+          "storageMode": "onlineOnly",
+          "attribution": "© RainViewer",
+          "minZoom": 0,
+          "maxZoom": 10,
+          "canBeOverlay": true,
+          "defaultOpacity": 0.7,
+          "extraParams": { "overlayOnly": "true", "provider": "rainviewer" }
+        },
         {
           "id": "weather-clouds",
           "name": "Облака и тучи (слой)",

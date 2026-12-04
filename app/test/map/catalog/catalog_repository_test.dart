@@ -463,7 +463,7 @@ void main() {
     expect(dem.sources.singleWhere((s) => s.id == 'dem-hillshade').isOverlayOnly, isTrue);
 
     final weather = providers.singleWhere((p) => p.id == 'weather');
-    expect(weather.sources.map((s) => s.id), ['weather-clouds', 'weather-precip', 'weather-wind', 'weather-temp']);
+    expect(weather.sources.map((s) => s.id), ['weather-radar', 'weather-clouds', 'weather-precip', 'weather-wind', 'weather-temp']);
     expect(weather.sources.every((s) => s.format == TileFormat.raster && s.canBeOverlay && s.isOverlayOnly), isTrue);
   });
 }

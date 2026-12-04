@@ -12,6 +12,7 @@ import '../theme/app_text_styles.dart';
 import '../widgets/app_icon.dart';
 import 'sk42.dart';
 import 'coordinate_format.dart';
+import 'services/open_meteo_service.dart';
 
 /// «8.1° В» / «0.6° З»; a value that rounds to zero is «0.0°».
 String formatAngleEw(double degrees) {
@@ -43,6 +44,7 @@ Future<void> showPointInfoSheet(
   required bool sk42,
   String? coordinateSystem,
   int? coordinatePrecision,
+  Future<WeatherInfo?> Function(double lat, double lng)? fetchWeather,
 }) {
   // Немодальная шторка над картой: меню над ней, карта под ней живая.
   return HomeNavScope.showSheet(
@@ -53,12 +55,13 @@ Future<void> showPointInfoSheet(
       coordinateSystem: coordinateSystem,
       coordinatePrecision: coordinatePrecision,
       now: DateTime.now(),
+      fetchWeather: fetchWeather ?? OpenMeteoService().fetchCurrent,
     ),
   );
 }
 
 /// ИНФОРМАЦИЯ: details about one point (the spot under the crosshair).
-class PointInfoSheet extends StatelessWidget {
+class PointInfoSheet extends StatefulWidget {
   const PointInfoSheet({
     super.key,
     required this.point,
@@ -66,6 +69,7 @@ class PointInfoSheet extends StatelessWidget {
     this.coordinateSystem,
     this.coordinatePrecision,
     required this.now,
+    this.fetchWeather,
   });
 
   final LatLng point;
@@ -76,21 +80,35 @@ class PointInfoSheet extends StatelessWidget {
   /// Local "now" of the phone; its date picks the day for sunrise/sunset,
   /// its offset is the time zone shown.
   final DateTime now;
+  final Future<WeatherInfo?> Function(double lat, double lng)? fetchWeather;
+
+  @override
+  State<PointInfoSheet> createState() => _PointInfoSheetState();
+}
+
+class _PointInfoSheetState extends State<PointInfoSheet> {
+  Future<WeatherInfo?>? _weatherFuture;
+
+  @override
+  void initState() {
+    super.initState();
+    _weatherFuture = widget.fetchWeather?.call(widget.point.latitude, widget.point.longitude);
+  }
 
   @override
   Widget build(BuildContext context) {
-    final lat = point.latitude;
-    final lng = point.longitude;
+    final lat = widget.point.latitude;
+    final lng = widget.point.longitude;
     final coordinates = formatMapCoordinates(
       lat,
       lng,
-      coordinateSystem ?? (sk42 ? 'sk42' : 'wgs84'),
-      precision: coordinatePrecision,
+      widget.coordinateSystem ?? (widget.sk42 ? 'sk42' : 'wgs84'),
+      precision: widget.coordinatePrecision,
     );
-    final declination = magneticDeclination(lat, lng, decimalYear: decimalYear(now.toUtc()));
+    final declination = magneticDeclination(lat, lng, decimalYear: decimalYear(widget.now.toUtc()));
     final convergence = sk42Convergence(lat, lng);
-    final sun = sunTimes(lat, lng, now);
-    final offset = now.timeZoneOffset;
+    final sun = sunTimes(lat, lng, widget.now);
+    final offset = widget.now.timeZoneOffset;
     DateTime? local(DateTime? utc) => utc?.add(offset);
 
     final labelStyle = AppTextStyles.menuItemDisabled(context).copyWith(fontSize: 14);
@@ -163,6 +181,59 @@ class PointInfoSheet extends StatelessWidget {
                     ),
                   ),
                   row('Часовой пояс', text(formatUtcOffset(offset))),
+                  if (_weatherFuture != null)
+                    FutureBuilder<WeatherInfo?>(
+                      future: _weatherFuture,
+                      builder: (context, snapshot) {
+                        final header = Padding(
+                          padding: const EdgeInsets.fromLTRB(16, 12, 16, 4),
+                          child: Text('ПОГОДА', style: AppTextStyles.sectionHeader(context)),
+                        );
+                        if (snapshot.connectionState == ConnectionState.waiting) {
+                          return Column(
+                            mainAxisSize: MainAxisSize.min,
+                            crossAxisAlignment: CrossAxisAlignment.stretch,
+                            children: [header, row('Состояние', text('Загрузка…'))],
+                          );
+                        }
+                        final weather = snapshot.data;
+                        if (weather == null) {
+                          return Column(
+                            mainAxisSize: MainAxisSize.min,
+                            crossAxisAlignment: CrossAxisAlignment.stretch,
+                            children: [header, row('Состояние', text('Нет данных'))],
+                          );
+                        }
+                        String formatTemp(double c) => '${c > 0 ? '+' : ''}${c.toStringAsFixed(1)} °C';
+                        final tempText = weather.apparentTemperatureC == null
+                            ? formatTemp(weather.temperatureC)
+                            : '${formatTemp(weather.temperatureC)} (ощущ. ${formatTemp(weather.apparentTemperatureC!)})';
+                        final precipText =
+                            '${(weather.precipitationMm ?? 0).toStringAsFixed(1)} мм · ${weather.cloudCoverPercent ?? 0}%';
+                        final windDir = weather.windDirectionLabel;
+                        final windText = weather.windSpeedMs == null
+                            ? '—'
+                            : '${weather.windSpeedMs!.toStringAsFixed(1)} м/с${windDir.isEmpty ? '' : ', $windDir'}';
+                        final pressure = weather.pressureMmHg;
+                        final humidity = weather.humidityPercent;
+                        final pressureHumidity = [
+                          if (pressure != null) '$pressure мм рт. ст.',
+                          if (humidity != null) '$humidity%',
+                        ].join(' · ');
+                        return Column(
+                          mainAxisSize: MainAxisSize.min,
+                          crossAxisAlignment: CrossAxisAlignment.stretch,
+                          children: [
+                            header,
+                            row('Температура', text(tempText, const Key('point_info_weather_temp'))),
+                            row('Осадки и облачность', text(precipText, const Key('point_info_weather_precip'))),
+                            row('Ветер', text(windText, const Key('point_info_weather_wind'))),
+                            if (pressureHumidity.isNotEmpty)
+                              row('Давление и влажность', text(pressureHumidity, const Key('point_info_weather_pressure'))),
+                          ],
+                        );
+                      },
+                    ),
                   const SizedBox(height: 8),
                 ],
               ),

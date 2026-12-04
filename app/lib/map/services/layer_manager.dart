@@ -8,6 +8,7 @@ import '../catalog/catalog_repository.dart';
 import '../models/map_models.dart';
 import 'google_tiles_service.dart';
 import 'hybrid_road_style.dart';
+import 'rainviewer_service.dart';
 import 'vector_overlay.dart';
 import 'yandex_tiles_service.dart';
 
@@ -191,12 +192,19 @@ class LayerManager {
     required LayerCatalog catalog,
     required GoogleTilesService google,
     required YandexTilesService yandex,
+    RainViewerService? rainViewer,
     this.maxRasterOverlays = 3,
     Future<String> Function(Uri url)? fetchText,
   })  : _fetchText = fetchText ?? _httpText,
         _host = host,
         _catalog = catalog,
-        _styles = MapStyleResolver(catalog: catalog, google: google, yandex: yandex, fetchText: fetchText);
+        _styles = MapStyleResolver(
+          catalog: catalog,
+          google: google,
+          yandex: yandex,
+          rainViewer: rainViewer,
+          fetchText: fetchText,
+        );
 
   static const int zStep = 10;
   static const int tileSize = 256;
@@ -882,15 +890,18 @@ class MapStyleResolver {
     required LayerCatalog catalog,
     required GoogleTilesService google,
     required YandexTilesService yandex,
+    RainViewerService? rainViewer,
     Future<String> Function(Uri url)? fetchText,
   })  : _catalog = catalog,
         _google = google,
         _yandex = yandex,
+        _rainViewer = rainViewer ?? RainViewerService(),
         _fetchText = fetchText ?? _httpText;
 
   final LayerCatalog _catalog;
   final GoogleTilesService _google;
   final YandexTilesService _yandex;
+  final RainViewerService _rainViewer;
   final Future<String> Function(Uri url) _fetchText;
 
   static Future<String> _httpText(Uri url) async {
@@ -956,9 +967,14 @@ class MapStyleResolver {
           await _yandex.verifyAccess(source);
           return _yandex.tileUrlTemplate(source);
       }
+      if (source.extraParams?['provider'] == 'rainviewer') {
+        return await _rainViewer.latestRadarTileUrlTemplate();
+      }
     } on GoogleTilesException catch (e) {
       throw LayerException(e.message);
     } on YandexTilesException catch (e) {
+      throw LayerException(e.message);
+    } on RainViewerException catch (e) {
       throw LayerException(e.message);
     } on ArgumentError {
       throw LayerException('У карты «${source.name}» нет адреса тайлов');
