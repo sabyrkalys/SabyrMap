@@ -3,6 +3,7 @@ import 'dart:ui' as ui;
 
 import 'package:app/map/point_info_data.dart';
 import 'package:app/map/point_info_sheet.dart';
+import 'package:app/map/services/open_meteo_service.dart';
 import 'package:app/maps/dem/dem_manager.dart';
 import 'package:app/theme/app_text_scaler.dart';
 import 'package:app/theme/app_theme.dart';
@@ -149,4 +150,35 @@ void main() {
       });
     }
   }
+  testWidgets('renders ПОГОДА section when fetchWeather returns data', (tester) async {
+    await tester.pumpWidget(
+      MaterialApp(
+        home: Scaffold(
+          body: PointInfoSheet(
+            point: const LatLng(55.75, 37.61),
+            sk42: false,
+            now: DateTime(2026, 9, 25, 12),
+            fetchWeather: (_, _) async => const WeatherInfo(
+              temperatureC: -6.3,
+              apparentTemperatureC: -10.2,
+              humidityPercent: 85,
+              precipitationMm: 1.4,
+              cloudCoverPercent: 90,
+              pressureHpa: 1008.0,
+              windSpeedMs: 5.0,
+              windDirectionDeg: 45,
+            ),
+          ),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    expect(find.text('ПОГОДА'), findsOneWidget);
+    expect(find.byKey(const Key('point_info_weather_temp')), findsOneWidget);
+    expect(find.text('-6.3 °C (ощущ. -10.2 °C)'), findsOneWidget);
+    expect(find.text('1.4 мм · 90%'), findsOneWidget);
+    expect(find.text('5.0 м/с, СВ'), findsOneWidget);
+    expect(find.text('756 мм рт. ст. · 85%'), findsOneWidget);
+  });
 }

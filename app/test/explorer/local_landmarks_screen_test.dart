@@ -200,7 +200,7 @@ void main() {
     await h.tap(tester, find.byKey(const Key('text_ok')));
 
     await openCreateItem(tester, 'marker_type_circle');
-    await tester.tap(find.byKey(const Key('circle_radius_250')));
+    await tester.enterText(find.byKey(const Key('circle_radius_field')), '250');
     await tester.pump();
     await h.tap(tester, find.byKey(const Key('circle_ok')));
     await tester.pumpAndSettle();

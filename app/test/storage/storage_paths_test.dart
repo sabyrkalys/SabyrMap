@@ -35,6 +35,12 @@ void main() {
 
   test('no path names a third-party product', () {
     const forbidden = ['alpinequest', 'psyberia'];
+    // Foreign-format readers name the source format in diagnostics; these
+    // identifiers do not define our application's storage paths or branding.
+    const formatReaders = {
+      'lib/landmarks/import_export/formats/alpine/alpine_ldk_reader.dart',
+      'lib/landmarks/import_export/formats/alpine/alpine_ldk_attachments.dart',
+    };
     for (final path in [paths.appRoot, ...allPaths(paths)]) {
       for (final word in forbidden) {
         expect(path.toLowerCase(), isNot(contains(word)));
@@ -46,7 +52,7 @@ void main() {
         ...Directory('lib/landmarks').listSync(recursive: true),
         ...Directory('lib/exceptions').listSync(recursive: true),
       ].whereType<File>())
-        if (forbidden.any(file.readAsStringSync().toLowerCase().contains)) file.path,
+        if (!formatReaders.contains(file.path) && forbidden.any(file.readAsStringSync().toLowerCase().contains)) file.path,
     ];
     expect(offenders, isEmpty);
   });

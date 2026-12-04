@@ -13,6 +13,7 @@ import 'package:maplibre_gl/maplibre_gl.dart';
 import '../app/landmark_services_provider.dart';
 import '../explorer/details/landmark_details_screen.dart';
 import '../explorer/details/map_landmark_sheet.dart';
+import '../explorer/item_row.dart';
 import '../landmarks/index/landmark_index.dart';
 import '../landmarks/explorer/listing/landmark_item.dart';
 import '../landmarks/composite/distance/haversine.dart';
@@ -75,6 +76,7 @@ import 'map_focus.dart';
 import 'orthophoto/orthophoto_extent.dart';
 import 'map_target.dart';
 import 'point_info_sheet.dart';
+import 'services/weather_tile_mask_proxy.dart';
 import 'prefetch/neighbor_prefetcher.dart';
 import 'services/google_tiles_service.dart';
 import 'services/layer_manager.dart';
@@ -570,6 +572,7 @@ class _MapScreenState extends ConsumerState<MapScreen> {
 
   @override
   void dispose() {
+    unawaited(_weatherMask.dispose());
     _onScreen.removeListener(_onLandmarksChanged);
     _landmarkIndex.removeListener(_onLandmarksChanged);
     _editMode.removeListener(_onEditModeChanged);
@@ -623,8 +626,31 @@ class _MapScreenState extends ConsumerState<MapScreen> {
   // manager is attached once the first style has loaded (annotation layers
   // exist then); the host is told about every later style load so a base
   // change can wait for it.
+  final WeatherTileMaskProxy _weatherMask = WeatherTileMaskProxy();
   MapLibreLayerHost? _layerHost;
   bool _layersAttached = false;
+
+  void _syncWeatherMask({bool refresh = true}) {
+    if (!mounted) return;
+    final centers = <LatLng>[];
+    final crosshair = _controller?.cameraPosition?.target ?? ref.read(mapCrosshairProvider);
+    if (crosshair != null) centers.add(crosshair);
+    final target = ref.read(mapTargetProvider).point;
+    if (target != null) centers.add(target);
+    for (final item in _landmarkIndex.items) {
+      if (!_onScreen.isVisible(item.filePath) || !_onScreen.isVisible(item.path)) continue;
+      final lat = item.latitude;
+      final lng = item.longitude;
+      if (lat != null && lng != null) centers.add(LatLng(lat, lng));
+    }
+    final zoom = _controller?.cameraPosition?.zoom ?? _cameraZoom;
+    final changed = _weatherMask.updateMask(centers, zoom);
+    if (refresh &&
+        changed &&
+        ref.read(mapLayersProvider).overlays.any((layer) => layer.sourceId.startsWith('weather-'))) {
+      unawaited(ref.read(mapLayersProvider.notifier).refreshWeatherOverlays());
+    }
+  }
 
   Future<void> _attachLayers(MapLibreMapController controller) async {
     final host = _layerHost = MapLibreLayerHost(controller);
@@ -635,11 +661,13 @@ class _MapScreenState extends ConsumerState<MapScreen> {
       return;
     }
     if (!mounted) return;
+    _syncWeatherMask(refresh: false);
     final manager = LayerManager(
       host: host,
       catalog: LayerCatalog(providers),
       google: ref.read(googleTilesServiceProvider),
       yandex: ref.read(yandexTilesServiceProvider),
+      weatherMask: _weatherMask,
       fetchText: ref.read(styleCacheProvider).fetch,
     );
     final result = await ref.read(mapLayersProvider.notifier).attach(manager);
@@ -1026,6 +1054,7 @@ class _MapScreenState extends ConsumerState<MapScreen> {
   /// Keep the native line and projected label in sync with the current target.
   Future<void> _syncTarget() async {
     if (!mounted) return;
+    _syncWeatherMask();
     final target = ref.read(mapTargetProvider).point;
     final settings = _settings.value;
     try {
@@ -1146,6 +1175,7 @@ class _MapScreenState extends ConsumerState<MapScreen> {
     });
     ref.read(mapCrosshairProvider.notifier).set(position.target);
     _requestCoordinateGrid();
+    _syncWeatherMask();
     unawaited(_updateOrthophotos());
     if (_savedCameraLoaded && shouldPersistCamera(position, cameraRestored: _hasCenteredCamera)) {
       final restoredZoom = _zoomWithoutTemporaryDetail(position.zoom);
@@ -1459,6 +1489,7 @@ class _MapScreenState extends ConsumerState<MapScreen> {
         devicePixelRatio: View.of(context).devicePixelRatio,
         showNames: ref.read(menuTogglesProvider)[MenuToggle.waypointsNames]!,
       );
+      _syncWeatherMask();
     } catch (_) {
       _landmarksDirty = true;
       rethrow;
@@ -1580,7 +1611,13 @@ class _MapScreenState extends ConsumerState<MapScreen> {
       final geometry = ref.read(landmarkServicesProvider).geometry;
       final photos = <String, Uint8List>{};
       final recordings = <String, Uint8List>{};
+      final setWaypoints = <String, List<WaypointObject>>{};
       for (final item in items) {
+        if (item.type == LandmarkType.set) {
+          final obj = await geometry.objectFor(item);
+          if (obj is SetObject && obj.waypoints.isNotEmpty) setWaypoints[item.path] = obj.waypoints;
+          continue;
+        }
         if (item.type != LandmarkType.waypoint) continue;
         final metadata = (await geometry.objectFor(item))?.userMetadata;
         if (metadata?.waypointPhoto case final photo? when photo.isNotEmpty) photos[item.path] = photo;
@@ -1596,6 +1633,7 @@ class _MapScreenState extends ConsumerState<MapScreen> {
         units: _landmarkUnits,
         photos: photos,
         recordings: recordings.keys.toSet(),
+        setWaypoints: setWaypoints,
       );
       if (!mounted || selected == null) return;
       switch (selected.action) {
@@ -2289,32 +2327,13 @@ class _MapScreenState extends ConsumerState<MapScreen> {
                             triangleOnTop: triangleOnTop,
                             hasTarget: target != null,
                             landmarkShortcut: _targetMenuAnchor == null && _crosshairLandmarks.isNotEmpty
-                                ? Builder(
-                                    builder: (rowContext) {
-                                      final items = _crosshairLandmarks;
-                                      return ListTile(
-                                        key: const Key('crosshair_landmark_choice'),
-                                        leading: const Icon(Icons.place_outlined),
-                                        title: Text(
-                                          items.length == 1 ? items.single.name : 'Метки · ${items.length}',
-                                          maxLines: 1,
-                                          overflow: TextOverflow.ellipsis,
-                                        ),
-                                        trailing: const Icon(Icons.chevron_right),
-                                        onTap: () {
-                                          final box = rowContext.findRenderObject();
-                                          final anchor = box is RenderBox
-                                              ? box.localToGlobal(box.size.center(Offset.zero))
-                                              : MediaQuery.sizeOf(context).center(Offset.zero);
-                                          ref.read(crosshairMenuOpenProvider.notifier).close();
-                                          if (items.length == 1) {
-                                            unawaited(showMapLandmarkSheet(context, ref, items.single));
-                                          } else {
-                                            final crosshair = MediaQuery.sizeOf(context).center(Offset.zero);
-                                            unawaited(_openLandmarks(items, anchor, crosshair));
-                                          }
-                                        },
-                                      );
+                                ? _CrosshairLandmarksShortcut(
+                                    items: _crosshairLandmarks,
+                                    findParent: _landmarkIndex.byPath,
+                                    defaultColor: Color(_settings.value.display.markerColorArgb),
+                                    onSelect: (item) {
+                                      ref.read(crosshairMenuOpenProvider.notifier).close();
+                                      unawaited(showMapLandmarkSheet(context, ref, item));
                                     },
                                   )
                                 : null,
@@ -2570,6 +2589,98 @@ class _MapScreenState extends ConsumerState<MapScreen> {
             ),
         ],
       ),
+    );
+  }
+}
+
+class _CrosshairLandmarksShortcut extends StatefulWidget {
+  const _CrosshairLandmarksShortcut({
+    required this.items,
+    required this.findParent,
+    required this.defaultColor,
+    required this.onSelect,
+  });
+
+  final List<LandmarkItem> items;
+  final LandmarkItem? Function(String path) findParent;
+  final Color defaultColor;
+  final ValueChanged<LandmarkItem> onSelect;
+
+  @override
+  State<_CrosshairLandmarksShortcut> createState() => _CrosshairLandmarksShortcutState();
+}
+
+class _CrosshairLandmarksShortcutState extends State<_CrosshairLandmarksShortcut> {
+  bool _expanded = false;
+
+  Color _colorOf(LandmarkItem item) => item.colorValue == null ? widget.defaultColor : Color(item.colorValue!);
+
+  @override
+  Widget build(BuildContext context) {
+    final items = widget.items;
+    if (items.length == 1) {
+      final item = items.single;
+      return ListTile(
+        key: const Key('crosshair_landmark_choice'),
+        dense: true,
+        leading: Icon(ItemRow.iconFor(item.type), size: 20, color: _colorOf(item)),
+        title: Text(item.name, maxLines: 1, overflow: TextOverflow.ellipsis),
+        trailing: const Icon(Icons.chevron_right),
+        onTap: () => widget.onSelect(item),
+      );
+    }
+    if (!_expanded) {
+      return ListTile(
+        key: const Key('crosshair_landmark_choice'),
+        dense: true,
+        leading: const Icon(Icons.place_outlined, size: 20),
+        title: Text('Ещё ${items.length} элем.', maxLines: 1, overflow: TextOverflow.ellipsis),
+        trailing: const Icon(Icons.expand_more),
+        onTap: () => setState(() => _expanded = true),
+      );
+    }
+    final groups = <String, (LandmarkItem?, List<LandmarkItem>)>{};
+    for (final item in items) {
+      final parent = item.isNested ? widget.findParent(item.filePath) : null;
+      groups.putIfAbsent(item.filePath, () => (parent, [])).$2.add(item);
+    }
+    return Column(
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        for (final (parent, children) in groups.values) ...[
+          if (parent != null)
+            ListTile(
+              key: ValueKey('crosshair_landmark_group_${parent.path}'),
+              dense: true,
+              visualDensity: VisualDensity.compact,
+              leading: Icon(ItemRow.iconFor(parent.type), size: 20, color: _colorOf(parent)),
+              title: Text(parent.name, maxLines: 1, overflow: TextOverflow.ellipsis),
+              trailing: IconButton(
+                icon: const Icon(Icons.expand_less, size: 20),
+                padding: EdgeInsets.zero,
+                constraints: const BoxConstraints(minWidth: 32, minHeight: 32),
+                onPressed: () => setState(() => _expanded = false),
+              ),
+              onTap: () => widget.onSelect(parent),
+            ),
+          for (final item in children)
+            ListTile(
+              key: ValueKey('crosshair_landmark_pick_${item.path}'),
+              dense: true,
+              visualDensity: VisualDensity.compact,
+              contentPadding: EdgeInsets.only(left: parent == null ? 16 : 28, right: 12),
+              leading: Icon(ItemRow.iconFor(item.type), size: 18, color: _colorOf(item)),
+              title: Text(item.name, maxLines: 1, overflow: TextOverflow.ellipsis),
+              subtitle: item.maxElevationMeters != null
+                  ? Text(
+                      '+${item.maxElevationMeters!.round()} м',
+                      style: const TextStyle(fontSize: 12, fontStyle: FontStyle.italic, color: Color(0xFF757575)),
+                    )
+                  : null,
+              onTap: () => widget.onSelect(item),
+            ),
+        ],
+      ],
     );
   }
 }

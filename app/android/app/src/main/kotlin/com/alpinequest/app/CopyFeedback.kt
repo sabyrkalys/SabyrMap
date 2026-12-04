@@ -4,6 +4,7 @@ import android.app.Activity
 import android.graphics.Color
 import android.graphics.Typeface
 import android.graphics.drawable.GradientDrawable
+import android.view.Gravity
 import android.widget.TextView
 import android.widget.Toast
 import io.flutter.plugin.common.BinaryMessenger
@@ -42,7 +43,9 @@ class CopyFeedback(private val activity: Activity) {
             toast = Toast(activity).apply {
                 duration = Toast.LENGTH_SHORT
                 view = label
-                // Keep Android's gravity and offsets in either orientation.
+                // The reference keeps this offset in portrait and landscape;
+                // Android's default drops to 60dp in landscape on the tablet.
+                setGravity(Gravity.BOTTOM or Gravity.CENTER_HORIZONTAL, 0, dp(112))
                 show()
             }
             result.success(null)

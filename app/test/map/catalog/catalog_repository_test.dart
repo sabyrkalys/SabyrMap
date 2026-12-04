@@ -38,9 +38,9 @@ void main() {
     );
   }
 
-  test('the built-in catalog has the three required providers', () async {
+  test('the built-in catalog has the required providers', () async {
     final providers = await repo().loadBuiltin();
-    expect(providers.map((p) => p.id), ['osm', 'google', 'yandex']);
+    expect(providers.map((p) => p.id), ['osm', 'google', 'yandex', 'dem', 'weather']);
 
     final osm = providers.firstWhere((p) => p.id == 'osm').sources.map((s) => s.name);
     expect(osm, containsAll(['OpenFreeMap Liberty', 'OpenFreeMap Positron', 'OSM Standard Raster']));
@@ -98,7 +98,7 @@ void main() {
     await r.refreshFromUrl(Uri.parse('http://api.test/maps'));
     final providers = await r.load();
 
-    expect(providers.map((p) => p.id), ['server', 'osm', 'server-layers']);
+    expect(providers.map((p) => p.id), ['server', 'osm', 'dem', 'weather', 'server-layers']);
     final hybrid = providers.first.sources.first;
     expect(hybrid.id, 'server-hybrid-day-nobuildings');
     expect(hybrid.name, 'Гибрид');
@@ -156,14 +156,14 @@ void main() {
     final providers = await r.refreshFromUrl(Uri.parse('https://example.org/catalog.json'));
     expect(providers.single.sources.single.id, 'ofm-bright');
     final loaded = await r.load();
-    expect(loaded.map((p) => p.id), ['server', 'osm', 'google', 'yandex', 'server-layers'], reason: 'others stay');
+    expect(loaded.map((p) => p.id), ['server', 'osm', 'google', 'yandex', 'dem', 'weather', 'server-layers'], reason: 'others stay');
     expect(loaded[1].sources.single.id, 'ofm-bright', reason: 'later loads use the refreshed provider');
   });
 
   test('a failed or broken refresh keeps the current catalog and reports the error', () async {
     final r = repo(client: MockClient((_) async => http.Response('not json', 200)));
     await expectLater(r.refreshFromUrl(Uri.parse('https://example.org/c.json')), throwsA(isA<CatalogException>()));
-    expect((await r.load()).map((p) => p.id), ['server', 'osm', 'google', 'yandex', 'server-layers']);
+    expect((await r.load()).map((p) => p.id), ['server', 'osm', 'google', 'yandex', 'dem', 'weather', 'server-layers']);
 
     final down = repo(client: MockClient((_) async => http.Response('', 503)));
     await expectLater(down.refreshFromUrl(Uri.parse('https://example.org/c.json')), throwsA(isA<CatalogException>()));
@@ -182,7 +182,7 @@ void main() {
     );
     addTearDown(container.dispose);
 
-    expect((await container.read(catalogProvider.future)).map((p) => p.id), ['server', 'osm', 'google', 'yandex', 'server-layers']);
+    expect((await container.read(catalogProvider.future)).map((p) => p.id), ['server', 'osm', 'google', 'yandex', 'dem', 'weather', 'server-layers']);
     await container.read(catalogProvider.notifier).refresh(Uri.parse('https://example.org/c.json'));
     expect(container.read(catalogProvider).value![1].sources.single.id, 'ofm-bright');
   });
@@ -350,7 +350,7 @@ void main() {
 
   test('hidden providers (Google, Яндекс for now) are left out of load()', () async {
     final providers = await repo(hidden: const {'google', 'yandex'}).load();
-    expect(providers.map((p) => p.id), ['server', 'osm', 'server-layers']);
+    expect(providers.map((p) => p.id), ['server', 'osm', 'dem', 'weather', 'server-layers']);
   });
 
   test('«Яндекс» holds the server roads without the satellite: a vector map that is only a layer', () async {
@@ -453,5 +453,17 @@ void main() {
   test('no orthophoto files, no «Ортофотопланы»', () async {
     final providers = await repo().load();
     expect(providers.where((p) => p.id == CatalogRepository.orthophotoProviderId), isEmpty);
+  });
+
+  test('builtin catalog includes relief (DEM) and weather overlay layers', () async {
+    final providers = await repo().load();
+    final dem = providers.singleWhere((p) => p.id == 'dem');
+    expect(dem.sources.map((s) => s.id), ['dem-heights', 'dem-relief', 'dem-hillshade', 'opentopomap']);
+    expect(dem.sources.every((s) => s.format == TileFormat.raster && s.canBeOverlay), isTrue);
+    expect(dem.sources.singleWhere((s) => s.id == 'dem-hillshade').isOverlayOnly, isTrue);
+
+    final weather = providers.singleWhere((p) => p.id == 'weather');
+    expect(weather.sources.map((s) => s.id), ['weather-radar', 'weather-clouds', 'weather-precip', 'weather-wind', 'weather-temp']);
+    expect(weather.sources.every((s) => s.format == TileFormat.raster && s.canBeOverlay && s.isOverlayOnly), isTrue);
   });
 }

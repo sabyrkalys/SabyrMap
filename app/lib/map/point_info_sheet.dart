@@ -15,6 +15,7 @@ import '../theme/app_text_scaler.dart';
 import '../widgets/app_icon.dart';
 import 'geo_utils.dart';
 import 'point_info_data.dart';
+import 'services/open_meteo_service.dart';
 import 'tools/crs_definition.dart';
 
 String formatAngleEw(double degrees) {
@@ -50,7 +51,9 @@ Future<void> showPointInfoSheet(
   UnitSettings units = const UnitSettings(),
   ValueListenable<LatLng?>? pointSource,
   Future<TerrainSample> Function(LatLng point)? terrainAt,
+  Future<WeatherInfo?> Function(double lat, double lng)? fetchWeather,
 }) {
+  final weather = fetchWeather ?? OpenMeteoService().fetchCurrent;
   return HomeNavScope.showInformation(
     context,
     (sheetContext) => _LivePointInfoSheet(
@@ -73,6 +76,7 @@ Future<void> showPointInfoSheet(
         units: units,
         now: DateTime.now(),
         environmentFuture: environment,
+        fetchWeather: weather,
         onClose: () => Navigator.of(sheetContext).maybePop(),
       ),
     ),
@@ -150,6 +154,7 @@ class PointInfoSheet extends StatelessWidget {
     this.units = const UnitSettings(),
     this.environment,
     this.environmentFuture,
+    this.fetchWeather,
     this.deviceOffset,
     this.onClose,
   });
@@ -164,6 +169,7 @@ class PointInfoSheet extends StatelessWidget {
   final UnitSettings units;
   final PointInfoEnvironment? environment;
   final Future<PointInfoEnvironment>? environmentFuture;
+  final Future<WeatherInfo?> Function(double lat, double lng)? fetchWeather;
   final Duration? deviceOffset;
   final VoidCallback? onClose;
 
@@ -377,6 +383,12 @@ class PointInfoSheet extends StatelessWidget {
                 ),
               ),
             ),
+          if (fetchWeather != null)
+            _PointInfoWeather(
+              point: point,
+              fetchWeather: fetchWeather!,
+              row: (label, text, key) => detail(label, value(text, key: key)),
+            ),
         ],
       ),
     );
@@ -440,6 +452,89 @@ class PointInfoSheet extends StatelessWidget {
       ),
     );
   }
+}
+
+/// Weather follows the same current point without replacing the panel host.
+class _PointInfoWeather extends StatefulWidget {
+  const _PointInfoWeather({required this.point, required this.fetchWeather, required this.row});
+  final LatLng point;
+  final Future<WeatherInfo?> Function(double lat, double lng) fetchWeather;
+  final Widget Function(String label, String value, Key? key) row;
+
+  @override
+  State<_PointInfoWeather> createState() => _PointInfoWeatherState();
+}
+
+class _PointInfoWeatherState extends State<_PointInfoWeather> {
+  late Future<WeatherInfo?> _future;
+
+  Future<WeatherInfo?> _load() => Future.sync(() => widget.fetchWeather(widget.point.latitude, widget.point.longitude));
+
+  @override
+  void initState() {
+    super.initState();
+    _future = _load();
+  }
+
+  @override
+  void didUpdateWidget(_PointInfoWeather oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.point != widget.point || oldWidget.fetchWeather != widget.fetchWeather) _future = _load();
+  }
+
+  @override
+  Widget build(BuildContext context) => FutureBuilder<WeatherInfo?>(
+    future: _future,
+    builder: (context, snapshot) {
+      final weather = snapshot.data;
+      String temp(double c) => '${c > 0 ? '+' : ''}${c.toStringAsFixed(1)} °C';
+      Widget row(String label, String text, String key) => widget.row(label, text, Key(key));
+      return Column(
+        mainAxisSize: MainAxisSize.min,
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Padding(
+            padding: const EdgeInsets.only(top: 12, bottom: 4),
+            child: Text('ПОГОДА', style: PointInfoSheet._value.copyWith(fontWeight: FontWeight.w500)),
+          ),
+          if (snapshot.connectionState == ConnectionState.waiting)
+            widget.row('Состояние', 'Загрузка…', null)
+          else if (weather == null)
+            widget.row('Состояние', 'Нет данных', null)
+          else ...[
+            row(
+              'Температура',
+              weather.apparentTemperatureC == null
+                  ? temp(weather.temperatureC)
+                  : '${temp(weather.temperatureC)} (ощущ. ${temp(weather.apparentTemperatureC!)})',
+              'point_info_weather_temp',
+            ),
+            row(
+              'Осадки и облачность',
+              '${(weather.precipitationMm ?? 0).toStringAsFixed(1)} мм · ${weather.cloudCoverPercent ?? 0}%',
+              'point_info_weather_precip',
+            ),
+            row(
+              'Ветер',
+              weather.windSpeedMs == null
+                  ? '—'
+                  : '${weather.windSpeedMs!.toStringAsFixed(1)} м/с${weather.windDirectionLabel.isEmpty ? '' : ', ${weather.windDirectionLabel}'}',
+              'point_info_weather_wind',
+            ),
+            if (weather.pressureMmHg != null || weather.humidityPercent != null)
+              row(
+                'Давление и влажность',
+                [
+                  if (weather.pressureMmHg != null) '${weather.pressureMmHg} мм рт. ст.',
+                  if (weather.humidityPercent != null) '${weather.humidityPercent}%',
+                ].join(' · '),
+                'point_info_weather_pressure',
+              ),
+          ],
+        ],
+      );
+    },
+  );
 }
 
 class _NorthPainter extends CustomPainter {

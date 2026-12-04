@@ -280,4 +280,30 @@ void main() {
 
     expect(result!.iconFileName, 'marker.svg');
   });
+
+  testWidgets('does not overflow when keyboard viewInsets reduce available height', (tester) async {
+    tester.view.physicalSize = const Size(360, 720);
+    tester.view.devicePixelRatio = 1.0;
+    addTearDown(tester.view.reset);
+
+    await tester.pumpWidget(
+      MediaQuery(
+        data: const MediaQueryData(
+          size: Size(360, 720),
+          viewInsets: EdgeInsets.only(bottom: 350),
+        ),
+        child: MaterialApp(
+          home: Scaffold(
+            body: WaypointFormSheet(existing: _existingWaypoint()),
+          ),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    expect(tester.takeException(), isNull);
+    await tester.ensureVisible(find.byKey(const Key('waypoint_save_button')));
+    await tester.pumpAndSettle();
+    expect(find.byKey(const Key('waypoint_save_button')), findsOneWidget);
+  });
 }

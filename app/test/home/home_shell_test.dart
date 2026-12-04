@@ -21,6 +21,7 @@ import 'package:app/navigation/measure/measure_state.dart';
 import 'package:app/theme/app_theme.dart';
 import 'package:app/map/map_screen.dart';
 import 'package:app/map/point_info_sheet.dart';
+import 'package:app/map/services/open_meteo_service.dart';
 import 'package:app/maps/dem/dem_manager.dart';
 import 'package:app/menu/menu_toggles.dart';
 import 'package:app/map/map_touch_transform.dart';
@@ -95,7 +96,8 @@ void main() {
     final landscapeCrosshair = tester.getCenter(crosshair);
     final context = tester.element(find.byType(MapScreen));
     showPointInfoSheet(context, point: const LatLng(52.52, 13.405), sk42: false,
-        additionalCoordinateSystem: 'sk42');
+        additionalCoordinateSystem: 'sk42',
+        fetchWeather: (_, _) async => const WeatherInfo(temperatureC: 7, humidityPercent: 70, windSpeedMs: 2));
     await tester.pumpAndSettle();
     final panel = find.byKey(const Key('point_info_panel'));
     expect(tester.getRect(panel), const Rect.fromLTWH(512, 0, 512, 640));
@@ -109,7 +111,9 @@ void main() {
     expect(tester.getRect(panel).left, 0);
     expect(tester.getRect(panel).bottom, 1024);
     expect(tester.getSize(panel).width, 640);
-    expect(tester.getSize(panel).height, lessThan(220));
+    expect(tester.getSize(panel).height, lessThan(1024 / 2));
+    expect(find.text('ПОГОДА'), findsOneWidget);
+    expect(find.byKey(const Key('point_info_weather_temp')), findsOneWidget);
     expect(tester.getRect(mapViewport), const Rect.fromLTWH(0, 0, 640, 1024));
     final portraitMapRect = tester.getRect(find.byType(MapLibreMap));
     final portraitCrosshair = tester.getCenter(crosshair);
