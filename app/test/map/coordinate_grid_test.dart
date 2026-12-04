@@ -1,3 +1,4 @@
+import 'package:app/map/tools/crs_definition.dart';
 import 'package:app/map/coordinate_grid.dart';
 import 'package:app/settings/settings_model.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -8,6 +9,28 @@ import 'package:app/map/coordinate_format.dart';
 void main() {
   final bounds = LatLngBounds(southwest: const LatLng(47.9, 37.7), northeast: const LatLng(48.1, 37.9));
   const center = LatLng(48, 37.8);
+
+  test('catalog grids use their own projection and never fall back to geographic degrees', () {
+    final crs = CrsDefinition(
+      id: 'EPSG:32637',
+      name: 'UTM 37N',
+      definition: '+proj=utm +zone=37 +datum=WGS84 +units=m',
+    );
+    final features = coordinateGrid(bounds, center, crs.id, crs: crs)['features'] as List;
+    final lines = features.where((f) => f['geometry']['type'] == 'LineString').toList();
+    expect(lines, isNotEmpty);
+    expect(lines.every((f) => RegExp(r'^[XY] = ').hasMatch(f['properties']['label'] as String)), isTrue);
+    for (final line in lines) {
+      final label = line['properties']['label'] as String;
+      final target = double.parse(label.substring(4));
+      for (final coordinate in line['geometry']['coordinates'] as List) {
+        final point = crs.project(coordinate[1] as double, coordinate[0] as double)!;
+        expect(label.startsWith('X') ? point.first : point.second, closeTo(target, 1));
+      }
+    }
+    expect(coordinateGrid(bounds, center, crs.id)['features'], isEmpty);
+    expect(coordinateGrid(bounds, center, 'another', crs: crs)['features'], isEmpty);
+  });
 
   test('density adds auxiliary lines without replacing major lines', () {
     for (final format in ['wgs84', 'utm', 'sk42', 'pseudo_mercator']) {

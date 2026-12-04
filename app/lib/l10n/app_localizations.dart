@@ -2177,8 +2177,32 @@ abstract class AppLocalizations {
   /// No description provided for @mapSearchNoResults.
   ///
   /// In ru, this message translates to:
-  /// **'Метки с таким названием не найдены.'**
+  /// **'Совпадений не найдено.'**
   String get mapSearchNoResults;
+
+  /// No description provided for @mapSearchPrimaryResults.
+  ///
+  /// In ru, this message translates to:
+  /// **'Основные результаты'**
+  String get mapSearchPrimaryResults;
+
+  /// No description provided for @mapSearchOtherResults.
+  ///
+  /// In ru, this message translates to:
+  /// **'Другие результаты'**
+  String get mapSearchOtherResults;
+
+  /// No description provided for @mapSearchShowAll.
+  ///
+  /// In ru, this message translates to:
+  /// **'Показать все'**
+  String get mapSearchShowAll;
+
+  /// No description provided for @mapSearchMapUnavailable.
+  ///
+  /// In ru, this message translates to:
+  /// **'В активных картах пока нет доступных имён.'**
+  String get mapSearchMapUnavailable;
 
   /// No description provided for @mapSearchRefine.
   ///
@@ -2186,11 +2210,497 @@ abstract class AppLocalizations {
   /// **'Показаны первые 20 результатов. Уточните название.'**
   String get mapSearchRefine;
 
+  /// No description provided for @mapSearchObjects.
+  ///
+  /// In ru, this message translates to:
+  /// **'Улицы и населённые пункты'**
+  String get mapSearchObjects;
+
+  /// No description provided for @mapSearchObjectsScope.
+  ///
+  /// In ru, this message translates to:
+  /// **'Поиск по активным скачанным картам и векторным тайлам в кэше. Введите от двух символов.'**
+  String get mapSearchObjectsScope;
+
+  /// No description provided for @mapSearchObjectsFailed.
+  ///
+  /// In ru, this message translates to:
+  /// **'Не удалось прочитать данные карты. Повторите поиск.'**
+  String get mapSearchObjectsFailed;
+
+  /// No description provided for @mapSearchObjectsUnavailable.
+  ///
+  /// In ru, this message translates to:
+  /// **'У активных карт нет доступных векторных данных. Откройте скачанный регион или дождитесь загрузки карты.'**
+  String get mapSearchObjectsUnavailable;
+
+  /// No description provided for @mapSearchStreet.
+  ///
+  /// In ru, this message translates to:
+  /// **'Улица'**
+  String get mapSearchStreet;
+
+  /// No description provided for @mapSearchSettlement.
+  ///
+  /// In ru, this message translates to:
+  /// **'Населённый пункт'**
+  String get mapSearchSettlement;
+
+  /// No description provided for @mapSearchNearPlace.
+  ///
+  /// In ru, this message translates to:
+  /// **'Рядом: {place}'**
+  String mapSearchNearPlace(String place);
+
+  /// No description provided for @crsImported.
+  ///
+  /// In ru, this message translates to:
+  /// **'Импортированные системы'**
+  String get crsImported;
+
+  /// No description provided for @crsMeter.
+  ///
+  /// In ru, this message translates to:
+  /// **'метр'**
+  String get crsMeter;
+
+  /// No description provided for @crsCatalogFailed.
+  ///
+  /// In ru, this message translates to:
+  /// **'Не удалось открыть каталог систем координат.'**
+  String get crsCatalogFailed;
+
+  /// No description provided for @crsUnavailable.
+  ///
+  /// In ru, this message translates to:
+  /// **'Преобразование этой системы координат пока недоступно.'**
+  String get crsUnavailable;
+
+  /// No description provided for @crsImportTitle.
+  ///
+  /// In ru, this message translates to:
+  /// **'Импортировать'**
+  String get crsImportTitle;
+
+  /// No description provided for @crsImportDescription.
+  ///
+  /// In ru, this message translates to:
+  /// **'Введите описание системы координат в формате WKT/PROJ или идентификатор EPSG/ESRI/SR-ORG из www.spatialreference.org.'**
+  String get crsImportDescription;
+
+  /// No description provided for @crsImportInvalid.
+  ///
+  /// In ru, this message translates to:
+  /// **'Введите описание WKT/PROJ или идентификатор системы координат.'**
+  String get crsImportInvalid;
+
+  /// No description provided for @crsImportNetwork.
+  ///
+  /// In ru, this message translates to:
+  /// **'Не удалось загрузить описание системы. Проверьте подключение или вставьте WKT/PROJ.'**
+  String get crsImportNetwork;
+
+  /// No description provided for @crsImportStorage.
+  ///
+  /// In ru, this message translates to:
+  /// **'Не удалось сохранить систему координат. Повторите попытку.'**
+  String get crsImportStorage;
+
+  /// No description provided for @crsRemoveMore.
+  ///
+  /// In ru, this message translates to:
+  /// **'Удалить…'**
+  String get crsRemoveMore;
+
+  /// No description provided for @crsRemove.
+  ///
+  /// In ru, this message translates to:
+  /// **'Удалить'**
+  String get crsRemove;
+
+  /// No description provided for @crsRemoveTitle.
+  ///
+  /// In ru, this message translates to:
+  /// **'Удалить импортированные системы'**
+  String get crsRemoveTitle;
+
+  /// No description provided for @crsNoImports.
+  ///
+  /// In ru, this message translates to:
+  /// **'Нет импортированных систем координат.'**
+  String get crsNoImports;
+
+  /// No description provided for @mapSearchOnScreen.
+  ///
+  /// In ru, this message translates to:
+  /// **'Метки на экране'**
+  String get mapSearchOnScreen;
+
+  /// No description provided for @mapSearchLocalOnly.
+  ///
+  /// In ru, this message translates to:
+  /// **'Онлайн-поиск пока не реализован. Доступен поиск по сохранённым меткам.'**
+  String get mapSearchLocalOnly;
+
+  /// No description provided for @mapSearchClear.
+  ///
+  /// In ru, this message translates to:
+  /// **'Удалить'**
+  String get mapSearchClear;
+
+  /// No description provided for @mapSearchSubmit.
+  ///
+  /// In ru, this message translates to:
+  /// **'Поиск'**
+  String get mapSearchSubmit;
+
   /// No description provided for @mapSearchNoLocation.
   ///
   /// In ru, this message translates to:
   /// **'У этой метки нет координат.'**
   String get mapSearchNoLocation;
+
+  /// No description provided for @projectionMapNotReady.
+  ///
+  /// In ru, this message translates to:
+  /// **'Карта ещё не готова'**
+  String get projectionMapNotReady;
+
+  /// No description provided for @projectionCriteria.
+  ///
+  /// In ru, this message translates to:
+  /// **'Критерий поиска'**
+  String get projectionCriteria;
+
+  /// No description provided for @projectionDistance.
+  ///
+  /// In ru, this message translates to:
+  /// **'Расстояние'**
+  String get projectionDistance;
+
+  /// No description provided for @projectionBearing.
+  ///
+  /// In ru, this message translates to:
+  /// **'Азимут'**
+  String get projectionBearing;
+
+  /// No description provided for @projectionReverseBearing.
+  ///
+  /// In ru, this message translates to:
+  /// **'Обратный азимут'**
+  String get projectionReverseBearing;
+
+  /// No description provided for @projectionSingleField.
+  ///
+  /// In ru, this message translates to:
+  /// **'Единое поле (для копирования/вставки)'**
+  String get projectionSingleField;
+
+  /// No description provided for @projectionNorthHint.
+  ///
+  /// In ru, this message translates to:
+  /// **'Азимут — от географического севера по часовой стрелке. Обратный азимут задаёт противоположное направление в исходной точке.'**
+  String get projectionNorthHint;
+
+  /// No description provided for @projectionGuideHint.
+  ///
+  /// In ru, this message translates to:
+  /// **'Без расстояния создаётся направляющая длиной 100 км.'**
+  String get projectionGuideHint;
+
+  /// No description provided for @projectionInvalid.
+  ///
+  /// In ru, this message translates to:
+  /// **'Проверьте ввод: расстояние больше 0 и не больше 20 000 км, азимут от 0 до 360°.'**
+  String get projectionInvalid;
+
+  /// No description provided for @projectionSaveFailed.
+  ///
+  /// In ru, this message translates to:
+  /// **'Не удалось сохранить результат. Проверьте доступ к хранилищу и повторите.'**
+  String get projectionSaveFailed;
+
+  /// No description provided for @projectionSaving.
+  ///
+  /// In ru, this message translates to:
+  /// **'Сохранение…'**
+  String get projectionSaving;
+
+  /// No description provided for @projectionGo.
+  ///
+  /// In ru, this message translates to:
+  /// **'Поиск'**
+  String get projectionGo;
+
+  /// No description provided for @routingCar.
+  ///
+  /// In ru, this message translates to:
+  /// **'Автомобиль'**
+  String get routingCar;
+
+  /// No description provided for @routingBicycle.
+  ///
+  /// In ru, this message translates to:
+  /// **'Велосипед'**
+  String get routingBicycle;
+
+  /// No description provided for @routingFoot.
+  ///
+  /// In ru, this message translates to:
+  /// **'Пешеход'**
+  String get routingFoot;
+
+  /// No description provided for @routingManual.
+  ///
+  /// In ru, this message translates to:
+  /// **'Начертить'**
+  String get routingManual;
+
+  /// No description provided for @routingPosition.
+  ///
+  /// In ru, this message translates to:
+  /// **'Позиция'**
+  String get routingPosition;
+
+  /// No description provided for @routingPositions.
+  ///
+  /// In ru, this message translates to:
+  /// **'Позиции маршрута'**
+  String get routingPositions;
+
+  /// No description provided for @routingDelete.
+  ///
+  /// In ru, this message translates to:
+  /// **'Удалить'**
+  String get routingDelete;
+
+  /// No description provided for @routingSave.
+  ///
+  /// In ru, this message translates to:
+  /// **'Сохранить маршрут'**
+  String get routingSave;
+
+  /// No description provided for @routingCalculating.
+  ///
+  /// In ru, this message translates to:
+  /// **'Расчёт маршрута…'**
+  String get routingCalculating;
+
+  /// No description provided for @routingRetry.
+  ///
+  /// In ru, this message translates to:
+  /// **'Повторить'**
+  String get routingRetry;
+
+  /// No description provided for @routingMinutes.
+  ///
+  /// In ru, this message translates to:
+  /// **'{minutes} мин'**
+  String routingMinutes(int minutes);
+
+  /// No description provided for @routingNoRoute.
+  ///
+  /// In ru, this message translates to:
+  /// **'Маршрут по дорогам не найден. Выберите другую позицию или профиль.'**
+  String get routingNoRoute;
+
+  /// No description provided for @routingLimit.
+  ///
+  /// In ru, this message translates to:
+  /// **'Достигнут предел запроса. Доступно до 25 позиций; повторите позже или сократите маршрут.'**
+  String get routingLimit;
+
+  /// No description provided for @routingInvalidResponse.
+  ///
+  /// In ru, this message translates to:
+  /// **'Сервис вернул некорректный маршрут. Уже построенная часть сохранена в черновике.'**
+  String get routingInvalidResponse;
+
+  /// No description provided for @routingUnavailable.
+  ///
+  /// In ru, this message translates to:
+  /// **'Расчёт не завершён. Проверьте интернет и повторите.'**
+  String get routingUnavailable;
+
+  /// No description provided for @routingManualHint.
+  ///
+  /// In ru, this message translates to:
+  /// **'Позиции соединяются прямыми отрезками без интернета.'**
+  String get routingManualHint;
+
+  /// No description provided for @routingSource.
+  ///
+  /// In ru, this message translates to:
+  /// **'Источник маршрутов'**
+  String get routingSource;
+
+  /// No description provided for @routingOnlineSource.
+  ///
+  /// In ru, this message translates to:
+  /// **'Онлайн: OSRM / FOSSGIS · © OpenStreetMap'**
+  String get routingOnlineSource;
+
+  /// No description provided for @routingOnlineNotice.
+  ///
+  /// In ru, this message translates to:
+  /// **'Расчёт по дорогам требует интернета. Координаты выбранных позиций передаются сервису FOSSGIS (OSRM), где запросы записываются в журнал. Карты и данные дорог: © OpenStreetMap contributors.'**
+  String get routingOnlineNotice;
+
+  /// No description provided for @routingFixMap.
+  ///
+  /// In ru, this message translates to:
+  /// **'Исправить карту'**
+  String get routingFixMap;
+
+  /// No description provided for @routingLinkFailed.
+  ///
+  /// In ru, this message translates to:
+  /// **'Не удалось открыть ссылку.'**
+  String get routingLinkFailed;
+
+  /// No description provided for @routingDeferred.
+  ///
+  /// In ru, this message translates to:
+  /// **'Автомаршрутизация пока не реализована.'**
+  String get routingDeferred;
+
+  /// No description provided for @measurementPositions.
+  ///
+  /// In ru, this message translates to:
+  /// **'Позиции измерения'**
+  String get measurementPositions;
+
+  /// No description provided for @measurementSave.
+  ///
+  /// In ru, this message translates to:
+  /// **'Сохранить измерение'**
+  String get measurementSave;
+
+  /// No description provided for @measurementFinish.
+  ///
+  /// In ru, this message translates to:
+  /// **'Сохранить и закрыть'**
+  String get measurementFinish;
+
+  /// No description provided for @measurementHelpTitle.
+  ///
+  /// In ru, this message translates to:
+  /// **'Помощь с измерением'**
+  String get measurementHelpTitle;
+
+  /// No description provided for @measurementHelpContent.
+  ///
+  /// In ru, this message translates to:
+  /// **'Переместите карту. Расстояние и азимут считаются от последней точки до прицела. Нажмите «Позиция», чтобы добавить точку, или «Удалить», чтобы убрать последнюю. Кнопка поиска переносит прицел к найденному месту. Сохраните измерение, чтобы оставить линию на карте.'**
+  String get measurementHelpContent;
+
+  /// No description provided for @measurementSaveFailed.
+  ///
+  /// In ru, this message translates to:
+  /// **'Не удалось сохранить измерение. Черновик сохранён, повторите запись.'**
+  String get measurementSaveFailed;
+
+  /// No description provided for @measurementClear.
+  ///
+  /// In ru, this message translates to:
+  /// **'Сбросить'**
+  String get measurementClear;
+
+  /// No description provided for @measurementClearQuestion.
+  ///
+  /// In ru, this message translates to:
+  /// **'Сбросить текущее измерение?'**
+  String get measurementClearQuestion;
+
+  /// No description provided for @measurementNoElevation.
+  ///
+  /// In ru, this message translates to:
+  /// **'Нет данных высоты'**
+  String get measurementNoElevation;
+
+  /// No description provided for @measurementEditHeight.
+  ///
+  /// In ru, this message translates to:
+  /// **'Задать высоту'**
+  String get measurementEditHeight;
+
+  /// No description provided for @measurementHeightMeters.
+  ///
+  /// In ru, this message translates to:
+  /// **'Высота, м'**
+  String get measurementHeightMeters;
+
+  /// No description provided for @measurementHeightManual.
+  ///
+  /// In ru, this message translates to:
+  /// **'вручную'**
+  String get measurementHeightManual;
+
+  /// No description provided for @measurementHeightDem.
+  ///
+  /// In ru, this message translates to:
+  /// **'DEM'**
+  String get measurementHeightDem;
+
+  /// No description provided for @measurementHeightInvalid.
+  ///
+  /// In ru, this message translates to:
+  /// **'Введите высоту от −12 000 до 100 000 м.'**
+  String get measurementHeightInvalid;
+
+  /// No description provided for @measurementPointCount.
+  ///
+  /// In ru, this message translates to:
+  /// **'{count} точ.'**
+  String measurementPointCount(int count);
+
+  /// No description provided for @measurementRise.
+  ///
+  /// In ru, this message translates to:
+  /// **'Перепад'**
+  String get measurementRise;
+
+  /// No description provided for @measurementLastLeg.
+  ///
+  /// In ru, this message translates to:
+  /// **'Последний отрезок'**
+  String get measurementLastLeg;
+
+  /// No description provided for @measurementDemHint.
+  ///
+  /// In ru, this message translates to:
+  /// **'Высоты: локальные DEM. Ввод вручную — через список позиций.'**
+  String get measurementDemHint;
+
+  /// No description provided for @measurementApply.
+  ///
+  /// In ru, this message translates to:
+  /// **'Применить'**
+  String get measurementApply;
+
+  /// No description provided for @pointInfoCoordinates.
+  ///
+  /// In ru, this message translates to:
+  /// **'Координаты'**
+  String get pointInfoCoordinates;
+
+  /// No description provided for @pointInfoDeclination.
+  ///
+  /// In ru, this message translates to:
+  /// **'Склонен.'**
+  String get pointInfoDeclination;
+
+  /// No description provided for @pointInfoElevation.
+  ///
+  /// In ru, this message translates to:
+  /// **'Высота'**
+  String get pointInfoElevation;
+
+  /// No description provided for @pointInfoCopy.
+  ///
+  /// In ru, this message translates to:
+  /// **'Копировать'**
+  String get pointInfoCopy;
 }
 
 class _AppLocalizationsDelegate

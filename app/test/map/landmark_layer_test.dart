@@ -1,3 +1,5 @@
+import 'package:app/navigation/measure/measure_controller.dart';
+import 'package:app/navigation/measure/measurement_object.dart';
 import 'dart:typed_data';
 
 import 'package:app/landmarks/map_data/landmark_features.dart';
@@ -13,6 +15,40 @@ LandmarkLocation _loc(double lat, double lon) => LandmarkLocation(latitude: lat,
 Map<String, dynamic> _props(Map<String, dynamic> feature) => feature['properties'] as Map<String, dynamic>;
 
 void main() {
+  test('measurement labels keep their segment colour and WGS84 distance with readable casing', () {
+    final controller = MeasureController();
+    addTearDown(controller.dispose);
+    controller.addPoint(_loc(0, 0));
+    controller.addPoint(_loc(1, 0));
+    final features = LandmarkFeatures.of('/measure.trk', controller.state.toTrackObject());
+    final prepared = LandmarkLayer.prepare(features, (_, _) => null);
+    final line = prepared.features.singleWhere((f) => _props(f)['role'] == 'line');
+    final label = prepared.features.singleWhere((f) => _props(f)['role'] == 'label');
+    expect(_props(label)['paint_color'], _props(line)['paint_color']);
+    final direction = prepared.features.singleWhere((f) => _props(f)['role'] == 'measurementArrow');
+    expect(_props(direction)['measurement_arrow'], 'landmarks-measurement-arrow-FF0000');
+    expect((direction['geometry'] as Map)['coordinates'], [0.0, .75]);
+    expect((label['geometry'] as Map)['coordinates'], [0.0, .5]);
+    expect(_props(direction)['paint_color'], _props(line)['paint_color']);
+    expect(_props(direction)['text'], isNull);
+    expect(_props(label)['measurement_arrow'], isNull);
+    expect(_props(label)['text'], '110,57\u202fкм\n0.0°');
+    final style = LandmarkLayer.styleProperties(MarkerSize.medium)[LandmarkLayer.measurementLabelLayerId]!.toJson();
+    expect(style['text-color'], '#FFFFFF');
+    expect(style['text-halo-color'], '#212121');
+    expect(style['text-anchor'], 'center');
+    expect(style['text-offset'], [0, 0]);
+    expect(style['icon-image'], isNull);
+    final arrow = LandmarkLayer.styleProperties(MarkerSize.medium)[LandmarkLayer.measurementArrowLayerId]!.toJson();
+    expect(arrow['icon-image'], ['get', 'measurement_arrow']);
+    expect(arrow['icon-rotate'], ['get', 'measurement_bearing']);
+    expect(arrow['icon-rotation-alignment'], 'map');
+    expect(arrow['icon-allow-overlap'], true);
+    expect(arrow['text-field'], isNull);
+    expect(LandmarkLayer.layerIds.indexOf(LandmarkLayer.measurementArrowLayerId),
+        greaterThan(LandmarkLayer.layerIds.indexOf(LandmarkLayer.measurementLabelLayerId)));
+  });
+
   test('default text names follow the names switch; explicit names and location points remain', () {
     final features = [
       for (final placement in TextPlacement.values)

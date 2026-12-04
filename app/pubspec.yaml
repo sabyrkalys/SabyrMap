@@ -16,7 +16,7 @@ publish_to: 'none' # Remove this line if you wish to publish to pub.dev
 # https://developer.apple.com/library/archive/documentation/General/Reference/InfoPlistKeyReference/Articles/CoreFoundationKeys.html
 # In Windows, build-name is used as the major, minor, and patch parts
 # of the product and file versions while build-number is used as the build suffix.
-version: 1.0.9+11
+version: 1.0.29+31
 
 environment:
   sdk: ^3.9.2
@@ -60,6 +60,8 @@ dependencies:
   watcher: ^1.2.1
   proj4dart: ^3.0.0
   mgrs_dart: ^3.0.0
+  lat_lng_to_timezone: ^0.2.0
+  timezone: 0.10.1
 
 dev_dependencies:
   flutter_test:
@@ -87,6 +89,7 @@ flutter:
   assets:
     - assets/icons/
     - assets/maps/
+    - assets/crs/
     # Встроенная базовая карта мира (Natural Earth, z0–5): tools/build/pmtiles_to_mbtiles.py.
     - assets/base/
     # Сертификаты своих серверов (стенд, внутренний УЦ) — см. certs/README.md.

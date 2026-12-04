@@ -18,6 +18,10 @@ import '../../waypoints/waypoint_dialog/waypoint_data.dart';
 import '../../waypoints/waypoint_dialog/waypoint_dialog.dart';
 import '../map_focus.dart';
 import '../map_target.dart';
+import '../tools/location_projection_dialog.dart';
+import '../routing/auto_routing_actions.dart';
+import '../tools/measurement_actions.dart';
+import '../../navigation/measure/measure_state.dart';
 import 'shape_dialogs.dart';
 
 /// «Новая метка»: путевая точка открывает форму, медиаточки — захват в прицеле.
@@ -80,6 +84,13 @@ Future<void> openNewMarker(
     case MarkerTypeIds.text:
       onDrawingStarted?.call();
       await createTextAtCrosshair(host, container);
+    case 'measure' || 'slope':
+      await openMeasurement(host, container, type.id == 'slope' ? MeasureMode.slope : MeasureMode.distance, onStarted: onDrawingStarted);
+    case 'auto_routing':
+      await startAutoRouting(host, container, onStarted: onDrawingStarted);
+    case 'project_location':
+      onDrawingStarted?.call();
+      await showLocationProjection(host, container);
     default:
       // The other types come in a later iteration.
       debugPrint('Selected: ${type.id}');

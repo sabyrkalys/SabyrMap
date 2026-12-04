@@ -4,6 +4,7 @@ import 'package:mgrs_dart/mgrs_dart.dart';
 import 'package:proj4dart/proj4dart.dart' as proj;
 
 import 'sk42.dart';
+import 'tools/crs_definition.dart';
 
 /// Stable persisted IDs for formats implemented by [formatMapCoordinates].
 const supportedCoordinateFormats = <String>{
@@ -24,7 +25,16 @@ const supportedCoordinateFormats = <String>{
   'pseudo_mercator',
 };
 
-String formatMapCoordinates(double latitude, double longitude, String format, {int? precision}) {
+String formatMapCoordinates(double latitude, double longitude, String format, {int? precision, CrsDefinition? crs}) {
+  if (format == 'pulkovo42_dd') format = 'pulkovo42_d'; // Legacy geographic grid ID.
+  if (crs != null) {
+    if (crs.id != format) return '—';
+    final value = crs.project(latitude, longitude);
+    if (value == null) return '—';
+    return 'X = ${crs.formatValue(value.first)}  Y = ${crs.formatValue(value.second)}';
+  }
+  // A missing custom definition must never be displayed as WGS84.
+  if (!supportedCoordinateFormats.contains(format)) return '—';
   switch (format) {
     case 'sk42':
       final p = toSk42(latitude, longitude);
@@ -203,7 +213,7 @@ String _openLocationCode(double latitude, double longitude) {
 /// Splits a formatted coordinate into its natural components for compact displays.
 /// Formats that represent a single code remain one line.
 List<String> formatCoordinateLines(String formatted, String format) {
-  if (format == 'sk42' || format == 'pseudo_mercator' || format == 'world_mercator') {
+  if (formatted.startsWith('X = ') || format == 'sk42' || format == 'pseudo_mercator' || format == 'world_mercator') {
     return formatted.split('  ');
   }
   if (format == 'mgrs') {

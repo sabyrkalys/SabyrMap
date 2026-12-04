@@ -1092,12 +1092,298 @@ class AppLocalizationsEn extends AppLocalizations {
   String get mapSearchName => 'Landmark name';
 
   @override
-  String get mapSearchNoResults => 'No landmarks match this name.';
+  String get mapSearchNoResults => 'No matches found.';
+
+  @override
+  String get mapSearchPrimaryResults => 'Top results';
+
+  @override
+  String get mapSearchOtherResults => 'Other results';
+
+  @override
+  String get mapSearchShowAll => 'Show all';
+
+  @override
+  String get mapSearchMapUnavailable =>
+      'Name data is unavailable for the active maps.';
 
   @override
   String get mapSearchRefine =>
       'The first 20 results are shown. Refine the name.';
 
   @override
+  String get mapSearchObjects => 'Streets and settlements';
+
+  @override
+  String get mapSearchObjectsScope =>
+      'Searches active downloaded maps and cached vector tiles. Enter at least two characters.';
+
+  @override
+  String get mapSearchObjectsFailed =>
+      'Could not read the map data. Try searching again.';
+
+  @override
+  String get mapSearchObjectsUnavailable =>
+      'No active vector map data is available. Open a downloaded region or wait for the map to load.';
+
+  @override
+  String get mapSearchStreet => 'Street';
+
+  @override
+  String get mapSearchSettlement => 'Settlement';
+
+  @override
+  String mapSearchNearPlace(String place) {
+    return 'Near $place';
+  }
+
+  @override
+  String get crsImported => 'Imported systems';
+
+  @override
+  String get crsMeter => 'metre';
+
+  @override
+  String get crsCatalogFailed =>
+      'Could not load the coordinate-system catalog.';
+
+  @override
+  String get crsUnavailable =>
+      'This coordinate-system transformation is not available yet.';
+
+  @override
+  String get crsImportTitle => 'Import';
+
+  @override
+  String get crsImportDescription =>
+      'Enter a WKT/PROJ coordinate-system description or an EPSG/ESRI/SR-ORG identifier from www.spatialreference.org.';
+
+  @override
+  String get crsImportInvalid =>
+      'Enter a WKT/PROJ description or a coordinate-system identifier.';
+
+  @override
+  String get crsImportNetwork =>
+      'Could not load the description. Check the connection or paste WKT/PROJ.';
+
+  @override
+  String get crsImportStorage =>
+      'Could not save the coordinate system. Please try again.';
+
+  @override
+  String get crsRemoveMore => 'Delete…';
+
+  @override
+  String get crsRemove => 'Delete';
+
+  @override
+  String get crsRemoveTitle => 'Delete imported systems';
+
+  @override
+  String get crsNoImports => 'No imported coordinate systems.';
+
+  @override
+  String get mapSearchOnScreen => 'On-screen landmarks';
+
+  @override
+  String get mapSearchLocalOnly =>
+      'Online search is not implemented yet. Saved landmarks can be searched.';
+
+  @override
+  String get mapSearchClear => 'Clear';
+
+  @override
+  String get mapSearchSubmit => 'Search';
+
+  @override
   String get mapSearchNoLocation => 'This landmark has no location.';
+
+  @override
+  String get projectionMapNotReady => 'The map is not ready yet';
+
+  @override
+  String get projectionCriteria => 'Search criterion';
+
+  @override
+  String get projectionDistance => 'Distance';
+
+  @override
+  String get projectionBearing => 'Bearing';
+
+  @override
+  String get projectionReverseBearing => 'Back bearing';
+
+  @override
+  String get projectionSingleField => 'Single field (for copying/pasting)';
+
+  @override
+  String get projectionNorthHint =>
+      'Bearing is clockwise from geographic north. Back bearing selects the opposite direction at the starting point.';
+
+  @override
+  String get projectionGuideHint =>
+      'Without a distance, a 100 km guide is created.';
+
+  @override
+  String get projectionInvalid =>
+      'Check the input: distance above 0 and up to 20,000 km, bearing from 0 to 360°.';
+
+  @override
+  String get projectionSaveFailed =>
+      'Could not save the result. Check storage access and try again.';
+
+  @override
+  String get projectionSaving => 'Saving…';
+
+  @override
+  String get projectionGo => 'Search';
+
+  @override
+  String get routingCar => 'Car';
+
+  @override
+  String get routingBicycle => 'Bicycle';
+
+  @override
+  String get routingFoot => 'Walking';
+
+  @override
+  String get routingManual => 'Draw';
+
+  @override
+  String get routingPosition => 'Position';
+
+  @override
+  String get routingPositions => 'Route positions';
+
+  @override
+  String get routingDelete => 'Delete';
+
+  @override
+  String get routingSave => 'Save route';
+
+  @override
+  String get routingCalculating => 'Calculating route…';
+
+  @override
+  String get routingRetry => 'Retry';
+
+  @override
+  String routingMinutes(int minutes) {
+    return '$minutes min';
+  }
+
+  @override
+  String get routingNoRoute =>
+      'No road route found. Choose another position or profile.';
+
+  @override
+  String get routingLimit =>
+      'Request limit reached. Up to 25 positions are supported; try later or shorten the route.';
+
+  @override
+  String get routingInvalidResponse =>
+      'The service returned an invalid route. The previous draft is retained.';
+
+  @override
+  String get routingUnavailable =>
+      'Calculation did not finish. Check your connection and retry.';
+
+  @override
+  String get routingManualHint =>
+      'Positions are joined by straight segments without internet.';
+
+  @override
+  String get routingSource => 'Routing source';
+
+  @override
+  String get routingOnlineSource => 'Online: OSRM / FOSSGIS · © OpenStreetMap';
+
+  @override
+  String get routingOnlineNotice =>
+      'Road routing requires internet. Selected positions are sent to FOSSGIS (OSRM), which logs requests. Map and road data: © OpenStreetMap contributors.';
+
+  @override
+  String get routingFixMap => 'Fix the map';
+
+  @override
+  String get routingLinkFailed => 'Could not open the link.';
+
+  @override
+  String get routingDeferred => 'Auto-routing is not implemented yet.';
+
+  @override
+  String get measurementPositions => 'Measurement positions';
+
+  @override
+  String get measurementSave => 'Save measurement';
+
+  @override
+  String get measurementFinish => 'Save and close';
+
+  @override
+  String get measurementHelpTitle => 'Measurement help';
+
+  @override
+  String get measurementHelpContent =>
+      'Move the map to see the distance and bearing from the last point to the crosshair. Use Position to add a point or Delete to remove the last point. Search moves the crosshair to a result. Save the measurement to keep the line on the map.';
+
+  @override
+  String get measurementSaveFailed =>
+      'Could not save the measurement. The draft is retained; try again.';
+
+  @override
+  String get measurementClear => 'Reset';
+
+  @override
+  String get measurementClearQuestion => 'Reset the current measurement?';
+
+  @override
+  String get measurementNoElevation => 'No elevation data';
+
+  @override
+  String get measurementEditHeight => 'Set elevation';
+
+  @override
+  String get measurementHeightMeters => 'Elevation, m';
+
+  @override
+  String get measurementHeightManual => 'manual';
+
+  @override
+  String get measurementHeightDem => 'DEM';
+
+  @override
+  String get measurementHeightInvalid =>
+      'Enter an elevation from −12,000 to 100,000 m.';
+
+  @override
+  String measurementPointCount(int count) {
+    return '$count pts';
+  }
+
+  @override
+  String get measurementRise => 'Rise';
+
+  @override
+  String get measurementLastLeg => 'Last segment';
+
+  @override
+  String get measurementDemHint =>
+      'Elevations: local DEM. Enter heights manually in the position list.';
+
+  @override
+  String get measurementApply => 'Apply';
+
+  @override
+  String get pointInfoCoordinates => 'Coordinates';
+
+  @override
+  String get pointInfoDeclination => 'Declin.';
+
+  @override
+  String get pointInfoElevation => 'Elevation';
+
+  @override
+  String get pointInfoCopy => 'Copy';
 }

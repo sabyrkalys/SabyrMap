@@ -7,10 +7,16 @@ import 'package:app/maps/settings/maps_settings.dart';
 import 'package:app/storage/storage_paths.dart';
 import 'package:path/path.dart' as p;
 
+import '../../navigation/measure/wgs84_geodesic.dart';
 import 'dem_coverage.dart';
 import 'dem_descriptor.dart';
 import 'dem_settings.dart';
 import 'dem_tile.dart';
+
+class TerrainSample {
+  const TerrainSample({this.elevationMeters, this.slopePercent});
+  final double? elevationMeters, slopePercent;
+}
 
 /// Данные высот из файлов `.hgt` в `<корень>/datastore/dem` (с подпапками).
 ///
@@ -111,6 +117,40 @@ class DemManager {
     if (descriptor == null) return null;
     final tile = await loadTile(descriptor);
     return tile?.sample(location.longitude - descriptor.tileX, location.latitude - descriptor.tileY);
+  }
+
+  /// Local terrain gradient. Missing neighbours leave the slope unknown.
+  Future<TerrainSample> terrainAt(LandmarkLocation location) async {
+    if (!_settings.useElevationData) return const TerrainSample();
+    final descriptor = await findTileFor(location);
+    if (descriptor == null) return const TerrainSample();
+    final tile = await loadTile(descriptor);
+    if (tile == null) return const TerrainSample();
+    final x = location.longitude - descriptor.tileX;
+    final y = location.latitude - descriptor.tileY;
+    final height = tile.sample(x, y);
+    if (height == null) return const TerrainSample();
+    final step = 1 / (descriptor.samplesPerRow - 1);
+    final west = max(0.0, x - step), east = min(1.0, x + step);
+    final south = max(0.0, y - step), north = min(1.0, y + step);
+    final zw = tile.sample(west, y), ze = tile.sample(east, y);
+    final zs = tile.sample(x, south), zn = tile.sample(x, north);
+    if (zw == null || ze == null || zs == null || zn == null) return TerrainSample(elevationMeters: height);
+    final dx = Wgs84Geodesic.inverse(
+      location.latitude,
+      descriptor.tileX + west,
+      location.latitude,
+      descriptor.tileX + east,
+    ).distanceMeters;
+    final dy = Wgs84Geodesic.inverse(
+      descriptor.tileY + south,
+      location.longitude,
+      descriptor.tileY + north,
+      location.longitude,
+    ).distanceMeters;
+    if (dx <= 0 || dy <= 0) return TerrainSample(elevationMeters: height);
+    final gx = (ze - zw) / dx, gy = (zn - zs) / dy;
+    return TerrainSample(elevationMeters: height, slopePercent: sqrt(gx * gx + gy * gy) * 100);
   }
 
   /// Забыть найденные файлы (после добавления новых).

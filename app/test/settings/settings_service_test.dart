@@ -1,3 +1,4 @@
+import 'package:app/map/tools/crs_definition.dart';
 import 'dart:convert';
 import 'dart:io';
 
@@ -136,6 +137,59 @@ void main() {
     expect(service.value.display.secondaryLocationFormat, isNull);
     expect(display.containsKey('coordinate_precision'), isFalse);
     expect(service.value.display.locationFormat, LocationFormat.decimalDegrees);
+  });
+
+  test('catalog definitions persist, export and clear independently from built-in formats', () async {
+    await service.initialize();
+    final first = CrsDefinition(
+      id: 'EPSG:32630',
+      name: 'WGS 84 / UTM zone 30N',
+      definition: '+proj=utm +zone=30 +datum=WGS84 +units=m',
+    );
+    final second = CrsDefinition(
+      id: 'user:qa',
+      name: 'QA grid',
+      definition: '+proj=utm +zone=31 +datum=WGS84 +units=m',
+      imported: true,
+    );
+    await service.update(
+      (s) => s.copyWith(
+        display: s.display.copyWith(coordinateCrs: first, additionalCoordinateCrs: second),
+      ),
+    );
+    final raw = jsonDecode(await service.exportJson()) as Map<String, dynamic>;
+    final restored = SettingsConfig.fromJson(raw).display;
+    expect(restored.coordinateSystem, first.id);
+    expect(restored.additionalCoordinateSystem, second.id);
+    expect(restored.coordinateCrs!.definition, first.definition);
+    expect(restored.additionalCoordinateCrs!.definition, second.definition);
+    expect(restored.copyWith(nightMode: true).coordinateCrs!.id, first.id);
+    expect(restored.copyWith(coordinateCrs: null).coordinateSystem, 'wgs84');
+    final builtin = restored.copyWith(locationFormat: LocationFormat.mgrs);
+    expect(builtin.coordinateCrs, isNull);
+    expect(builtin.coordinateSystem, 'mgrs');
+    expect(builtin.additionalCoordinateCrs!.id, second.id);
+    await service.update((s) => s.copyWith(display: builtin));
+    final switched = jsonDecode(await service.exportJson()) as Map;
+    expect((switched['display'] as Map).containsKey('location_crs'), isFalse);
+    expect((switched['display'] as Map).containsKey('secondary_location_crs'), isTrue);
+    final cleared = builtin.copyWith(secondaryLocationFormat: null);
+    expect(cleared.additionalCoordinateCrs, isNull);
+    expect(cleared.additionalCoordinateSystem, 'none');
+    final broken = Map<String, dynamic>.from(raw);
+    broken['display'] = {
+      ...raw['display'] as Map,
+      'location_crs': {'id': 'bad'},
+      'night_mode': true,
+    };
+    final fallback = SettingsConfig.fromJson(broken).display;
+    expect(fallback.coordinateSystem, 'wgs84');
+    expect(fallback.coordinateCrs, isNull);
+    expect(fallback.additionalCoordinateCrs!.id, second.id);
+    expect(fallback.nightMode, isTrue);
+    await service.reset();
+    expect(service.value.display.coordinateCrs, isNull);
+    expect(service.value.display.additionalCoordinateCrs, isNull);
   });
 
   test('external format edits notify listeners and update both formats', () async {

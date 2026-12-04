@@ -93,6 +93,7 @@ Future<void> showMapLandmarkSheet(BuildContext context, WidgetRef ref, LandmarkI
             at.longitude,
             display.coordinateSystem,
             precision: display.coordinatePrecision,
+            crs: display.coordinateCrs,
           );
           try {
             await services.shareService.shareText('${item.name}\n$coordinates');
@@ -669,12 +670,22 @@ class _MapLandmarkSheetState extends ConsumerState<MapLandmarkSheet> {
 
   Widget _locationSection(LandmarkLocation at, LandmarkDetailsData data, SettingsConfig settings) {
     final display = settings.display;
-    String coordinatesOf(String format) =>
-        formatMapCoordinates(at.latitude, at.longitude, format, precision: display.coordinatePrecision);
-    final primary = coordinatesOf(display.coordinateSystem);
-    final secondary = display.secondaryLocationFormat == null
+    final primary = formatMapCoordinates(
+      at.latitude,
+      at.longitude,
+      display.coordinateSystem,
+      precision: display.coordinatePrecision,
+      crs: display.coordinateCrs,
+    );
+    final secondary = display.additionalCoordinateSystem == 'none'
         ? null
-        : coordinatesOf(display.additionalCoordinateSystem);
+        : formatMapCoordinates(
+            at.latitude,
+            at.longitude,
+            display.additionalCoordinateSystem,
+            precision: display.coordinatePrecision,
+            crs: display.additionalCoordinateCrs,
+          );
     return Column(
       children: [
         _sectionHeader(

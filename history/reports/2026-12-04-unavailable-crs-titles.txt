@@ -1,0 +1,837 @@
+AbInvA96_2020 Grid
+AbInvA96_2020-IRF
+Agadez
+AGD66 / AMG zone 48
+AGD84 / AMG zone 48
+AGD84 / AMG zone 57
+AGD84 / AMG zone 58
+Anguilla 1957
+Anguilla 1957 / British West Indies Grid
+ATF (Paris)
+ATF (Paris) / Nord de Guerre
+ATRF2014
+ATS77
+ATS77 / MTM Nova Scotia zone 4
+ATS77 / MTM Nova Scotia zone 5
+ATS77 / New Brunswick Stereographic (ATS77)
+ATS77 / Prince Edward Isl. Stereographic (ATS77)
+ATS77 / UTM zone 19N
+ATS77 / UTM zone 20N
+BD50
+BD50 (Brussels)
+BD50 (Brussels) / Belge Lambert 50
+Beijing 1954 / 3-degree Gauss-Kruger CM 102E
+Beijing 1954 / 3-degree Gauss-Kruger CM 105E
+Beijing 1954 / 3-degree Gauss-Kruger CM 126E
+Beijing 1954 / 3-degree Gauss-Kruger CM 129E
+Beijing 1954 / 3-degree Gauss-Kruger CM 132E
+Beijing 1954 / 3-degree Gauss-Kruger CM 135E
+Beijing 1954 / 3-degree Gauss-Kruger CM 75E
+Beijing 1954 / 3-degree Gauss-Kruger CM 90E
+Beijing 1954 / 3-degree Gauss-Kruger CM 93E
+Beijing 1954 / 3-degree Gauss-Kruger CM 96E
+Beijing 1954 / 3-degree Gauss-Kruger CM 99E
+Beijing 1954 / 3-degree Gauss-Kruger zone 25
+Beijing 1954 / 3-degree Gauss-Kruger zone 30
+Beijing 1954 / 3-degree Gauss-Kruger zone 31
+Beijing 1954 / 3-degree Gauss-Kruger zone 32
+Beijing 1954 / 3-degree Gauss-Kruger zone 33
+Beijing 1954 / 3-degree Gauss-Kruger zone 34
+Beijing 1954 / 3-degree Gauss-Kruger zone 35
+Beijing 1954 / 3-degree Gauss-Kruger zone 42
+Beijing 1954 / 3-degree Gauss-Kruger zone 43
+Beijing 1954 / 3-degree Gauss-Kruger zone 44
+Beijing 1954 / 3-degree Gauss-Kruger zone 45
+Beijing 1954 / Gauss-Kruger 16N
+Beijing 1954 / Gauss-Kruger 17N
+Beijing 1954 / Gauss-Kruger 22N
+Beijing 1954 / Gauss-Kruger 23N
+Beijing 1954 / Gauss-Kruger CM 129E
+Beijing 1954 / Gauss-Kruger CM 135E
+Beijing 1954 / Gauss-Kruger CM 93E
+Beijing 1954 / Gauss-Kruger CM 99E
+Beijing 1954 / Gauss-Kruger zone 16
+Beijing 1954 / Gauss-Kruger zone 17
+Beijing 1954 / Gauss-Kruger zone 22
+Beijing 1954 / Gauss-Kruger zone 23
+Bern 1938
+Cape / Lo15
+CGCS2000 / 3-degree Gauss-Kruger CM 102E
+CGCS2000 / 3-degree Gauss-Kruger CM 105E
+CGCS2000 / 3-degree Gauss-Kruger CM 108E
+CGCS2000 / 3-degree Gauss-Kruger CM 111E
+CGCS2000 / 3-degree Gauss-Kruger CM 114E
+CGCS2000 / 3-degree Gauss-Kruger CM 117E
+CGCS2000 / 3-degree Gauss-Kruger CM 120E
+CGCS2000 / 3-degree Gauss-Kruger CM 123E
+CGCS2000 / 3-degree Gauss-Kruger CM 126E
+CGCS2000 / 3-degree Gauss-Kruger CM 129E
+CGCS2000 / 3-degree Gauss-Kruger CM 132E
+CGCS2000 / 3-degree Gauss-Kruger CM 135E
+CGCS2000 / 3-degree Gauss-Kruger CM 75E
+CGCS2000 / 3-degree Gauss-Kruger CM 78E
+CGCS2000 / 3-degree Gauss-Kruger CM 81E
+CGCS2000 / 3-degree Gauss-Kruger CM 84E
+CGCS2000 / 3-degree Gauss-Kruger CM 87E
+CGCS2000 / 3-degree Gauss-Kruger CM 90E
+CGCS2000 / 3-degree Gauss-Kruger CM 93E
+CGCS2000 / 3-degree Gauss-Kruger CM 96E
+CGCS2000 / 3-degree Gauss-Kruger CM 99E
+CGCS2000 / 3-degree Gauss-Kruger zone 25
+CGCS2000 / 3-degree Gauss-Kruger zone 26
+CGCS2000 / 3-degree Gauss-Kruger zone 27
+CGCS2000 / 3-degree Gauss-Kruger zone 28
+CGCS2000 / 3-degree Gauss-Kruger zone 29
+CGCS2000 / 3-degree Gauss-Kruger zone 30
+CGCS2000 / 3-degree Gauss-Kruger zone 31
+CGCS2000 / 3-degree Gauss-Kruger zone 32
+CGCS2000 / 3-degree Gauss-Kruger zone 33
+CGCS2000 / 3-degree Gauss-Kruger zone 34
+CGCS2000 / 3-degree Gauss-Kruger zone 35
+CGCS2000 / 3-degree Gauss-Kruger zone 36
+CGCS2000 / 3-degree Gauss-Kruger zone 37
+CGCS2000 / 3-degree Gauss-Kruger zone 38
+CGCS2000 / 3-degree Gauss-Kruger zone 39
+CGCS2000 / 3-degree Gauss-Kruger zone 40
+CGCS2000 / 3-degree Gauss-Kruger zone 41
+CGCS2000 / 3-degree Gauss-Kruger zone 42
+CGCS2000 / 3-degree Gauss-Kruger zone 43
+CGCS2000 / 3-degree Gauss-Kruger zone 44
+CGCS2000 / 3-degree Gauss-Kruger zone 45
+CGCS2000 / Gauss-Kruger CM 105E
+CGCS2000 / Gauss-Kruger CM 111E
+CGCS2000 / Gauss-Kruger CM 117E
+CGCS2000 / Gauss-Kruger CM 123E
+CGCS2000 / Gauss-Kruger CM 129E
+CGCS2000 / Gauss-Kruger CM 135E
+CGCS2000 / Gauss-Kruger CM 75E
+CGCS2000 / Gauss-Kruger CM 81E
+CGCS2000 / Gauss-Kruger CM 87E
+CGCS2000 / Gauss-Kruger CM 93E
+CGCS2000 / Gauss-Kruger CM 99E
+CGCS2000 / Gauss-Kruger zone 13
+CGCS2000 / Gauss-Kruger zone 14
+CGCS2000 / Gauss-Kruger zone 15
+CGCS2000 / Gauss-Kruger zone 16
+CGCS2000 / Gauss-Kruger zone 17
+CGCS2000 / Gauss-Kruger zone 18
+CGCS2000 / Gauss-Kruger zone 19
+CGCS2000 / Gauss-Kruger zone 20
+CGCS2000 / Gauss-Kruger zone 21
+CGCS2000 / Gauss-Kruger zone 22
+CGCS2000 / Gauss-Kruger zone 23
+CH1903 (Bern) / LV03C
+CH1903 / LV03
+CH1903 / LV03C-G
+CH1903+ / LV95
+China Geodetic Coordinate System 2000
+CNH22 Grid
+CNH22-IRF
+Corrego Alegre 1961
+Corrego Alegre 1961 / UTM zone 21S
+Corrego Alegre 1961 / UTM zone 22S
+Corrego Alegre 1961 / UTM zone 23S
+Corrego Alegre 1961 / UTM zone 24S
+Cote d'Ivoire
+COV23 Grid
+COV23-IRF
+CWS13 Grid
+CWS13-IRF
+Dealul Piscului 1970
+Dealul Piscului 1970/ Stereo 70
+DHDN / 3-degree Gauss-Kruger zone 1
+DHDN / 3-degree Gauss-Kruger zone 1 (E-N)
+DIBA15 Grid
+DIBA15-IRF
+DoPw22 Grid
+DoPw22-IRF
+Douala
+Douala / UTM zone 32N
+EBBWV14 Grid
+EBBWV14-IRF
+ECML14 Grid
+ECML14-IRF
+ECML14_NB Grid
+ECML14_NB-IRF
+Egypt 1930
+EOS21 Grid
+EOS21-IRF
+ETRS89/DREF91/2016
+ETRS89/DREF91/2016 / 3-degree Gauss-Kruger zone 3
+ETRS89/DREF91/2016 / UTM zone 31N
+ETRS89/DREF91/2016 / UTM zone 31N (N-zE)
+ETRS89/DREF91/2016 / UTM zone 31N (zE-N)
+ETRS89/DREF91/2016 / UTM zone 32N
+ETRS89/DREF91/2016 / UTM zone 32N (N-zE)
+ETRS89/DREF91/2016 / UTM zone 32N (zE-N)
+ETRS89/DREF91/2016 / UTM zone 33N
+ETRS89/DREF91/2016 / UTM zone 33N (N-zE)
+ETRS89/DREF91/2016 / UTM zone 33N (zE-N)
+EWR2 Grid
+EWR2-IRF
+fk89
+FNL22 Grid
+FNL22-IRF
+Gandajika
+Gandajika 1970
+Garoua
+Garoua
+Garoua / UTM zone 33N
+Garoua / UTM zone 33N
+GBK19 Grid
+GBK19-IRF
+GDA94 / MGA zone 41
+GDA94 / MGA zone 42
+GDA94 / MGA zone 43
+GDA94 / MGA zone 44
+GDBD2009 / Brunei BRSO
+GDM2000 / East Malaysia BRSO
+GDM2000 / Peninsula RSO
+Greek
+Greek (Athens)
+GS reconstruction east-orientated
+GS-IRF
+GSB reconstruction east-orientated
+GSB-IRF
+Guam 1963 / Yap Islands
+Gusterberg (Ferro)
+Gusterberg Grid (Ferro)
+Guyane Francaise
+GWPBS22 Grid
+GWPBS22-IRF
+GWWAB22 Grid
+GWWAB22-IRF
+GWWWA22 Grid
+GWWWA22-IRF
+Hanoi 1972 / Gauss-Kruger zone 19
+HD72 / EOV
+Hong Kong 1963
+Hong Kong 1963 Grid System
+Hong Kong 1963 Grid System
+HS2 Survey Grid
+HS2-IRF
+HULLEE13 Grid
+HULLEE13-IRF
+IG05 Intermediate CRS
+IGC 1962 / Congo TM zone 12
+IGC 1962 / Congo TM zone 14
+IGC 1962 / Congo TM zone 16
+IGC 1962 / Congo TM zone 18
+IGC 1962 / Congo TM zone 20
+IGC 1962 / Congo TM zone 22
+IGC 1962 / Congo TM zone 24
+IGC 1962 / Congo TM zone 26
+IGC 1962 / Congo TM zone 28
+IGC 1962 / Congo TM zone 30
+IGC 1962 6th Parallel South
+IGD05
+IGD05
+IGD05/12
+IGD05/12
+IGN Astro 1960
+IGN Astro 1960 / UTM zone 28N
+IGN Astro 1960 / UTM zone 29N
+IGN Astro 1960 / UTM zone 30N
+Indian 1954 / UTM zone 46N
+Israeli Grid 05
+Jamaica 1875
+Jamaica 1875 / Jamaica (Old Grid)
+JAXA Snow Depth Polar Stereographic North
+Kalianpur 1880
+Kalianpur 1880 / India zone 0
+Kalianpur 1880 / India zone I
+Kalianpur 1880 / India zone IIa
+Kalianpur 1880 / India zone IIb
+Kalianpur 1880 / India zone IIIa
+Kalianpur 1880 / India zone IVa
+Kasai 1953
+Kasai 1953 / Congo TM zone 22
+Kasai 1953 / Congo TM zone 24
+Katanga 1955 / Katanga Gauss zone A
+Katanga 1955 / Katanga Gauss zone D
+Kertau (RSO) / RSO Malaya (ch)
+Kertau (RSO) / RSO Malaya (m)
+Kertau / R.S.O. Malaya (ch)
+KK reconstruction east-orientated
+KK-IRF
+Kousseri
+Kousseri / UTM zone 33N
+Lake
+Lake / Maracaibo Grid
+Lake / Maracaibo Grid M1
+Lake / Maracaibo Grid M3
+Lake / Maracaibo La Rosa Grid
+LKS-2020
+LKS-2020 / Latvia TM
+Locodjo 1965 / UTM zone 29N
+Loma Quintana
+Lome
+Lome / UTM zone 31N
+LTF2004(C)
+LTF2004(G)
+Madeira 1936
+Madeira 1936 / UTM zone 28N
+Madrid 1870 (Madrid)
+Madrid 1870 (Madrid) / Spain LCC
+Madzansua
+MAGNA-SIRGAS / Arauca urban grid
+MAGNA-SIRGAS / Armenia urban grid
+MAGNA-SIRGAS / Barranquilla urban grid
+MAGNA-SIRGAS / Bogota urban grid
+MAGNA-SIRGAS / Bucaramanga urban grid
+MAGNA-SIRGAS / Cali urban grid
+MAGNA-SIRGAS / Cartagena urban grid
+MAGNA-SIRGAS / Cucuta urban grid
+MAGNA-SIRGAS / Florencia urban grid
+MAGNA-SIRGAS / Ibague urban grid
+MAGNA-SIRGAS / Inirida urban grid
+MAGNA-SIRGAS / Leticia urban grid
+MAGNA-SIRGAS / Manizales urban grid
+MAGNA-SIRGAS / Medellin urban grid
+MAGNA-SIRGAS / Mitu urban grid
+MAGNA-SIRGAS / Mocoa urban grid
+MAGNA-SIRGAS / Monteria urban grid
+MAGNA-SIRGAS / Neiva urban grid
+MAGNA-SIRGAS / Pasto urban grid
+MAGNA-SIRGAS / Pereira urban grid
+MAGNA-SIRGAS / Popayan urban grid
+MAGNA-SIRGAS / Puerto Carreno urban grid
+MAGNA-SIRGAS / Quibdo urban grid
+MAGNA-SIRGAS / Riohacha urban grid
+MAGNA-SIRGAS / San Andres urban grid
+MAGNA-SIRGAS / San Jose del Guaviare urban grid
+MAGNA-SIRGAS / Santa Marta urban grid
+MAGNA-SIRGAS / Sucre urban grid
+MAGNA-SIRGAS / Tunja urban grid
+MAGNA-SIRGAS / Valledupar urban grid
+MAGNA-SIRGAS / Villavicencio urban grid
+MAGNA-SIRGAS / Yopal urban grid
+MALS09 Grid
+MALS09-IRF
+Manoca
+Mauritania 1999
+Mauritania 1999 / UTM zone 28N
+Mauritania 1999 / UTM zone 29N
+Mauritania 1999 / UTM zone 30N
+Merchich / Sahara Sud
+MGI (Ferro)
+MGI / 3-degree Gauss zone 7
+MGI / 3-degree Gauss zone 8
+MGI / Balkans zone 7
+MGI / Balkans zone 8
+MGI / Balkans zone 8
+Mhast
+Mhast (offshore)
+Mhast (offshore) / UTM zone 32S
+Mhast (onshore)
+Mhast (onshore) / UTM zone 32S
+Mhast / UTM zone 32S
+Mhast 1951
+MML07 Grid
+MML07-IRF
+MOLDOR11 Grid
+MOLDOR11-IRF
+Monte Mario (Rome) / Italy zone 2
+Mount Dillon
+Mount Dillon / Tobago Grid
+MRH21 Grid
+MRH21-IRF
+MWC18 Grid
+MWC18-IRF
+NAD Michigan / Michigan Central
+NAD Michigan / Michigan East
+NAD Michigan / Michigan North
+NAD Michigan / Michigan Old Central
+NAD Michigan / Michigan South
+NAD Michigan / Michigan West
+NAD27 / Alaska zone 1
+NAD27 / US National Atlas Equal Area
+NAD27 Michigan
+NAD27(76)
+NAD27(76) / MTM zone 10
+NAD27(76) / MTM zone 11
+NAD27(76) / MTM zone 12
+NAD27(76) / MTM zone 13
+NAD27(76) / MTM zone 14
+NAD27(76) / MTM zone 15
+NAD27(76) / MTM zone 16
+NAD27(76) / MTM zone 17
+NAD27(76) / MTM zone 8
+NAD27(76) / MTM zone 9
+NAD27(76) / UTM zone 15N
+NAD27(76) / UTM zone 16N
+NAD27(76) / UTM zone 17N
+NAD27(76) / UTM zone 18N
+NAD27(CGQ77)
+NAD27(CGQ77) / Quebec Lambert
+NAD27(CGQ77) / SCoPQ zone 10
+NAD27(CGQ77) / SCoPQ zone 2
+NAD27(CGQ77) / SCoPQ zone 3
+NAD27(CGQ77) / SCoPQ zone 4
+NAD27(CGQ77) / SCoPQ zone 5
+NAD27(CGQ77) / SCoPQ zone 6
+NAD27(CGQ77) / SCoPQ zone 7
+NAD27(CGQ77) / SCoPQ zone 8
+NAD27(CGQ77) / SCoPQ zone 9
+NAD27(CGQ77) / UTM zone 17N
+NAD27(CGQ77) / UTM zone 18N
+NAD27(CGQ77) / UTM zone 19N
+NAD27(CGQ77) / UTM zone 20N
+NAD27(CGQ77) / UTM zone 21N
+NAD83 / Alaska zone 1
+NAD83 / Michigan Oblique Mercator
+NAD83 / Puerto Rico & Virgin Is.
+NAD83 / UTM zone 24N
+NAD83(2011) / Alaska zone 1
+NAD83(2011) / Michigan Oblique Mercator
+NAD83(2011) / Oregon Coast zone (ft)
+NAD83(2011) / Oregon Coast zone (m)
+NAD83(2011) / Oregon Columbia River West zone (ft)
+NAD83(2011) / Oregon Columbia River West zone (m)
+NAD83(2011) / San Francisco SFO-B18 (ftUS)
+NAD83(CORS96)
+NAD83(CORS96) / Oregon Baker zone (ft)
+NAD83(CORS96) / Oregon Baker zone (m)
+NAD83(CORS96) / Oregon Bend-Burns zone (ft)
+NAD83(CORS96) / Oregon Bend-Burns zone (m)
+NAD83(CORS96) / Oregon Bend-Klamath Falls zone (ft)
+NAD83(CORS96) / Oregon Bend-Klamath Falls zone (m)
+NAD83(CORS96) / Oregon Bend-Redmond-Prineville zone (ft)
+NAD83(CORS96) / Oregon Bend-Redmond-Prineville zone (m)
+NAD83(CORS96) / Oregon Canyonville-Grants Pass zone (ft)
+NAD83(CORS96) / Oregon Canyonville-Grants Pass zone (m)
+NAD83(CORS96) / Oregon Coast zone (ft)
+NAD83(CORS96) / Oregon Coast zone (m)
+NAD83(CORS96) / Oregon Columbia River East zone (ft)
+NAD83(CORS96) / Oregon Columbia River East zone (m)
+NAD83(CORS96) / Oregon Columbia River West zone (ft)
+NAD83(CORS96) / Oregon Columbia River West zone (m)
+NAD83(CORS96) / Oregon Cottage Grove-Canyonville zone (ft)
+NAD83(CORS96) / Oregon Cottage Grove-Canyonville zone (m)
+NAD83(CORS96) / Oregon Dufur-Madras zone (ft)
+NAD83(CORS96) / Oregon Dufur-Madras zone (m)
+NAD83(CORS96) / Oregon Eugene zone (ft)
+NAD83(CORS96) / Oregon Eugene zone (m)
+NAD83(CORS96) / Oregon GIC Lambert (ft)
+NAD83(CORS96) / Oregon Grants Pass-Ashland zone (ft)
+NAD83(CORS96) / Oregon Grants Pass-Ashland zone (m)
+NAD83(CORS96) / Oregon Gresham-Warm Springs zone (ft)
+NAD83(CORS96) / Oregon Gresham-Warm Springs zone (m)
+NAD83(CORS96) / Oregon La Grande zone (ft)
+NAD83(CORS96) / Oregon La Grande zone (m)
+NAD83(CORS96) / Oregon LCC (m)
+NAD83(CORS96) / Oregon North
+NAD83(CORS96) / Oregon North (ft)
+NAD83(CORS96) / Oregon Ontario zone (ft)
+NAD83(CORS96) / Oregon Ontario zone (m)
+NAD83(CORS96) / Oregon Pendleton zone (ft)
+NAD83(CORS96) / Oregon Pendleton zone (m)
+NAD83(CORS96) / Oregon Pendleton-La Grande zone (ft)
+NAD83(CORS96) / Oregon Pendleton-La Grande zone (m)
+NAD83(CORS96) / Oregon Portland zone (ft)
+NAD83(CORS96) / Oregon Portland zone (m)
+NAD83(CORS96) / Oregon Salem zone (ft)
+NAD83(CORS96) / Oregon Salem zone (m)
+NAD83(CORS96) / Oregon Santiam Pass zone (ft)
+NAD83(CORS96) / Oregon Santiam Pass zone (m)
+NAD83(CORS96) / Oregon South
+NAD83(CORS96) / Oregon South (ft)
+NAD83(CORS96) / Puerto Rico and Virgin Is.
+NAD83(CSRS)v2
+NAD83(CSRS)v2 / Alberta 3TM ref merid 111 W
+NAD83(CSRS)v2 / Alberta 3TM ref merid 114 W
+NAD83(CSRS)v2 / Alberta 3TM ref merid 117 W
+NAD83(CSRS)v2 / Alberta 3TM ref merid 120 W
+NAD83(CSRS)v2 / NB Stereographic
+NAD83(CSRS)v2 / PEI Stereographic
+NAD83(CSRS)v2 / Quebec Albers
+NAD83(CSRS)v2 / Quebec Lambert
+NAD83(CSRS)v2 / SCoPQ zone 10
+NAD83(CSRS)v2 / SCoPQ zone 3
+NAD83(CSRS)v2 / SCoPQ zone 4
+NAD83(CSRS)v2 / SCoPQ zone 5
+NAD83(CSRS)v2 / SCoPQ zone 6
+NAD83(CSRS)v2 / SCoPQ zone 7
+NAD83(CSRS)v2 / SCoPQ zone 8
+NAD83(CSRS)v2 / SCoPQ zone 9
+NAD83(CSRS)v2 / UTM zone 10N
+NAD83(CSRS)v2 / UTM zone 11N
+NAD83(CSRS)v2 / UTM zone 12N
+NAD83(CSRS)v2 / UTM zone 13N
+NAD83(CSRS)v2 / UTM zone 13N
+NAD83(CSRS)v2 / UTM zone 14N
+NAD83(CSRS)v2 / UTM zone 15N
+NAD83(CSRS)v2 / UTM zone 16N
+NAD83(CSRS)v2 / UTM zone 17N
+NAD83(CSRS)v2 / UTM zone 18N
+NAD83(CSRS)v2 / UTM zone 19N
+NAD83(CSRS)v2 / UTM zone 20N
+NAD83(CSRS)v2 / UTM zone 21N
+NAD83(CSRS)v2 / UTM zone 22N
+NAD83(CSRS)v2 / UTM zone 7N
+NAD83(CSRS)v2 / UTM zone 8N
+NAD83(CSRS)v2 / UTM zone 9N
+NAD83(CSRS)v3
+NAD83(CSRS)v3 / MTM NS 1997 zone 4
+NAD83(CSRS)v3 / MTM NS 1997 zone 5
+NAD83(CSRS)v3 / MTM zone 10
+NAD83(CSRS)v3 / MTM zone 11
+NAD83(CSRS)v3 / MTM zone 12
+NAD83(CSRS)v3 / MTM zone 13
+NAD83(CSRS)v3 / MTM zone 14
+NAD83(CSRS)v3 / MTM zone 15
+NAD83(CSRS)v3 / MTM zone 16
+NAD83(CSRS)v3 / MTM zone 17
+NAD83(CSRS)v3 / MTM zone 8
+NAD83(CSRS)v3 / MTM zone 9
+NAD83(CSRS)v3 / UTM zone 10N
+NAD83(CSRS)v3 / UTM zone 11N
+NAD83(CSRS)v3 / UTM zone 12N
+NAD83(CSRS)v3 / UTM zone 13N
+NAD83(CSRS)v3 / UTM zone 14N
+NAD83(CSRS)v3 / UTM zone 15N
+NAD83(CSRS)v3 / UTM zone 16N
+NAD83(CSRS)v3 / UTM zone 17N
+NAD83(CSRS)v3 / UTM zone 18N
+NAD83(CSRS)v3 / UTM zone 19N
+NAD83(CSRS)v3 / UTM zone 20N
+NAD83(CSRS)v3 / UTM zone 21N
+NAD83(CSRS)v3 / UTM zone 22N
+NAD83(CSRS)v3 / UTM zone 7N
+NAD83(CSRS)v3 / UTM zone 8N
+NAD83(CSRS)v3 / UTM zone 9N
+NAD83(CSRS)v4
+NAD83(CSRS)v4 / Alberta 3TM ref merid 111 W
+NAD83(CSRS)v4 / Alberta 3TM ref merid 114 W
+NAD83(CSRS)v4 / Alberta 3TM ref merid 117 W
+NAD83(CSRS)v4 / Alberta 3TM ref merid 120 W
+NAD83(CSRS)v4 / UTM zone 10N
+NAD83(CSRS)v4 / UTM zone 11N
+NAD83(CSRS)v4 / UTM zone 12N
+NAD83(CSRS)v4 / UTM zone 13N
+NAD83(CSRS)v4 / UTM zone 14N
+NAD83(CSRS)v4 / UTM zone 15N
+NAD83(CSRS)v4 / UTM zone 16N
+NAD83(CSRS)v4 / UTM zone 17N
+NAD83(CSRS)v4 / UTM zone 18N
+NAD83(CSRS)v4 / UTM zone 19N
+NAD83(CSRS)v4 / UTM zone 20N
+NAD83(CSRS)v4 / UTM zone 21N
+NAD83(CSRS)v4 / UTM zone 22N
+NAD83(CSRS)v4 / UTM zone 7N
+NAD83(CSRS)v4 / UTM zone 8N
+NAD83(CSRS)v4 / UTM zone 9N
+NAD83(CSRS)v5
+NAD83(CSRS)v6 / MTM NS 2010 zone 4
+NAD83(CSRS)v6 / MTM NS 2010 zone 5
+NAD83(CSRS)v6 / MTM zone 1
+NAD83(CSRS)v6 / MTM zone 2
+NAD83(CSRS)v6 / MTM zone 3
+NAD83(CSRS)v6 / MTM zone 4
+NAD83(CSRS)v6 / PEI Stereographic
+NAD83(CSRS)v6 / UTM zone 21N
+NAD83(CSRS)v6 / UTM zone 22N
+NAD83(CSRS)v7 / Alberta 3TM ref merid 111 W
+NAD83(CSRS)v7 / Alberta 3TM ref merid 114 W
+NAD83(CSRS)v7 / Alberta 3TM ref merid 117 W
+NAD83(CSRS)v7 / Alberta 3TM ref merid 120 W
+NAD83(CSRS)v7 / UTM zone 11N
+NAD83(CSRS)v7 / UTM zone 12N
+NAD83(CSRS)v7 / UTM zone 21N
+NAD83(CSRS)v7 / UTM zone 22N
+NAD83(CSRS)v8 / UTM zone 21N
+NAD83(CSRS)v8 / UTM zone 22N
+NAD83(CSRS96)
+NAD83(CSRS98) / Prince Edward Isl. Stereographic (NAD83)
+NAD83(FBN)
+NAD83(HARN Corrected)
+NAD83(HARN) / Michigan Oblique Mercator
+NAD83(MA11)
+NAD83(MA11) / Guam Map Grid
+NAD83(MA11) / UTM zone 54N
+NAD83(MA11) / UTM zone 55N
+NAD83(MARP00)
+NAD83(NSRS2007) / Alaska zone 1
+NAD83(NSRS2007) / Michigan Oblique Mercator
+NAD83(PA11)
+NAD83(PA11) / Hawaii zone 1
+NAD83(PA11) / Hawaii zone 2
+NAD83(PA11) / Hawaii zone 3
+NAD83(PA11) / Hawaii zone 3 (ftUS)
+NAD83(PA11) / Hawaii zone 4
+NAD83(PA11) / Hawaii zone 5
+NAD83(PA11) / UTM zone 2S
+NAD83(PA11) / UTM zone 4N
+NAD83(PA11) / UTM zone 5N
+NAD83(PACP00)
+Nahrwan 1967 / UTM zone 37N
+NDG (Paris)
+New Beijing
+New Beijing / 3-degree Gauss-Kruger CM 102E
+New Beijing / 3-degree Gauss-Kruger CM 105E
+New Beijing / 3-degree Gauss-Kruger CM 108E
+New Beijing / 3-degree Gauss-Kruger CM 111E
+New Beijing / 3-degree Gauss-Kruger CM 114E
+New Beijing / 3-degree Gauss-Kruger CM 117E
+New Beijing / 3-degree Gauss-Kruger CM 120E
+New Beijing / 3-degree Gauss-Kruger CM 123E
+New Beijing / 3-degree Gauss-Kruger CM 126E
+New Beijing / 3-degree Gauss-Kruger CM 129E
+New Beijing / 3-degree Gauss-Kruger CM 132E
+New Beijing / 3-degree Gauss-Kruger CM 135E
+New Beijing / 3-degree Gauss-Kruger CM 75E
+New Beijing / 3-degree Gauss-Kruger CM 78E
+New Beijing / 3-degree Gauss-Kruger CM 81E
+New Beijing / 3-degree Gauss-Kruger CM 84E
+New Beijing / 3-degree Gauss-Kruger CM 87E
+New Beijing / 3-degree Gauss-Kruger CM 90E
+New Beijing / 3-degree Gauss-Kruger CM 93E
+New Beijing / 3-degree Gauss-Kruger CM 96E
+New Beijing / 3-degree Gauss-Kruger CM 99E
+New Beijing / 3-degree Gauss-Kruger zone 25
+New Beijing / 3-degree Gauss-Kruger zone 26
+New Beijing / 3-degree Gauss-Kruger zone 27
+New Beijing / 3-degree Gauss-Kruger zone 28
+New Beijing / 3-degree Gauss-Kruger zone 29
+New Beijing / 3-degree Gauss-Kruger zone 30
+New Beijing / 3-degree Gauss-Kruger zone 31
+New Beijing / 3-degree Gauss-Kruger zone 32
+New Beijing / 3-degree Gauss-Kruger zone 33
+New Beijing / 3-degree Gauss-Kruger zone 34
+New Beijing / 3-degree Gauss-Kruger zone 35
+New Beijing / 3-degree Gauss-Kruger zone 36
+New Beijing / 3-degree Gauss-Kruger zone 37
+New Beijing / 3-degree Gauss-Kruger zone 38
+New Beijing / 3-degree Gauss-Kruger zone 39
+New Beijing / 3-degree Gauss-Kruger zone 40
+New Beijing / 3-degree Gauss-Kruger zone 41
+New Beijing / 3-degree Gauss-Kruger zone 42
+New Beijing / 3-degree Gauss-Kruger zone 43
+New Beijing / 3-degree Gauss-Kruger zone 44
+New Beijing / 3-degree Gauss-Kruger zone 45
+New Beijing / Gauss-Kruger CM 105E
+New Beijing / Gauss-Kruger CM 111E
+New Beijing / Gauss-Kruger CM 117E
+New Beijing / Gauss-Kruger CM 123E
+New Beijing / Gauss-Kruger CM 129E
+New Beijing / Gauss-Kruger CM 135E
+New Beijing / Gauss-Kruger CM 75E
+New Beijing / Gauss-Kruger CM 81E
+New Beijing / Gauss-Kruger CM 87E
+New Beijing / Gauss-Kruger CM 93E
+New Beijing / Gauss-Kruger CM 99E
+New Beijing / Gauss-Kruger zone 13
+New Beijing / Gauss-Kruger zone 14
+New Beijing / Gauss-Kruger zone 15
+New Beijing / Gauss-Kruger zone 16
+New Beijing / Gauss-Kruger zone 17
+New Beijing / Gauss-Kruger zone 18
+New Beijing / Gauss-Kruger zone 19
+New Beijing / Gauss-Kruger zone 20
+New Beijing / Gauss-Kruger zone 21
+New Beijing / Gauss-Kruger zone 22
+New Beijing / Gauss-Kruger zone 23
+Nord Sahara 1959 (Paris)
+NSIDC Sea Ice Polar Stereographic North
+NSIDC Sea Ice Polar Stereographic South
+OS(SN)80
+OSGB70
+Ostenfeld reconstruction
+Ostenfeld-IRF
+OxWo08 Grid
+OxWo08-IRF
+Padang
+Padang (Jakarta)
+Panama-Colon 1911
+Panama-Colon 1911 / Panama Lambert
+Panama-Colon 1911 / Panama Polyconic
+PD/83
+PD/83 / 3-degree Gauss-Kruger zone 3
+PD/83 / 3-degree Gauss-Kruger zone 3 (E-N)
+PD/83 / 3-degree Gauss-Kruger zone 4
+PD/83 / 3-degree Gauss-Kruger zone 4 (E-N)
+POSGAR
+Principe
+Pulkovo 1942 / 3-degree Gauss-Kruger CM 18E
+Pulkovo 1942 / 3-degree Gauss-Kruger zone 6
+Pulkovo 1942 / Gauss-Kruger 2N
+Pulkovo 1942 / Gauss-Kruger 3N
+Pulkovo 1942 / Gauss-Kruger CM 15E
+Pulkovo 1942 / Gauss-Kruger CM 9E
+Pulkovo 1942 / Gauss-Kruger zone 2
+Pulkovo 1942 / Gauss-Kruger zone 3
+Pulkovo 1942(58) / 3-degree Gauss-Kruger zone 3
+Pulkovo 1942(58) / 3-degree Gauss-Kruger zone 3 (E-N)
+Pulkovo 1942(58) / 3-degree Gauss-Kruger zone 4
+Pulkovo 1942(58) / 3-degree Gauss-Kruger zone 4 (E-N)
+Pulkovo 1942(58) / Gauss-Kruger zone 2
+Pulkovo 1942(58) / Gauss-Kruger zone 2 (E-N)
+Qatar 1948
+Qatar 1948 / Qatar Grid
+Qornoq
+RBEPP12 Grid
+RBEPP12-IRF
+RD/83
+RD/83 / 3-degree Gauss-Kruger zone 4
+RD/83 / 3-degree Gauss-Kruger zone 4 (E-N)
+RD/83 / 3-degree Gauss-Kruger zone 5
+RD/83 / 3-degree Gauss-Kruger zone 5 (E-N)
+REDGEOMIN
+REDGEOMIN / UTM zone 12S
+REDGEOMIN / UTM zone 18S
+REDGEOMIN / UTM zone 19S
+RGNC 1991
+RGNC 1991 / Lambert New Caledonia
+RT38
+RT38 (Stockholm)
+RT38 0 gon
+RT38 2.5 gon O
+RT38 2.5 gon V
+RT38 2.5 gon V
+RT38 2.5 gon W
+RT38 5 gon O
+RT38 5 gon V
+RT38 7.5 gon V
+S-JTSK/05 (Ferro) / Modified Krovak
+S-JTSK/05 (Ferro) / Modified Krovak East North
+S-JTSK/05 / Modified Krovak
+S-JTSK/05 / Modified Krovak East North
+S34J reconstruction east-orientated
+S34J-IRF
+S34S reconstruction east-orientated
+S34S-IRF
+S45B reconstruction east-orientated
+S45B-IRF
+SAD69
+SAD69 / Brazil Polyconic
+SAD69 / UTM zone 21S
+SAD69 / UTM zone 22N
+SAD69 / UTM zone 22S
+SAD69 / UTM zone 23S
+SAD69 / UTM zone 24S
+SAD69 / UTM zone 25S
+Samboja
+Samboja / UTM zone 50S
+Sao Tome
+Sapper Hill 1943 / UTM zone 20S
+SCM22 Grid
+SCM22-IRF
+Segora
+Serindung
+ShAb07 Grid
+ShAb07-IRF
+Sibun Gorge 1922
+Sibun Gorge 1922 / Colony Grid
+Sibun Gorge 1922 / Colony Grid
+Sierra Leone 1924
+Sierra Leone 1924 / New Colony Grid
+Sierra Leone 1924 / New War Office Grid
+SIRGAS-Chile
+SIRGAS-Chile 2021 / UTM zone 12S
+SMITB20 Grid
+SMITB20-IRF
+St. George Island
+St. Lawrence Island
+St. Paul Island
+St. Stephen (Ferro)
+St. Stephen Grid (Ferro)
+ST87 Ouvea
+ST87 Ouvea / UTM zone 58S
+SYC20 Grid
+SYC20-IRF
+Tananarive (Paris) / Laborde Grid
+Tananarive / Laborde Grid
+TC(1948)
+TC(1948) / UTM zone 39N
+TC(1948) / UTM zone 40N
+Timbalai 1948 / RSO Borneo (ch)
+Timbalai 1948 / RSO Borneo (ftSe)
+Timbalai 1948 / RSO Borneo (m)
+Timbalai 1948 / RSO Sarawak LSD (m)
+Tokyo 1892
+Tokyo 1892 / Korea Central Belt
+Tokyo 1892 / Korea East Belt
+Tokyo 1892 / Korea East Sea Belt
+Tokyo 1892 / Korea West Belt
+TPEN11 Grid
+TPEN11-IRF
+TWD67
+TWD67 / TM2 zone 119
+TWD67 / TM2 zone 121
+US National Atlas Equal Area
+Viti Levu 1916
+Voirol 1879
+Voirol 1879 (Paris)
+Voirol 1879 / Nord Algerie (ancienne)
+Voirol 1879 / Sud Algerie (ancienne)
+WC05 Grid
+WC05-IRF
+WGS 84 / Equi7 Asia
+WGS 84 / Equi7 Europe
+WGS 84 / Equi7 North America
+WGS 84 / Equi7 South America
+Xian 1980
+Xian 1980 / 3-degree Gauss-Kruger CM 102E
+Xian 1980 / 3-degree Gauss-Kruger CM 105E
+Xian 1980 / 3-degree Gauss-Kruger CM 108E
+Xian 1980 / 3-degree Gauss-Kruger CM 111E
+Xian 1980 / 3-degree Gauss-Kruger CM 114E
+Xian 1980 / 3-degree Gauss-Kruger CM 117E
+Xian 1980 / 3-degree Gauss-Kruger CM 120E
+Xian 1980 / 3-degree Gauss-Kruger CM 123E
+Xian 1980 / 3-degree Gauss-Kruger CM 126E
+Xian 1980 / 3-degree Gauss-Kruger CM 129E
+Xian 1980 / 3-degree Gauss-Kruger CM 132E
+Xian 1980 / 3-degree Gauss-Kruger CM 135E
+Xian 1980 / 3-degree Gauss-Kruger CM 75E
+Xian 1980 / 3-degree Gauss-Kruger CM 78E
+Xian 1980 / 3-degree Gauss-Kruger CM 81E
+Xian 1980 / 3-degree Gauss-Kruger CM 84E
+Xian 1980 / 3-degree Gauss-Kruger CM 87E
+Xian 1980 / 3-degree Gauss-Kruger CM 90E
+Xian 1980 / 3-degree Gauss-Kruger CM 93E
+Xian 1980 / 3-degree Gauss-Kruger CM 96E
+Xian 1980 / 3-degree Gauss-Kruger CM 99E
+Xian 1980 / 3-degree Gauss-Kruger zone 25
+Xian 1980 / 3-degree Gauss-Kruger zone 26
+Xian 1980 / 3-degree Gauss-Kruger zone 27
+Xian 1980 / 3-degree Gauss-Kruger zone 28
+Xian 1980 / 3-degree Gauss-Kruger zone 29
+Xian 1980 / 3-degree Gauss-Kruger zone 30
+Xian 1980 / 3-degree Gauss-Kruger zone 31
+Xian 1980 / 3-degree Gauss-Kruger zone 32
+Xian 1980 / 3-degree Gauss-Kruger zone 33
+Xian 1980 / 3-degree Gauss-Kruger zone 34
+Xian 1980 / 3-degree Gauss-Kruger zone 35
+Xian 1980 / 3-degree Gauss-Kruger zone 36
+Xian 1980 / 3-degree Gauss-Kruger zone 37
+Xian 1980 / 3-degree Gauss-Kruger zone 38
+Xian 1980 / 3-degree Gauss-Kruger zone 39
+Xian 1980 / 3-degree Gauss-Kruger zone 40
+Xian 1980 / 3-degree Gauss-Kruger zone 41
+Xian 1980 / 3-degree Gauss-Kruger zone 42
+Xian 1980 / 3-degree Gauss-Kruger zone 43
+Xian 1980 / 3-degree Gauss-Kruger zone 44
+Xian 1980 / 3-degree Gauss-Kruger zone 45
+Xian 1980 / Gauss-Kruger CM 105E
+Xian 1980 / Gauss-Kruger CM 111E
+Xian 1980 / Gauss-Kruger CM 117E
+Xian 1980 / Gauss-Kruger CM 123E
+Xian 1980 / Gauss-Kruger CM 129E
+Xian 1980 / Gauss-Kruger CM 135E
+Xian 1980 / Gauss-Kruger CM 75E
+Xian 1980 / Gauss-Kruger CM 81E
+Xian 1980 / Gauss-Kruger CM 87E
+Xian 1980 / Gauss-Kruger CM 93E
+Xian 1980 / Gauss-Kruger CM 99E
+Xian 1980 / Gauss-Kruger zone 13
+Xian 1980 / Gauss-Kruger zone 14
+Xian 1980 / Gauss-Kruger zone 15
+Xian 1980 / Gauss-Kruger zone 16
+Xian 1980 / Gauss-Kruger zone 17
+Xian 1980 / Gauss-Kruger zone 18
+Xian 1980 / Gauss-Kruger zone 19
+Xian 1980 / Gauss-Kruger zone 20
+Xian 1980 / Gauss-Kruger zone 21
+Xian 1980 / Gauss-Kruger zone 22
+Xian 1980 / Gauss-Kruger zone 23

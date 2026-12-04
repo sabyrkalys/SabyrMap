@@ -1,11 +1,20 @@
 import 'package:app/landmarks/drafts/metadata_patch.dart';
 import 'package:app/landmarks/models/landmark_location.dart';
 import 'package:app/landmarks/models/landmark_waypoint.dart';
+import 'package:app/landmarks/models/landmark_track.dart';
+import 'package:app/landmarks/models/landmark_metadata.dart';
 
 /// Правка объекта в режиме редактирования. Применяет
 /// [EditModeController.execute].
 sealed class EditCommand {
   const EditCommand();
+}
+
+/// A calculated route replaces its geometry as one validated draft operation.
+class ReplaceTrackGeometryCommand extends EditCommand {
+  const ReplaceTrackGeometryCommand({required this.segments, required this.metadata});
+  final List<TrackSegment> segments;
+  final LandmarkMetadata metadata;
 }
 
 /// Путевая точка набора, маршрута или трека; [atIndex] null — в конец.

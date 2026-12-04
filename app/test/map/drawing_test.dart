@@ -9,6 +9,8 @@ import 'package:app/map/drawing/shape_dialogs.dart';
 import 'package:app/waypoints/waypoint_dialog/waypoint_data.dart';
 import 'package:app/map/landmark_layer.dart';
 import 'package:app/map/map_crosshair.dart';
+import 'package:app/map/routing/auto_routing_controller.dart';
+import 'package:app/map/routing/routing_engine.dart';
 import 'package:app/landmarks/composite/distance/haversine.dart';
 import 'package:app/map/map_screen.dart';
 import 'package:app/menu/menu_toggles.dart';
@@ -231,7 +233,7 @@ void main() {
     });
     tearDown(() => f.dispose());
 
-    Future<ProviderContainer> pumpMap(WidgetTester tester) async {
+    Future<ProviderContainer> pumpMap(WidgetTester tester, {bool enableAutoRouting = false}) async {
       tester.view.physicalSize = const Size(1080, 2400);
       tester.view.devicePixelRatio = 2.5;
       addTearDown(tester.view.reset);
@@ -249,6 +251,7 @@ void main() {
         overrides: [
           menuTogglesStoreProvider.overrideWithValue(_NoopTogglesStore()),
           landmarkServicesProvider.overrideWithValue(f.services),
+          if (enableAutoRouting) autoRoutingEnabledProvider.overrideWithValue(true),
           onScreenRegistryProvider.overrideWithValue(f.services.onScreen),
           markerGroupFoldersProvider.overrideWithValue(
             MarkerGroupFolders(unsorted: f.paths.importDefault, myMarkers: f.paths.landmarks),
@@ -640,6 +643,75 @@ void main() {
       final cut = 14 * 0.0001 * 111195 - Haversine.totalDistance(after);
       expect(cut, closeTo(19, 1));
       expect(after, hasLength(14));
+    });
+
+    testWidgets('project location is available from the new-marker sheet without starting a draft', (tester) async {
+      final container = await pumpMap(tester);
+      container.read(mapCrosshairProvider.notifier).set(const LatLng(51.5, 0));
+      await chooseNewMarker(tester, 'Спроектировать местоположение');
+      expect(find.byKey(const Key('location_projection_dialog')), findsOneWidget);
+      expect(f.services.editMode.state.target, isNull);
+      await tester.tap(find.text('Отмена'));
+      await tester.pumpAndSettle();
+      expect(find.byKey(const Key('location_projection_dialog')), findsNothing);
+    });
+
+    testWidgets('slope from new-marker opens without creating a file when DEM is absent', (tester) async {
+      await pumpMap(tester);
+      await tester.tapAt(tester.getCenter(find.byType(MapLibreMap)));
+      await tester.pump(const Duration(milliseconds: 261));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Новая метка...'));
+      await tester.pumpAndSettle();
+      await tester.scrollUntilVisible(find.text('Уклон'), 100);
+      await tester.tap(find.text('Уклон'));
+      await tester.pump();
+      for (var i = 0; i < 100 && f.services.measureController.state.busy; i++) {
+        await tester.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 20)));
+        await tester.pump();
+      }
+      await tester.pumpAndSettle();
+      expect(find.byKey(const Key('measurement_panel')), findsOneWidget);
+      expect(f.services.measureController.state.points, hasLength(1));
+      expect(f.services.index.items, isEmpty);
+      expect(f.services.editMode.state.target, isNull);
+      await tester.tap(find.byKey(const Key('measurement_close')));
+      await tester.pumpAndSettle();
+      expect(find.byKey(const Key('measurement_panel')), findsNothing);
+      expect(tester.takeException(), isNull);
+    });
+
+    testWidgets('deferred auto routing from new-marker only shows the not-implemented message', (tester) async {
+      await pumpMap(tester);
+      await chooseNewMarker(tester, 'Автомаршрутизация');
+      expect(find.text('Автомаршрутизация пока не реализована.'), findsOneWidget);
+      expect(f.services.editMode.state.target, isNull);
+      expect(find.byKey(const Key('waypoint_dialog_name_field')), findsNothing);
+    });
+
+    testWidgets('auto routing from new-marker saves an offline path through the existing repository', (tester) async {
+      final container = await pumpMap(tester, enableAutoRouting: true);
+      await chooseNewMarker(tester, 'Автомаршрутизация');
+      await tester.enterText(find.byKey(const Key('waypoint_dialog_name_field')), 'QA_AUTO_SAVE');
+      await tester.tap(find.byKey(const Key('waypoint_dialog_ok')));
+      await tester.pumpAndSettle();
+      final routing = container.read(autoRoutingProvider);
+      await routing.changeProfile(RoutingProfile.manual);
+      container.read(mapCrosshairProvider.notifier).set(const LatLng(48.51, 37.01));
+      await tester.tap(find.byKey(const Key('routing_position')));
+      await tester.pumpAndSettle();
+      expect(routing.anchors, hasLength(2));
+      await tester.tap(find.byKey(const Key('routing_finish')));
+      await tester.pump();
+      for (var i = 0; i < 100 && f.services.index.byType(LandmarkType.track).isEmpty; i++) {
+        await tester.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 20)));
+      }
+      await tester.pumpAndSettle();
+      final item = f.services.index.byType(LandmarkType.track).single;
+      expect(item.name, 'QA_AUTO_SAVE');
+      expect(f.services.onScreen.isVisible(item.path), isTrue);
+      expect(find.byKey(const Key('auto_routing_panel')), findsNothing);
+      expect(tester.takeException(), isNull);
     });
 
     testWidgets('«Набор точек» opens the waypoint dialog without coordinates, then drawing with what was entered', (

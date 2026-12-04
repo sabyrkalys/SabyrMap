@@ -1,5 +1,11 @@
 /// Ключи настроек sabyrmap в [AppSettings].
 abstract final class SettingsKeys {
+  /// Last criterion, input layout and query in the map search form, JSON.
+  static const String mapSearchForm = 'map.search.form';
+
+  /// Explicitly imported CRS descriptions, JSON. Bundled catalog is immutable.
+  static const String customCoordinateSystems = 'map.coordinate_systems.imported';
+
   /// Папка, куда по умолчанию сохраняются новые метки.
   static const String defaultFolder = 'landmarks.default_folder';
 

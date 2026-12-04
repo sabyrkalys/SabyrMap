@@ -1,3 +1,5 @@
+import '../map/tools/crs_definition.dart';
+
 /// Persisted target-line configuration. Distances are stored in SI units.
 /// Stable format IDs; the additional formats preserve existing user selections.
 enum LocationFormat {
@@ -291,9 +293,11 @@ class DisplaySettings {
     this.labelPosition = LabelPosition.right,
     this.labelFontSize = 14,
     this.centerCoordinates = true,
-    this.coordinateSystem = 'wgs84',
+    String coordinateSystem = 'wgs84',
+    this.coordinateCrs,
     this.coordinatePrecision,
-    this.additionalCoordinateSystem = 'none',
+    String additionalCoordinateSystem = 'none',
+    this.additionalCoordinateCrs,
     this.additionalCoordinatesVisible = true,
     this.nightMode = false,
     this.hideStatusBar = true,
@@ -328,15 +332,20 @@ class DisplaySettings {
     this.longPressDetailDown = false,
     this.longPressPhoto = false,
     this.longPressAudio = false,
-  });
+  }) : _coordinateSystem = coordinateSystem,
+       _additionalCoordinateSystem = additionalCoordinateSystem;
   final bool targetStatus;
   final LabelPosition labelPosition;
   final double labelFontSize;
   final bool centerCoordinates;
-  final String coordinateSystem;
+  final String _coordinateSystem;
+  final CrsDefinition? coordinateCrs;
+  String get coordinateSystem => coordinateCrs?.id ?? _coordinateSystem;
   final int? coordinatePrecision;
   LocationFormat get locationFormat => LocationFormat.parse(coordinateSystem) ?? LocationFormat.decimalDegrees;
-  final String additionalCoordinateSystem;
+  final String _additionalCoordinateSystem;
+  final CrsDefinition? additionalCoordinateCrs;
+  String get additionalCoordinateSystem => additionalCoordinateCrs?.id ?? _additionalCoordinateSystem;
   LocationFormat? get secondaryLocationFormat =>
       additionalCoordinateSystem == 'none' ? null : LocationFormat.parse(additionalCoordinateSystem);
   final bool additionalCoordinatesVisible;
@@ -431,9 +440,11 @@ class DisplaySettings {
     double? labelFontSize,
     bool? centerCoordinates,
     String? coordinateSystem,
+    Object? coordinateCrs = _unchangedSecondaryFormat,
     int? coordinatePrecision,
     LocationFormat? locationFormat,
     String? additionalCoordinateSystem,
+    Object? additionalCoordinateCrs = _unchangedSecondaryFormat,
     Object? secondaryLocationFormat = _unchangedSecondaryFormat,
     bool? additionalCoordinatesVisible,
     bool? nightMode,
@@ -474,11 +485,20 @@ class DisplaySettings {
     labelPosition: labelPosition ?? this.labelPosition,
     labelFontSize: labelFontSize ?? this.labelFontSize,
     centerCoordinates: centerCoordinates ?? this.centerCoordinates,
-    coordinateSystem: locationFormat?.legacyId ?? coordinateSystem ?? this.coordinateSystem,
+    coordinateSystem:
+        locationFormat?.legacyId ?? coordinateSystem ?? LocationFormat.parse(_coordinateSystem)?.legacyId ?? 'wgs84',
+    coordinateCrs: !identical(coordinateCrs, _unchangedSecondaryFormat)
+        ? coordinateCrs as CrsDefinition?
+        : (coordinateSystem != null || locationFormat != null ? null : this.coordinateCrs),
     coordinatePrecision: coordinatePrecision ?? this.coordinatePrecision,
     additionalCoordinateSystem: identical(secondaryLocationFormat, _unchangedSecondaryFormat)
-        ? additionalCoordinateSystem ?? this.additionalCoordinateSystem
+        ? additionalCoordinateSystem ?? LocationFormat.parse(_additionalCoordinateSystem)?.legacyId ?? 'none'
         : (secondaryLocationFormat as LocationFormat?)?.legacyId ?? 'none',
+    additionalCoordinateCrs: !identical(additionalCoordinateCrs, _unchangedSecondaryFormat)
+        ? additionalCoordinateCrs as CrsDefinition?
+        : (additionalCoordinateSystem != null || !identical(secondaryLocationFormat, _unchangedSecondaryFormat)
+              ? null
+              : this.additionalCoordinateCrs),
     additionalCoordinatesVisible: additionalCoordinatesVisible ?? this.additionalCoordinatesVisible,
     nightMode: nightMode ?? this.nightMode,
     hideStatusBar: hideStatusBar ?? this.hideStatusBar,
@@ -519,9 +539,11 @@ class DisplaySettings {
     'label_position': labelPosition.name,
     'label_font_size': labelFontSize,
     'center_coordinates': centerCoordinates,
-    'location_format': locationFormat.key,
+    'location_format': coordinateCrs?.id ?? locationFormat.key,
+    if (coordinateCrs != null) 'location_crs': coordinateCrs!.toJson(),
     if (coordinatePrecision != null) 'coordinate_precision': coordinatePrecision!,
-    'secondary_location_format': secondaryLocationFormat?.key,
+    'secondary_location_format': additionalCoordinateCrs?.id ?? secondaryLocationFormat?.key,
+    if (additionalCoordinateCrs != null) 'secondary_location_crs': additionalCoordinateCrs!.toJson(),
     'additional_coordinates_visible': additionalCoordinatesVisible,
     'night_mode': nightMode,
     'hide_status_bar': hideStatusBar,
@@ -636,6 +658,8 @@ class SettingsConfig {
     'display.center_coordinates': 'Показывать координаты центра экрана.',
     'display.location_format': 'Формат координат: dd, ddm, dms, utm, mgrs, sk42 или другой поддерживаемый формат.',
     'display.secondary_location_format': 'Дополнительный формат координат или null.',
+    'display.location_crs': 'Определение выбранной CRS из каталога или импорта; id совпадает с location_format.',
+    'display.secondary_location_crs': 'Определение дополнительной CRS; id совпадает с secondary_location_format.',
     'display.additional_coordinates_visible': 'Показывать дополнительную строку координат.',
     'display.night_mode': 'Использовать тёмную тему интерфейса.',
     'display.circular_scale': 'Показывать круговую масштабную линейку.',
@@ -748,9 +772,11 @@ class SettingsConfig {
       'center_coordinates',
       'coordinate_system',
       'location_format',
+      'location_crs',
       'coordinate_precision',
       'additional_coordinate_system',
       'secondary_location_format',
+      'secondary_location_crs',
       'additional_coordinates_visible',
       'night_mode',
       'hide_status_bar',
@@ -794,6 +820,21 @@ class SettingsConfig {
       'long_press_audio',
     });
     final a = section('advanced', {'earth_radius_m'});
+    CrsDefinition? readCrs(String formatKey, String definitionKey) {
+      final raw = d[definitionKey];
+      if (raw is! Map) return null;
+      try {
+        final crs = CrsDefinition.fromJson(Map<String, dynamic>.from(raw));
+        if (!crs.available || d[formatKey] != crs.id) return null;
+        crs.validate();
+        return crs;
+      } catch (_) {
+        return null;
+      }
+    }
+
+    final primaryCrs = readCrs('location_format', 'location_crs');
+    final secondaryCrs = readCrs('secondary_location_format', 'secondary_location_crs');
     const defaults = SettingsConfig();
     const menuDefaults = MenuBarStyle();
     int menuStep(String key, int fallback) =>
@@ -915,9 +956,11 @@ class SettingsConfig {
           'display',
           d.containsKey('location_format') ? 'location_format' : 'coordinate_system',
           defaults.display.coordinateSystem,
-          (v) => LocationFormat.parse(v) != null,
-          (v) => LocationFormat.parse(v)!.legacyId,
+          (v) => LocationFormat.parse(v) != null || (primaryCrs != null && v == primaryCrs.id),
+          (v) => primaryCrs?.id ?? LocationFormat.parse(v)!.legacyId,
         ),
+        coordinateCrs: primaryCrs,
+        additionalCoordinateCrs: secondaryCrs,
         additionalCoordinatesVisible: boolean(
           d,
           'display',
@@ -930,8 +973,8 @@ class SettingsConfig {
                 'display',
                 'secondary_location_format',
                 'none',
-                (v) => v == null || LocationFormat.parse(v) != null,
-                (v) => v == null ? 'none' : LocationFormat.parse(v)!.legacyId,
+                (v) => v == null || LocationFormat.parse(v) != null || (secondaryCrs != null && v == secondaryCrs.id),
+                (v) => v == null ? 'none' : secondaryCrs?.id ?? LocationFormat.parse(v)!.legacyId,
               )
             : field<String>(
                 d,

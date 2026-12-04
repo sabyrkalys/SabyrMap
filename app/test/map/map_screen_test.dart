@@ -2,7 +2,11 @@ import 'dart:async';
 import 'dart:convert';
 import 'package:app/app/landmark_services_provider.dart';
 import 'package:app/landmarks/models/landmark_metadata.dart';
+import 'package:app/landmarks/models/landmark_type.dart';
+import 'package:app/landmarks/models/landmark_location.dart';
+import 'package:app/navigation/measure/measure_state.dart';
 import 'package:app/map/map_crosshair.dart';
+import 'package:app/map/routing/auto_routing_controller.dart';
 import 'package:app/map/map_focus.dart';
 import 'package:app/home/home_nav_scope.dart';
 import 'package:app/map/map_overlays.dart';
@@ -109,11 +113,20 @@ void main() {
 
   Offset screenCenter(WidgetTester tester) => tester.getCenter(find.byType(MapLibreMap));
 
-  Future<ProviderContainer> pumpMap(WidgetTester tester, {WaypointEdits? waypointEdits}) async {
-    final container = ProviderContainer(overrides: [
-      ..._baseOverrides(),
-      if (waypointEdits != null) waypointEditsProvider.overrideWithValue(waypointEdits),
-    ]);
+  Future<ProviderContainer> pumpMap(
+    WidgetTester tester, {
+    WaypointEdits? waypointEdits,
+    MarkerGroupFolders? markerFolders,
+    bool enableAutoRouting = false,
+  }) async {
+    final container = ProviderContainer(
+      overrides: [
+        ..._baseOverrides(),
+        if (enableAutoRouting) autoRoutingEnabledProvider.overrideWithValue(true),
+        if (waypointEdits != null) waypointEditsProvider.overrideWithValue(waypointEdits),
+        if (markerFolders != null) markerGroupFoldersProvider.overrideWithValue(markerFolders),
+      ],
+    );
     addTearDown(container.dispose);
     await tester.pumpWidget(
       UncontrolledProviderScope(
@@ -137,24 +150,30 @@ void main() {
     await pumpMap(tester);
     final gestures = find.byType(MapTouchTransform);
     expect(tester.widget<MapTouchTransform>(gestures).pinchZoomEnabled, isTrue);
-    await tester.runAsync(() => _testSettings.update((s) => s.copyWith(
-      display: s.display.copyWith(pinchZoomEnabled: false),
-    )));
+    await tester.runAsync(
+      () => _testSettings.update((s) => s.copyWith(display: s.display.copyWith(pinchZoomEnabled: false))),
+    );
     await tester.pump();
     final updated = tester.widget<MapTouchTransform>(gestures);
     expect(updated.pinchZoomEnabled, isFalse);
     expect(updated.rotationEnabled, isTrue);
-    await tester.runAsync(() => _testSettings.update((settings) => settings.copyWith(
-      display: settings.display.copyWith(pinchZoomEnabled: true, rotateGesture: false),
-    )));
+    await tester.runAsync(
+      () => _testSettings.update(
+        (settings) =>
+            settings.copyWith(display: settings.display.copyWith(pinchZoomEnabled: true, rotateGesture: false)),
+      ),
+    );
     await tester.pump();
     final rotationDisabled = tester.widget<MapTouchTransform>(gestures);
     expect(rotationDisabled.pinchZoomEnabled, isTrue);
     expect(rotationDisabled.rotationEnabled, isFalse);
     expect(rotationDisabled.perspectiveEnabled, isTrue);
-    await tester.runAsync(() => _testSettings.update((settings) => settings.copyWith(
-      display: settings.display.copyWith(rotateGesture: true, perspectiveEnabled: false),
-    )));
+    await tester.runAsync(
+      () => _testSettings.update(
+        (settings) =>
+            settings.copyWith(display: settings.display.copyWith(rotateGesture: true, perspectiveEnabled: false)),
+      ),
+    );
     await tester.pump();
     final flatMap = tester.widget<MapTouchTransform>(gestures);
     expect(flatMap.pinchZoomEnabled, isTrue);
@@ -179,11 +198,15 @@ void main() {
       final buttons = find.byKey(const Key('zoom_in_button'));
       final slider = find.byKey(const Key('map_zoom_slider'));
       for (final (showButtons, showSlider) in [(true, false), (true, true), (false, true), (false, false)]) {
-        await tester.runAsync(() => _testSettings.update((current) => current.copyWith(
-          display: current.display.copyWith(zoomControls: ZoomControlSettings(
-            buttons: showButtons, slider: showSlider,
-          )),
-        )));
+        await tester.runAsync(
+          () => _testSettings.update(
+            (current) => current.copyWith(
+              display: current.display.copyWith(
+                zoomControls: ZoomControlSettings(buttons: showButtons, slider: showSlider),
+              ),
+            ),
+          ),
+        );
         await tester.pump();
         expect(buttons, showButtons ? findsOneWidget : findsNothing);
         expect(slider, showSlider ? findsOneWidget : findsNothing);
@@ -522,13 +545,17 @@ void main() {
   });
 
   testWidgets('show map only hides both grids and restores their layers without rebuilding their data', (tester) async {
-    await tester.runAsync(() => _testSettings.update((s) => s.copyWith(
-      display: s.display.copyWith(
-        coordinateGridVisible: true,
-        secondaryCoordinateGridVisible: true,
-        additionalCoordinateSystem: 'sk42',
+    await tester.runAsync(
+      () => _testSettings.update(
+        (s) => s.copyWith(
+          display: s.display.copyWith(
+            coordinateGridVisible: true,
+            secondaryCoordinateGridVisible: true,
+            additionalCoordinateSystem: 'sk42',
+          ),
+        ),
       ),
-    )));
+    );
     const channel = MethodChannel('plugins.flutter.io/maplibre_gl_999');
     final counts = <String, int>{};
     final visibility = <String, bool>{};
@@ -541,7 +568,10 @@ void main() {
         case 'style#getSourceIds':
           return {'sources': <String>[]};
         case 'map#getVisibleRegion':
-          return {'sw': [47.99, 37.79], 'ne': [48.01, 37.81]};
+          return {
+            'sw': [47.99, 37.79],
+            'ne': [48.01, 37.81],
+          };
         case 'map#toLatLng':
           fail('Show map only must not start a measurement');
         case 'source#setGeoJson':
@@ -608,11 +638,13 @@ void main() {
     });
     addTearDown(() => messenger.setMockMethodCallHandler(mediaChannel, null));
     await tester.runAsync(
-      () => _testSettings.update((s) => s.copyWith(
-        display: s.display
-            .setLongPressAction(LongPressMapAction.target, true)
-            .setLongPressAction(LongPressMapAction.photo, true),
-      )),
+      () => _testSettings.update(
+        (s) => s.copyWith(
+          display: s.display
+              .setLongPressAction(LongPressMapAction.target, true)
+              .setLongPressAction(LongPressMapAction.photo, true),
+        ),
+      ),
     );
     final waypoints = _RecordingWaypointEdits(_fixture.services);
     final container = await pumpMap(tester, waypointEdits: waypoints);
@@ -637,11 +669,15 @@ void main() {
   });
 
   testWidgets('map-only hold restores controls before setting the target and saving a quick waypoint', (tester) async {
-    await tester.runAsync(() => _testSettings.update((s) => s.copyWith(
-      display: s.display
-          .setLongPressAction(LongPressMapAction.target, true)
-          .setLongPressAction(LongPressMapAction.waypoint, true),
-    )));
+    await tester.runAsync(
+      () => _testSettings.update(
+        (s) => s.copyWith(
+          display: s.display
+              .setLongPressAction(LongPressMapAction.target, true)
+              .setLongPressAction(LongPressMapAction.waypoint, true),
+        ),
+      ),
+    );
     final save = Completer<String>();
     final waypoints = _RecordingWaypointEdits(_fixture.services)..pending = save;
     final container = await pumpMap(tester, waypointEdits: waypoints);
@@ -667,12 +703,16 @@ void main() {
   });
 
   testWidgets('screensaver can follow setting the target and saving a quick waypoint', (tester) async {
-    await tester.runAsync(() => _testSettings.update((s) => s.copyWith(
-      display: s.display
-          .setLongPressAction(LongPressMapAction.target, true)
-          .setLongPressAction(LongPressMapAction.waypoint, true)
-          .setLongPressAction(LongPressMapAction.screensaver, true),
-    )));
+    await tester.runAsync(
+      () => _testSettings.update(
+        (s) => s.copyWith(
+          display: s.display
+              .setLongPressAction(LongPressMapAction.target, true)
+              .setLongPressAction(LongPressMapAction.waypoint, true)
+              .setLongPressAction(LongPressMapAction.screensaver, true),
+        ),
+      ),
+    );
     final waypoints = _RecordingWaypointEdits(_fixture.services);
     final container = await pumpMap(tester, waypointEdits: waypoints);
     const center = LatLng(48, 37.8);
@@ -808,12 +848,195 @@ void main() {
     await tester.tap(find.byKey(const Key('map_tool_mapSearch')));
     await tester.pumpAndSettle();
     await tester.tap(find.byKey(const Key('map_search_mode_wgs84')));
+    await tester.tap(find.byKey(const Key('map_search_single')));
+    await tester.pumpAndSettle();
     await tester.enterText(find.byKey(const Key('map_search_coordinates')), '51.5, -0.125');
     await tester.tap(find.byKey(const Key('map_search_go')));
     await tester.pumpAndSettle();
     expect(container.read(mapFocusProvider)?.point, const LatLng(51.5, -0.125));
     expect(find.byKey(const Key('map_search_dialog')), findsNothing);
     expect(tester.state(find.byType(MapLibreMap)), same(map));
+  });
+
+  testWidgets('project location in tools opens the form without replacing the mounted map', (tester) async {
+    final container = await pumpMap(tester);
+    container.read(mapCrosshairProvider.notifier).set(const LatLng(51.5, 0));
+    final map = tester.state(find.byType(MapLibreMap));
+    await tester.tapAt(screenCenter(tester));
+    await tester.pump(const Duration(milliseconds: 261));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Инструменты...'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const Key('map_tool_projectLocation')));
+    await tester.pumpAndSettle();
+    expect(find.byKey(const Key('location_projection_dialog')), findsOneWidget);
+    await tester.tap(find.text('Отмена'));
+    await tester.pumpAndSettle();
+    expect(find.byKey(const Key('location_projection_dialog')), findsNothing);
+    expect(tester.state(find.byType(MapLibreMap)), same(map));
+  });
+
+  testWidgets('deferred auto routing in tools reports not implemented without opening a draft', (tester) async {
+    final container = await pumpMap(tester);
+    container.read(mapCrosshairProvider.notifier).set(const LatLng(52.5, 13.4));
+    await tester.tapAt(screenCenter(tester));
+    await tester.pump(const Duration(milliseconds: 261));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Инструменты...'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const Key('map_tool_autoRouting')));
+    await tester.pumpAndSettle();
+    expect(find.text('Автомаршрутизация пока не реализована.'), findsOneWidget);
+    expect(_fixture.services.editMode.state.target, isNull);
+    expect(container.read(autoRoutingProvider).active, isFalse);
+    expect(find.byKey(const Key('waypoint_dialog_name_field')), findsNothing);
+  });
+
+  testWidgets('auto routing in tools starts only after properties and preserves the mounted map', (tester) async {
+    final container = await pumpMap(tester, enableAutoRouting: true);
+    container.read(mapCrosshairProvider.notifier).set(const LatLng(52.5, 13.4));
+    final map = tester.state(find.byType(MapLibreMap));
+    await tester.tapAt(screenCenter(tester));
+    await tester.pump(const Duration(milliseconds: 261));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Инструменты...'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const Key('map_tool_autoRouting')));
+    await tester.pumpAndSettle();
+    expect(container.read(autoRoutingProvider).active, isFalse);
+    await tester.enterText(find.byKey(const Key('waypoint_dialog_name_field')), 'QA_AUTO_TOOLS');
+    await tester.tap(find.byKey(const Key('waypoint_dialog_ok')));
+    await tester.pumpAndSettle();
+    expect(find.byKey(const Key('auto_routing_panel')), findsOneWidget);
+    expect(container.read(autoRoutingProvider).anchors, hasLength(1));
+    await tester.tap(find.byKey(const Key('routing_cancel')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const Key('drawing_discard')));
+    await tester.pumpAndSettle();
+    expect(container.read(autoRoutingProvider).active, isFalse);
+    expect(_fixture.services.index.items, isEmpty);
+    expect(tester.state(find.byType(MapLibreMap)), same(map));
+  });
+
+  testWidgets('measurement previews the live leg, searches on the map, and keeps the draft on Back', (tester) async {
+    const channel = MethodChannel('sabyrmap/map');
+    final nativeAnchors = <Map<Object?, Object?>>[];
+    tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(channel, (call) async {
+      if (call.method != 'setDrawingLeg') return null;
+      nativeAnchors.add(call.arguments as Map<Object?, Object?>);
+      return 1;
+    });
+    addTearDown(() => tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(channel, null));
+
+    final container = await pumpMap(tester);
+    container.read(mapCrosshairProvider.notifier).set(const LatLng(10.5, 10.5));
+    final services = _fixture.services;
+    services.editMode.startNew(LandmarkType.area);
+    final draft = services.editMode.state.target;
+    final map = tester.state(find.byType(MapLibreMap));
+    await tester.tapAt(screenCenter(tester));
+    await tester.pump(const Duration(milliseconds: 261));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Инструменты...'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const Key('map_tool_measure')));
+    await tester.pumpAndSettle();
+    expect(find.byKey(const Key('measurement_panel')), findsOneWidget);
+    expect(services.editMode.state.target, same(draft));
+    expect(nativeAnchors.last, {'lat': 10.5, 'lng': 10.5});
+
+    await tester.tap(find.byKey(const Key('measurement_search')));
+    await tester.pumpAndSettle();
+    expect(find.byKey(const Key('map_search_dialog')), findsOneWidget);
+    expect(find.byKey(const Key('map_search_mode_wgs84')), findsOneWidget);
+    await tester.tap(find.text('ОТМЕНА'));
+    await tester.pumpAndSettle();
+
+    const cameraTarget = LatLng(10.51, 10.5);
+    tester.widget<MapLibreMap>(find.byType(MapLibreMap)).onCameraMove!(
+      const CameraPosition(target: cameraTarget, zoom: 12),
+    );
+    await tester.pump();
+    final preview = find.byKey(const Key('measurement_leg_label'));
+    expect(tester.widget<DrawingLegLabel>(preview).to, cameraTarget);
+    expect(find.descendant(of: preview, matching: find.byType(Text)), findsOneWidget);
+    expect(services.measureController.state.points, hasLength(1));
+
+    final position = find.byKey(const Key('measurement_position'));
+    await tester.tap(position);
+    await tester.pump();
+    expect(services.measureController.state.points.last.latitude, cameraTarget.latitude);
+    expect(services.measureController.state.totalDistanceMeters, closeTo(1106.111949579, .001));
+    expect(nativeAnchors.last, {'lat': 10.51, 'lng': 10.5});
+    expect(find.descendant(of: preview, matching: find.byType(Text)), findsNothing);
+
+    await tester.tap(find.byKey(const Key('measurement_delete')));
+    await tester.pump();
+    expect(services.measureController.state.points, hasLength(1));
+    expect(services.measureController.state.totalDistanceMeters, 0);
+    expect(nativeAnchors.last, {'lat': 10.5, 'lng': 10.5});
+    await tester.tap(position);
+    await tester.pump();
+    await tester.binding.handlePopRoute();
+    await tester.pump();
+    expect(find.byKey(const Key('measurement_panel')), findsNothing);
+    expect(services.measureController.state.points, hasLength(2));
+    expect(services.index.items, isEmpty);
+    expect(services.editMode.state.target, same(draft));
+    expect(tester.state(find.byType(MapLibreMap)), same(map));
+    expect(nativeAnchors.last, isEmpty);
+  });
+
+  testWidgets('distance measurement saves confirmed points and closes directly', (tester) async {
+    final messenger = tester.binding.defaultBinaryMessenger;
+    final mapChannels = <MethodChannel>[];
+    messenger.setMockMethodCallHandler(SystemChannels.platform_views, (call) async {
+      if (call.method == 'create') {
+        final id = (call.arguments as Map<Object?, Object?>)['id'];
+        final channel = MethodChannel('plugins.flutter.io/maplibre_gl_$id');
+        mapChannels.add(channel);
+        messenger.setMockMethodCallHandler(channel, (_) async => null);
+      }
+      return null;
+    });
+    addTearDown(() {
+      messenger.setMockMethodCallHandler(SystemChannels.platform_views, null);
+      for (final channel in mapChannels) {
+        messenger.setMockMethodCallHandler(channel, null);
+      }
+    });
+    await pumpMap(
+      tester,
+      markerFolders: MarkerGroupFolders(unsorted: _fixture.paths.landmarks, myMarkers: _fixture.paths.landmarks),
+    );
+    final services = _fixture.services;
+    final controller = services.measureController;
+    await controller.start(
+      MeasureMode.distance,
+      const LandmarkLocation(latitude: 10.5, longitude: 10.5),
+      name: 'Измерение 1',
+    );
+    await controller.addPosition(const LandmarkLocation(latitude: 10.51, longitude: 10.5));
+    await tester.pumpAndSettle();
+
+    await tester.tap(find.byKey(const Key('measurement_help')));
+    await tester.pumpAndSettle();
+    expect(find.text('Помощь с измерением'), findsOneWidget);
+    await tester.tap(find.text('Закрыть'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const Key('measurement_save')));
+    await tester.pump();
+    expect(find.byKey(const Key('measurement_name')), findsNothing);
+    for (var i = 0; i < 80 && controller.state.saving; i++) {
+      await tester.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 20)));
+    }
+    await tester.pumpAndSettle();
+
+    final saved = services.index.byType(LandmarkType.track).single;
+    expect(saved.name, 'Измерение 1');
+    expect(services.onScreen.isVisible(saved.path), isTrue);
+    expect(controller.state.hasMeasurement, isFalse);
+    expect(find.byKey(const Key('measurement_panel')), findsNothing);
   });
 
   testWidgets('information in tools uses the existing point info workflow', (tester) async {
@@ -832,7 +1055,7 @@ void main() {
     await tester.tap(find.byKey(const Key('map_tool_info')));
     await tester.pumpAndSettle();
     expect(find.byKey(const Key('map_tools_sheet')), findsNothing);
-    expect(find.text('ИНФОРМАЦИЯ'), findsOneWidget);
+    expect(find.text('Информация'), findsOneWidget);
     expect(find.text('47.995800° N 37.814650° E'), findsOneWidget);
   });
 
@@ -944,7 +1167,7 @@ void main() {
     await tester.tap(find.byKey(const Key('crosshair_menu_info')));
     await tester.pumpAndSettle();
     expect(find.byKey(const Key('crosshair_menu')), findsNothing);
-    expect(find.text('ИНФОРМАЦИЯ'), findsOneWidget);
+    expect(find.text('Информация'), findsOneWidget);
     expect(find.text('47.995800° N 37.814650° E'), findsOneWidget);
   });
 
@@ -957,7 +1180,7 @@ void main() {
     await tester.tap(find.byKey(const Key('crosshair_menu_info')));
     await tester.pumpAndSettle();
     expect(find.text('Карта ещё не готова'), findsOneWidget);
-    expect(find.text('ИНФОРМАЦИЯ'), findsNothing);
+    expect(find.text('Информация'), findsNothing);
   });
 
   testWidgets('builds without throwing when the location source has no position available', (tester) async {

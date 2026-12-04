@@ -5,6 +5,12 @@ import 'dart:typed_data';
 import 'package:file_picker/file_picker.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:shared_preferences/shared_preferences.dart';
+
+import '../landmarks/settings/app_settings.dart';
+import '../map/tools/coordinate_format_picker.dart';
+import '../map/tools/crs_catalog.dart';
+import '../map/tools/map_search_format.dart';
 
 import '../l10n/app_localizations.dart';
 import '../menu/menu_widgets.dart';
@@ -79,7 +85,6 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
   String? _editing;
   HSVColor _statusColorDraft = HSVColor.fromColor(Colors.white);
   bool _searchOpen = false;
-  final Set<String> _expandedCoordinateGroups = {};
   Timer? _sliderTimer;
   double? _pendingSlider;
   double? _sliderDraft;
@@ -91,7 +96,6 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
   void initState() {
     super.initState();
     _editing = widget.initialEditor;
-    _resetCoordinateGroups(_editing);
   }
 
   @override
@@ -216,30 +220,7 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
     }
   }
 
-  void _resetCoordinateGroups(String? key) {
-    _expandedCoordinateGroups.clear();
-    final display = ref.read(settingsServiceProvider).value.display;
-    final selected = key == 'coordinate_system'
-        ? display.coordinateSystem
-        : key == 'additional_location'
-        ? display.additionalCoordinateSystem
-        : null;
-    if (selected == 'sk42' || (selected?.startsWith('pulkovo42_') ?? false)) {
-      _expandedCoordinateGroups.add('russia');
-    } else if (const {
-      'maidenhead',
-      'geohash',
-      'geo_uri',
-      'world_mercator',
-      'pseudo_mercator',
-      'open_location_code',
-    }.contains(selected)) {
-      _expandedCoordinateGroups.add('world');
-    }
-  }
-
   void _edit(String key) {
-    _resetCoordinateGroups(key);
     _flushSlider();
     widget.onEditorBackChanged?.call(_back);
     setState(() {
@@ -1011,8 +992,6 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
     MapDetailLevel.veryHigh => t.detailVeryHigh,
   };
 
-  String _coordinateGroupId(String label) => label == t.russiaGroup ? 'russia' : 'world';
-
   bool get _isDetailLevelEditor => _editing == 'detail_level';
 
   bool get _isGridStyleEditor => _editing == 'grid_style';
@@ -1035,18 +1014,6 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
     bool import = false,
   }) {
     final compactDetailRows = _isDetailLevelEditor && MediaQuery.sizeOf(context).height < 400;
-    var coordinateGroup = '';
-    final visibleChoices = <_ReferenceChoice<T>>[];
-    for (final choice in choices) {
-      if (_isCoordinateEditor && choice.isSection) coordinateGroup = choice.label;
-      if (!_isCoordinateEditor ||
-          choice.isSection ||
-          coordinateGroup.isEmpty ||
-          coordinateGroup == t.coordinatesGroup ||
-          _expandedCoordinateGroups.contains(_coordinateGroupId(coordinateGroup))) {
-        visibleChoices.add(choice);
-      }
-    }
     return Column(
       children: [
         Expanded(
@@ -1054,31 +1021,9 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
             key: const Key('settings_reference_options'),
             padding: EdgeInsets.zero,
             children: [
-              for (final choice in visibleChoices)
+              for (final choice in choices)
                 if (choice.isSection)
-                  if (_isCoordinateEditor && choice.label != t.coordinatesGroup)
-                    InkWell(
-                      key: ValueKey('settings_coordinate_group_${choice.label}'),
-                      onTap: () => setState(() {
-                        if (!_expandedCoordinateGroups.remove(_coordinateGroupId(choice.label))) {
-                          _expandedCoordinateGroups.add(_coordinateGroupId(choice.label));
-                        }
-                      }),
-                      child: Row(
-                        children: [
-                          Icon(
-                            _expandedCoordinateGroups.contains(_coordinateGroupId(choice.label))
-                                ? Icons.keyboard_arrow_down
-                                : Icons.chevron_right,
-                            size: 20,
-                            color: Colors.grey,
-                          ),
-                          Expanded(child: _heading(choice.label)),
-                        ],
-                      ),
-                    )
-                  else
-                    _heading(choice.label)
+                  _heading(choice.label)
                 else
                   ListTile(
                     dense: true,
@@ -1148,54 +1093,67 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
   }
 
   List<_ReferenceChoice<String>> _coordinateOptions({bool additional = false}) {
+    final display = ref.read(settingsServiceProvider).value.display;
+    final crs = additional ? display.additionalCoordinateCrs : display.coordinateCrs;
     return [
-      if (additional) _ReferenceChoice<String>(t.noneOption, value: 'none'),
-      _ReferenceChoice<String>.section(t.coordinatesGroup),
-      _ReferenceChoice<String>(t.latitudeDegrees, value: 'wgs84', subtitle: 'WGS84'),
-      _ReferenceChoice<String>(t.latitudeMinutes, value: 'wgs84_dm', subtitle: 'WGS84'),
-      _ReferenceChoice<String>(t.latitudeSeconds, value: 'wgs84_dms', subtitle: 'WGS84'),
-      const _ReferenceChoice<String>('UTM', value: 'utm', subtitle: 'WGS84'),
-      const _ReferenceChoice<String>('MGRS', value: 'mgrs', subtitle: 'WGS84'),
-      _ReferenceChoice<String>.section(t.worldGroup),
-      const _ReferenceChoice<String>('Maidenhead Locator (QTH)', value: 'maidenhead'),
-      const _ReferenceChoice<String>('Open Location Code (OLC)', value: 'open_location_code'),
-      const _ReferenceChoice<String>('Geohash', value: 'geohash'),
-      const _ReferenceChoice<String>('Geo URI', value: 'geo_uri'),
-      const _ReferenceChoice<String>('World Mercator', value: 'world_mercator', subtitle: 'EPSG:3395 · WGS84'),
-      const _ReferenceChoice<String>('Pseudo-Mercator', value: 'pseudo_mercator', subtitle: 'EPSG:3857 · WGS84'),
-      _ReferenceChoice<String>.section(t.russiaGroup),
-      const _ReferenceChoice<String>('Pulkovo 1942 (D)', value: 'pulkovo42_d', subtitle: 'EPSG:4284'),
-      const _ReferenceChoice<String>('Pulkovo 1942 (DM)', value: 'pulkovo42_dm', subtitle: 'EPSG:4284'),
-      const _ReferenceChoice<String>('Pulkovo 1942 (DMS)', value: 'pulkovo42_dms', subtitle: 'EPSG:4284'),
-      _ReferenceChoice<String>(t.sk42Full, value: 'sk42', subtitle: 'Pulkovo 1942'),
-      const _ReferenceChoice<String>('Caspian Sea Mercator', subtitle: 'EPSG:3388'),
-      const _ReferenceChoice<String>('Pulkovo 1995 (D)', subtitle: 'EPSG:4200'),
-      const _ReferenceChoice<String>('Pulkovo 1995 (DM)', subtitle: 'EPSG:4200'),
-      const _ReferenceChoice<String>('Pulkovo 1995 (DMS)', subtitle: 'EPSG:4200'),
-      const _ReferenceChoice<String>('СК-95 (Gauss-Kruger zones)'),
-      const _ReferenceChoice<String>('ПЗ-90 (D)', subtitle: 'EPSG:4740'),
-      const _ReferenceChoice<String>('ПЗ-90 (DM)', subtitle: 'EPSG:4740'),
-      const _ReferenceChoice<String>('ПЗ-90 (DMS)', subtitle: 'EPSG:4740'),
-      _ReferenceChoice<String>(t.russiaPolar, subtitle: 'EPSG:5940'),
-      _ReferenceChoice<String>(t.mskStPetersburg, subtitle: 'Pulkovo 1942'),
-      for (final zone in [1, 2]) _ReferenceChoice<String>('МСК-01:$zone ${t.republicAdygea}', subtitle: 'Pulkovo 1942'),
-      for (final zone in [1, 2])
-        _ReferenceChoice<String>('МСК-02:$zone ${t.republicBashkortostan}', subtitle: 'Pulkovo 1942'),
-      for (final zone in [1, 2, 3, 4, 5, 6])
-        _ReferenceChoice<String>('МСК-03:$zone ${t.republicBuryatia}', subtitle: 'Pulkovo 1942'),
-      _ReferenceChoice<String>('МСК-04:1 ${t.republicAltai}', subtitle: 'Pulkovo 1942'),
+      if (additional) _ReferenceChoice(t.noneOption, value: 'none'),
+      for (final format in LocationFormat.values)
+        _ReferenceChoice(
+          MapSearchFormat.fromLocationFormat(format)!.label(t),
+          value: format.legacyId,
+          subtitle: MapSearchFormat.fromLocationFormat(format)!.subtitle(t),
+        ),
+      if (crs != null) _ReferenceChoice(crs.name, value: crs.id, subtitle: '${crs.id} · ${crs.datum}'),
     ];
   }
 
+  Widget _coordinatePicker(DisplaySettings display, {required bool additional}) {
+    final crs = additional ? display.additionalCoordinateCrs : display.coordinateCrs;
+    final id = additional ? display.additionalCoordinateSystem : display.coordinateSystem;
+    return CoordinateFormatPicker(
+      key: ValueKey(additional ? 'settings_secondary_crs_picker' : 'settings_primary_crs_picker'),
+      selected: MapSearchFormat.fromLocationFormat(LocationFormat.parse(id)) ?? MapSearchFormat.wgs84,
+      selectedCrs: crs,
+      coordinatesOnly: true,
+      allowNone: additional,
+      noneSelected: additional && id == 'none',
+      embedded: true,
+      loadCatalog: () async => CrsCatalog.load(settings: AppSettings(await SharedPreferences.getInstance())),
+      onCancel: _back,
+      onSelected: (selection) {
+        final selectedId = selection.crs?.id ?? selection.mode?.locationFormat?.legacyId ?? 'none';
+        unawaited(
+          _change(
+            (s) => s.copyWith(
+              display: additional
+                  ? s.display.copyWith(
+                      additionalCoordinateSystem: selectedId,
+                      additionalCoordinateCrs: selection.crs,
+                      additionalCoordinatesVisible: selectedId != 'none',
+                      secondaryCoordinateGridVisible: selectedId != 'none',
+                    )
+                  : s.display.copyWith(
+                      coordinateSystem: selectedId,
+                      coordinateCrs: selection.crs,
+                      centerCoordinates: true,
+                      coordinateGridVisible: true,
+                    ),
+            ),
+            key: additional ? 'additional_location' : 'coordinate_system',
+          ),
+        );
+        _back();
+      },
+    );
+  }
+
   Widget _statusSample(Color background, StatusPanelSize size) {
-    final foreground = ThemeData.estimateBrightnessForColor(
-      Color.alphaBlend(background, const Color(0xFFE1E8E6)),
-    ) == Brightness.dark ? Colors.white : const Color(0xFF25332F);
+    final foreground =
+        ThemeData.estimateBrightnessForColor(Color.alphaBlend(background, const Color(0xFFE1E8E6))) == Brightness.dark
+        ? Colors.white
+        : const Color(0xFF25332F);
     return DecoratedBox(
-      decoration: BoxDecoration(
-        color: const Color(0xFFE1E8E6),
-        borderRadius: BorderRadius.circular(10),
-      ),
+      decoration: BoxDecoration(color: const Color(0xFFE1E8E6), borderRadius: BorderRadius.circular(10)),
       child: Padding(
         padding: const EdgeInsets.all(12),
         child: Center(
@@ -1705,22 +1663,7 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
           _ReferenceChoice(t.milsSwedish, value: BearingUnit.milsSwedish),
         ], (v) => unawaited(_change((s) => s.copyWith(units: s.units.copyWith(bearing: v)))));
       case 'additional_location':
-        return _referenceChoices<String>(
-          c.display.additionalCoordinateSystem,
-          _coordinateOptions(additional: true),
-          (v) => unawaited(
-            _change(
-              (s) => s.copyWith(
-                display: s.display.copyWith(
-                  additionalCoordinateSystem: v,
-                  additionalCoordinatesVisible: v != 'none',
-                  secondaryCoordinateGridVisible: v != 'none',
-                ),
-              ),
-            ),
-          ),
-          import: true,
-        );
+        return _coordinatePicker(c.display, additional: true);
       case 'label_position':
         return _choices(c.display.labelPosition, [
           (LabelPosition.right, t.right),
@@ -1728,18 +1671,7 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
           (LabelPosition.top, t.top),
         ], (v) => unawaited(_change((s) => s.copyWith(display: s.display.copyWith(labelPosition: v)))));
       case 'coordinate_system':
-        return _referenceChoices<String>(
-          c.display.coordinateSystem,
-          _coordinateOptions(),
-          (v) => unawaited(
-            _change(
-              (s) => s.copyWith(
-                display: s.display.copyWith(coordinateSystem: v, centerCoordinates: true, coordinateGridVisible: true),
-              ),
-            ),
-          ),
-          import: true,
-        );
+        return _coordinatePicker(c.display, additional: false);
       case 'short_precision':
       case 'long_precision':
       case 'bearing_precision':
@@ -1802,7 +1734,6 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
 
 class _ReferenceChoice<T> {
   const _ReferenceChoice(this.label, {this.value, this.subtitle}) : isSection = false;
-  const _ReferenceChoice.section(this.label) : value = null, subtitle = null, isSection = true;
   final String label;
   final T? value;
   final String? subtitle;

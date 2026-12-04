@@ -1094,12 +1094,297 @@ class AppLocalizationsRu extends AppLocalizations {
   String get mapSearchName => 'Название метки';
 
   @override
-  String get mapSearchNoResults => 'Метки с таким названием не найдены.';
+  String get mapSearchNoResults => 'Совпадений не найдено.';
+
+  @override
+  String get mapSearchPrimaryResults => 'Основные результаты';
+
+  @override
+  String get mapSearchOtherResults => 'Другие результаты';
+
+  @override
+  String get mapSearchShowAll => 'Показать все';
+
+  @override
+  String get mapSearchMapUnavailable =>
+      'В активных картах пока нет доступных имён.';
 
   @override
   String get mapSearchRefine =>
       'Показаны первые 20 результатов. Уточните название.';
 
   @override
+  String get mapSearchObjects => 'Улицы и населённые пункты';
+
+  @override
+  String get mapSearchObjectsScope =>
+      'Поиск по активным скачанным картам и векторным тайлам в кэше. Введите от двух символов.';
+
+  @override
+  String get mapSearchObjectsFailed =>
+      'Не удалось прочитать данные карты. Повторите поиск.';
+
+  @override
+  String get mapSearchObjectsUnavailable =>
+      'У активных карт нет доступных векторных данных. Откройте скачанный регион или дождитесь загрузки карты.';
+
+  @override
+  String get mapSearchStreet => 'Улица';
+
+  @override
+  String get mapSearchSettlement => 'Населённый пункт';
+
+  @override
+  String mapSearchNearPlace(String place) {
+    return 'Рядом: $place';
+  }
+
+  @override
+  String get crsImported => 'Импортированные системы';
+
+  @override
+  String get crsMeter => 'метр';
+
+  @override
+  String get crsCatalogFailed => 'Не удалось открыть каталог систем координат.';
+
+  @override
+  String get crsUnavailable =>
+      'Преобразование этой системы координат пока недоступно.';
+
+  @override
+  String get crsImportTitle => 'Импортировать';
+
+  @override
+  String get crsImportDescription =>
+      'Введите описание системы координат в формате WKT/PROJ или идентификатор EPSG/ESRI/SR-ORG из www.spatialreference.org.';
+
+  @override
+  String get crsImportInvalid =>
+      'Введите описание WKT/PROJ или идентификатор системы координат.';
+
+  @override
+  String get crsImportNetwork =>
+      'Не удалось загрузить описание системы. Проверьте подключение или вставьте WKT/PROJ.';
+
+  @override
+  String get crsImportStorage =>
+      'Не удалось сохранить систему координат. Повторите попытку.';
+
+  @override
+  String get crsRemoveMore => 'Удалить…';
+
+  @override
+  String get crsRemove => 'Удалить';
+
+  @override
+  String get crsRemoveTitle => 'Удалить импортированные системы';
+
+  @override
+  String get crsNoImports => 'Нет импортированных систем координат.';
+
+  @override
+  String get mapSearchOnScreen => 'Метки на экране';
+
+  @override
+  String get mapSearchLocalOnly =>
+      'Онлайн-поиск пока не реализован. Доступен поиск по сохранённым меткам.';
+
+  @override
+  String get mapSearchClear => 'Удалить';
+
+  @override
+  String get mapSearchSubmit => 'Поиск';
+
+  @override
   String get mapSearchNoLocation => 'У этой метки нет координат.';
+
+  @override
+  String get projectionMapNotReady => 'Карта ещё не готова';
+
+  @override
+  String get projectionCriteria => 'Критерий поиска';
+
+  @override
+  String get projectionDistance => 'Расстояние';
+
+  @override
+  String get projectionBearing => 'Азимут';
+
+  @override
+  String get projectionReverseBearing => 'Обратный азимут';
+
+  @override
+  String get projectionSingleField => 'Единое поле (для копирования/вставки)';
+
+  @override
+  String get projectionNorthHint =>
+      'Азимут — от географического севера по часовой стрелке. Обратный азимут задаёт противоположное направление в исходной точке.';
+
+  @override
+  String get projectionGuideHint =>
+      'Без расстояния создаётся направляющая длиной 100 км.';
+
+  @override
+  String get projectionInvalid =>
+      'Проверьте ввод: расстояние больше 0 и не больше 20 000 км, азимут от 0 до 360°.';
+
+  @override
+  String get projectionSaveFailed =>
+      'Не удалось сохранить результат. Проверьте доступ к хранилищу и повторите.';
+
+  @override
+  String get projectionSaving => 'Сохранение…';
+
+  @override
+  String get projectionGo => 'Поиск';
+
+  @override
+  String get routingCar => 'Автомобиль';
+
+  @override
+  String get routingBicycle => 'Велосипед';
+
+  @override
+  String get routingFoot => 'Пешеход';
+
+  @override
+  String get routingManual => 'Начертить';
+
+  @override
+  String get routingPosition => 'Позиция';
+
+  @override
+  String get routingPositions => 'Позиции маршрута';
+
+  @override
+  String get routingDelete => 'Удалить';
+
+  @override
+  String get routingSave => 'Сохранить маршрут';
+
+  @override
+  String get routingCalculating => 'Расчёт маршрута…';
+
+  @override
+  String get routingRetry => 'Повторить';
+
+  @override
+  String routingMinutes(int minutes) {
+    return '$minutes мин';
+  }
+
+  @override
+  String get routingNoRoute =>
+      'Маршрут по дорогам не найден. Выберите другую позицию или профиль.';
+
+  @override
+  String get routingLimit =>
+      'Достигнут предел запроса. Доступно до 25 позиций; повторите позже или сократите маршрут.';
+
+  @override
+  String get routingInvalidResponse =>
+      'Сервис вернул некорректный маршрут. Уже построенная часть сохранена в черновике.';
+
+  @override
+  String get routingUnavailable =>
+      'Расчёт не завершён. Проверьте интернет и повторите.';
+
+  @override
+  String get routingManualHint =>
+      'Позиции соединяются прямыми отрезками без интернета.';
+
+  @override
+  String get routingSource => 'Источник маршрутов';
+
+  @override
+  String get routingOnlineSource => 'Онлайн: OSRM / FOSSGIS · © OpenStreetMap';
+
+  @override
+  String get routingOnlineNotice =>
+      'Расчёт по дорогам требует интернета. Координаты выбранных позиций передаются сервису FOSSGIS (OSRM), где запросы записываются в журнал. Карты и данные дорог: © OpenStreetMap contributors.';
+
+  @override
+  String get routingFixMap => 'Исправить карту';
+
+  @override
+  String get routingLinkFailed => 'Не удалось открыть ссылку.';
+
+  @override
+  String get routingDeferred => 'Автомаршрутизация пока не реализована.';
+
+  @override
+  String get measurementPositions => 'Позиции измерения';
+
+  @override
+  String get measurementSave => 'Сохранить измерение';
+
+  @override
+  String get measurementFinish => 'Сохранить и закрыть';
+
+  @override
+  String get measurementHelpTitle => 'Помощь с измерением';
+
+  @override
+  String get measurementHelpContent =>
+      'Переместите карту. Расстояние и азимут считаются от последней точки до прицела. Нажмите «Позиция», чтобы добавить точку, или «Удалить», чтобы убрать последнюю. Кнопка поиска переносит прицел к найденному месту. Сохраните измерение, чтобы оставить линию на карте.';
+
+  @override
+  String get measurementSaveFailed =>
+      'Не удалось сохранить измерение. Черновик сохранён, повторите запись.';
+
+  @override
+  String get measurementClear => 'Сбросить';
+
+  @override
+  String get measurementClearQuestion => 'Сбросить текущее измерение?';
+
+  @override
+  String get measurementNoElevation => 'Нет данных высоты';
+
+  @override
+  String get measurementEditHeight => 'Задать высоту';
+
+  @override
+  String get measurementHeightMeters => 'Высота, м';
+
+  @override
+  String get measurementHeightManual => 'вручную';
+
+  @override
+  String get measurementHeightDem => 'DEM';
+
+  @override
+  String get measurementHeightInvalid =>
+      'Введите высоту от −12 000 до 100 000 м.';
+
+  @override
+  String measurementPointCount(int count) {
+    return '$count точ.';
+  }
+
+  @override
+  String get measurementRise => 'Перепад';
+
+  @override
+  String get measurementLastLeg => 'Последний отрезок';
+
+  @override
+  String get measurementDemHint =>
+      'Высоты: локальные DEM. Ввод вручную — через список позиций.';
+
+  @override
+  String get measurementApply => 'Применить';
+
+  @override
+  String get pointInfoCoordinates => 'Координаты';
+
+  @override
+  String get pointInfoDeclination => 'Склонен.';
+
+  @override
+  String get pointInfoElevation => 'Высота';
+
+  @override
+  String get pointInfoCopy => 'Копировать';
 }

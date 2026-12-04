@@ -1,175 +1,504 @@
-import 'dart:ui';
+import 'dart:async';
+import 'dart:math' as math;
 
+import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:maplibre_gl/maplibre_gl.dart';
 
 import '../app_icons.dart';
-import '../geo/sun_times.dart';
-import '../geo/wmm.dart';
 import '../home/home_nav_scope.dart';
-import '../menu/menu_widgets.dart';
-import '../theme/app_text_styles.dart';
+import '../l10n/app_localizations.dart';
+import '../maps/dem/dem_manager.dart';
+import '../settings/settings_model.dart';
+import '../theme/app_text_scaler.dart';
 import '../widgets/app_icon.dart';
-import 'sk42.dart';
-import 'coordinate_format.dart';
+import 'geo_utils.dart';
+import 'point_info_data.dart';
+import 'tools/crs_definition.dart';
 
-/// «8.1° В» / «0.6° З»; a value that rounds to zero is «0.0°».
 String formatAngleEw(double degrees) {
   final text = degrees.abs().toStringAsFixed(1);
-  if (text == '0.0') return '0.0°';
-  return '$text° ${degrees > 0 ? 'В' : 'З'}';
+  return text == '0.0' ? '0.0°' : '$text° ${degrees > 0 ? 'В' : 'З'}';
 }
 
-/// «UTC+3», «UTC+5:30», «UTC−3:30», «UTC+0».
 String formatUtcOffset(Duration offset) {
   final minutes = offset.inMinutes;
   final sign = minutes < 0 ? '−' : '+';
-  final abs = minutes.abs();
-  final hours = abs ~/ 60;
-  final rest = abs % 60;
-  return rest == 0 ? 'UTC$sign$hours' : 'UTC$sign$hours:${rest.toString().padLeft(2, '0')}';
+  final value = minutes.abs();
+  return value % 60 == 0
+      ? 'UTC$sign${value ~/ 60}'
+      : 'UTC$sign${value ~/ 60}:${(value % 60).toString().padLeft(2, '0')}';
 }
 
-/// «05:03» in the given (local) time; «—» when there is no event.
-String formatClock(DateTime? local) {
-  if (local == null) return '—';
-  String two(int v) => v.toString().padLeft(2, '0');
-  return '${two(local.hour)}:${two(local.minute)}';
-}
+String formatClock(DateTime? local) =>
+    local == null ? '—' : '${local.hour.toString().padLeft(2, '0')}:${local.minute.toString().padLeft(2, '0')}';
+
+String formatInfoSunTime(DateTime? local, {String languageCode = 'ru'}) => local == null
+    ? '—'
+    : '~${local.hour.toString().padLeft(2, '0')}${languageCode == 'ru' ? 'ч' : ':'}${local.minute.toString().padLeft(2, '0')}';
 
 Future<void> showPointInfoSheet(
   BuildContext context, {
   required LatLng point,
   required bool sk42,
   String? coordinateSystem,
+  CrsDefinition? coordinateCrs,
   int? coordinatePrecision,
+  String additionalCoordinateSystem = 'none',
+  CrsDefinition? additionalCoordinateCrs,
+  UnitSettings units = const UnitSettings(),
+  ValueListenable<LatLng?>? pointSource,
+  Future<TerrainSample> Function(LatLng point)? terrainAt,
 }) {
-  // Немодальная шторка над картой: меню над ней, карта под ней живая.
-  return HomeNavScope.showSheet(
+  return HomeNavScope.showInformation(
     context,
-    (_) => PointInfoSheet(
-      point: point,
-      sk42: sk42,
-      coordinateSystem: coordinateSystem,
-      coordinatePrecision: coordinatePrecision,
-      now: DateTime.now(),
+    (sheetContext) => _LivePointInfoSheet(
+      initialPoint: point,
+      pointSource: pointSource,
+      load: (current) => PointInfoEnvironment.load(
+        current,
+        DateTime.now(),
+        terrainAt: terrainAt == null ? null : () => terrainAt(current),
+      ),
+      builder: (current, environment) => PointInfoSheet(
+        key: ValueKey(current),
+        point: current,
+        sk42: sk42,
+        coordinateSystem: coordinateSystem,
+        coordinateCrs: coordinateCrs,
+        coordinatePrecision: coordinatePrecision,
+        additionalCoordinateSystem: additionalCoordinateSystem,
+        additionalCoordinateCrs: additionalCoordinateCrs,
+        units: units,
+        now: DateTime.now(),
+        environmentFuture: environment,
+        onClose: () => Navigator.of(sheetContext).maybePop(),
+      ),
     ),
   );
 }
 
-/// ИНФОРМАЦИЯ: details about one point (the spot under the crosshair).
+class _LivePointInfoSheet extends StatefulWidget {
+  const _LivePointInfoSheet({required this.initialPoint, this.pointSource, required this.load, required this.builder});
+  final LatLng initialPoint;
+  final ValueListenable<LatLng?>? pointSource;
+  final Future<PointInfoEnvironment> Function(LatLng point) load;
+  final Widget Function(LatLng point, Future<PointInfoEnvironment> environment) builder;
+  @override
+  State<_LivePointInfoSheet> createState() => _LivePointInfoSheetState();
+}
+
+class _LivePointInfoSheetState extends State<_LivePointInfoSheet> {
+  late LatLng _point;
+  late Future<PointInfoEnvironment> _environment;
+  Timer? _timer;
+  @override
+  void initState() {
+    super.initState();
+    _point = widget.pointSource?.value ?? widget.initialPoint;
+    _environment = widget.load(_point);
+    widget.pointSource?.addListener(_moved);
+  }
+
+  void _moved() {
+    if (_timer != null) return;
+    _timer = Timer(const Duration(milliseconds: 120), () {
+      _timer = null;
+      final point = widget.pointSource?.value;
+      if (!mounted || point == null || point == _point) return;
+      setState(() {
+        _point = point;
+        _environment = widget.load(point);
+      });
+    });
+  }
+
+  @override
+  void didUpdateWidget(_LivePointInfoSheet oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.pointSource != widget.pointSource) {
+      oldWidget.pointSource?.removeListener(_moved);
+      widget.pointSource?.addListener(_moved);
+      _moved();
+    }
+  }
+
+  @override
+  void dispose() {
+    widget.pointSource?.removeListener(_moved);
+    _timer?.cancel();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) => widget.builder(_point, _environment);
+}
+
+/// One current map reading; the live host replaces stale asynchronous readings.
 class PointInfoSheet extends StatelessWidget {
   const PointInfoSheet({
     super.key,
     required this.point,
     required this.sk42,
-    this.coordinateSystem,
-    this.coordinatePrecision,
     required this.now,
+    this.coordinateSystem,
+    this.coordinateCrs,
+    this.coordinatePrecision,
+    this.additionalCoordinateSystem = 'none',
+    this.additionalCoordinateCrs,
+    this.units = const UnitSettings(),
+    this.environment,
+    this.environmentFuture,
+    this.deviceOffset,
+    this.onClose,
   });
 
   final LatLng point;
   final bool sk42;
-  final String? coordinateSystem;
-  final int? coordinatePrecision;
-
-  /// Local "now" of the phone; its date picks the day for sunrise/sunset,
-  /// its offset is the time zone shown.
   final DateTime now;
+  final String? coordinateSystem;
+  final CrsDefinition? coordinateCrs, additionalCoordinateCrs;
+  final int? coordinatePrecision;
+  final String additionalCoordinateSystem;
+  final UnitSettings units;
+  final PointInfoEnvironment? environment;
+  final Future<PointInfoEnvironment>? environmentFuture;
+  final Duration? deviceOffset;
+  final VoidCallback? onClose;
+
+  static const _ink = Color(0xFF212121), _gray = Color(0xFF757575), _north = Color(0xFF00C000);
+  static const _value = TextStyle(fontSize: 16 / AppTextScaler.factor, color: _ink, height: 1.175, letterSpacing: 0);
+  static const _label = TextStyle(
+    fontSize: 13 / AppTextScaler.factor,
+    fontStyle: FontStyle.italic,
+    color: _gray,
+    height: 1.2,
+    letterSpacing: 0,
+  );
 
   @override
-  Widget build(BuildContext context) {
-    final lat = point.latitude;
-    final lng = point.longitude;
+  Widget build(BuildContext context) => FutureBuilder<PointInfoEnvironment>(
+    future: environmentFuture,
+    initialData: environment ?? PointInfoEnvironment.fallback(point, now),
+    builder: (context, snapshot) => _panel(context, snapshot.data!),
+  );
+
+  Widget _panel(BuildContext context, PointInfoEnvironment data) {
+    final t = AppLocalizations.of(context) ?? lookupAppLocalizations(const Locale('ru'));
     final coordinates = formatMapCoordinates(
-      lat,
-      lng,
+      point.latitude,
+      point.longitude,
       coordinateSystem ?? (sk42 ? 'sk42' : 'wgs84'),
       precision: coordinatePrecision,
+      crs: coordinateCrs,
     );
-    final declination = magneticDeclination(lat, lng, decimalYear: decimalYear(now.toUtc()));
-    final convergence = sk42Convergence(lat, lng);
-    final sun = sunTimes(lat, lng, now);
-    final offset = now.timeZoneOffset;
-    DateTime? local(DateTime? utc) => utc?.add(offset);
-
-    final labelStyle = AppTextStyles.menuItemDisabled(context).copyWith(fontSize: 14);
-    final valueStyle = AppTextStyles.menuItem(context);
-    Widget row(String label, Widget value) => Padding(
-      padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 10),
-      // Both sides flex so a long value (СК-42) or a large system font
-      // wraps instead of overflowing a narrow screen. The value gets 3/5 of
-      // the width, so СК-42 coordinates fit one line at the default font;
-      // the label wraps instead.
+    final additional = additionalCoordinateSystem == 'none' && additionalCoordinateCrs == null
+        ? null
+        : formatMapCoordinates(
+            point.latitude,
+            point.longitude,
+            additionalCoordinateSystem,
+            precision: coordinatePrecision,
+            crs: additionalCoordinateCrs,
+          );
+    final declination = '${data.declination >= 0 ? '+' : '−'}${data.declination.abs().toStringAsFixed(1)}°';
+    final strength = '${data.fieldStrength.toInt()}\u202fnT';
+    final elevation = data.terrain.elevationMeters;
+    final height = elevation == null
+        ? '—'
+        : '↑${formatElevation(elevation, units.copyWith(shortPrecision: 0), languageCode: t.localeName).replaceAll(' ', '\u202f')}';
+    final slope = data.terrain.slopePercent;
+    final grade = slope == null
+        ? '—'
+        : formatSlope(
+            slope,
+            units.slope,
+            precision: units.slope == SlopeUnit.percent ? 0 : units.shortPrecision,
+          ).replaceAll(' ', '\u202f');
+    final sunRows = pointInfoSunRows(point, now, deviceOffset: deviceOffset);
+    final copyText = [
+      '${t.pointInfoCoordinates}: $coordinates',
+      if (additional != null) additional,
+      '${t.pointInfoDeclination}: $declination  $strength',
+      '${t.pointInfoElevation}: $height',
+      '${t.slope}: $grade',
+      for (final row in sunRows)
+        '${formatInfoSunTime(row.sunrise, languageCode: t.localeName)} / '
+            '${formatInfoSunTime(row.sunset, languageCode: t.localeName)}  ${formatUtcOffset(row.offset)}',
+    ].join('\n');
+    Widget value(String value, {Key? key, bool bold = false}) => Text(
+      value,
+      key: key,
+      style: bold ? _value.copyWith(fontWeight: FontWeight.w500) : _value,
+    );
+    Widget detail(String label, Widget content) => ConstrainedBox(
+      constraints: const BoxConstraints(minHeight: 20.8),
       child: Row(
+        crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          Expanded(flex: 2, child: Text(label, style: labelStyle)),
-          const SizedBox(width: 12),
-          Expanded(
-            flex: 3,
-            child: Align(alignment: Alignment.centerRight, child: value),
+          SizedBox(
+            width: 87.2,
+            child: Padding(
+              padding: const EdgeInsets.only(top: 2, right: 6),
+              child: Text('$label ', style: _label, textAlign: TextAlign.right),
+            ),
           ),
+          Expanded(child: content),
         ],
       ),
     );
-    Widget text(String value, [Key? key]) => Text(value, key: key, style: valueStyle, textAlign: TextAlign.end);
-
-    return ClipRRect(
-      borderRadius: const BorderRadius.vertical(top: Radius.circular(16)),
-      child: BackdropFilter(
-        filter: ImageFilter.blur(sigmaX: 10, sigmaY: 10),
-        child: Material(
-          color: MenuPanel.background,
-          child: SafeArea(
-            top: false,
-            // Scrolls when a landscape phone or a large font makes it taller
-            // than the screen.
-            child: SingleChildScrollView(
-              child: Column(
-                mainAxisSize: MainAxisSize.min,
-                crossAxisAlignment: CrossAxisAlignment.stretch,
-                children: [
-                  Padding(
-                    padding: const EdgeInsets.fromLTRB(16, 16, 16, 8),
-                    child: Text('ИНФОРМАЦИЯ', style: AppTextStyles.sectionHeader(context)),
+    Widget action(String name, String tooltip, IconData icon, VoidCallback? callback) => SizedBox(
+      width: 36,
+      height: 36,
+      child: IconButton(
+        key: Key(name),
+        tooltip: tooltip,
+        padding: EdgeInsets.zero,
+        constraints: const BoxConstraints.tightFor(width: 36, height: 36),
+        onPressed: callback,
+        icon: Icon(icon, size: 22, color: _gray),
+      ),
+    );
+    final body = Padding(
+      padding: const EdgeInsets.fromLTRB(6, 8, 2, 3.2),
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Stack(
+            children: [
+              Padding(
+                padding: const EdgeInsets.only(left: 50),
+                child: Column(
+                  children: [
+                    detail(
+                      t.pointInfoCoordinates,
+                      value(coordinates, key: const Key('point_info_coordinates'), bold: true),
+                    ),
+                    if (additional != null)
+                      detail('', value(additional, key: const Key('point_info_additional_coordinates'), bold: true)),
+                    detail(
+                      t.pointInfoDeclination,
+                      Wrap(
+                        crossAxisAlignment: WrapCrossAlignment.center,
+                        children: [
+                          const SizedBox(width: 21.2, child: Icon(Icons.circle, size: 12, color: _north)),
+                          value(declination, key: const Key('point_info_declination')),
+                          const SizedBox(width: 8),
+                          Text(
+                            strength,
+                            key: const Key('point_info_field_strength'),
+                            style: _value.copyWith(fontSize: 14 / AppTextScaler.factor, height: 1.142857143),
+                          ),
+                        ],
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+              Padding(
+                padding: const EdgeInsets.only(top: 6.4),
+                child: SizedBox(width: 48, height: 48, child: CustomPaint(painter: _NorthPainter(data.declination))),
+              ),
+            ],
+          ),
+          const SizedBox(height: 2.4),
+          ConstrainedBox(
+            constraints: const BoxConstraints(minHeight: 24),
+            child: Row(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                SizedBox(
+                  width: 87.2,
+                  child: Padding(
+                    padding: const EdgeInsets.only(right: 6),
+                    child: Text('${t.pointInfoElevation} ', style: _label, textAlign: TextAlign.right),
                   ),
-                  row('Координаты', text(coordinates, const Key('point_info_coordinates'))),
-                  row('Склонение (магнитное)', text(formatAngleEw(declination), const Key('point_info_declination'))),
-                  row('Конвергенция меридианов', text(formatAngleEw(convergence), const Key('point_info_convergence'))),
-                  row(
-                    'Время восхода и заката',
-                    Wrap(
-                      alignment: WrapAlignment.end,
-                      crossAxisAlignment: WrapCrossAlignment.center,
+                ),
+                ConstrainedBox(
+                  constraints: const BoxConstraints(minWidth: 48),
+                  child: elevation == null
+                      ? value('—', key: const Key('point_info_elevation'))
+                      : Row(
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                            const SizedBox(width: 8, height: 16, child: CustomPaint(painter: _HeightPainter())),
+                            value(height.substring(1), key: const Key('point_info_elevation')),
+                          ],
+                        ),
+                ),
+                SizedBox(
+                  width: 87.2,
+                  child: Text('${t.slope} ', style: _label, textAlign: TextAlign.right),
+                ),
+                SizedBox(
+                  width: 21.2,
+                  child: Text(slope == null ? '' : '•', style: _value, textAlign: TextAlign.center),
+                ),
+                Expanded(child: value(grade, key: const Key('point_info_slope'))),
+              ],
+            ),
+          ),
+          for (final row in sunRows)
+            SizedBox(
+              height: 30,
+              child: Center(
+                child: FittedBox(
+                  fit: BoxFit.scaleDown,
+                  child: Row(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      AppIcon(
+                        AppIcons.sunrise,
+                        key: identical(row, sunRows.first) ? const Key('point_info_sunrise_icon') : null,
+                        size: 20,
+                        color: _ink,
+                      ),
+                      const SizedBox(width: 4),
+                      Text(
+                        formatInfoSunTime(row.sunrise, languageCode: t.localeName),
+                        style: _value.copyWith(fontSize: 18 / AppTextScaler.factor, height: 4 / 3),
+                      ),
+                      const SizedBox(width: 12),
+                      AppIcon(
+                        AppIcons.sunset,
+                        key: identical(row, sunRows.first) ? const Key('point_info_sunset_icon') : null,
+                        size: 20,
+                        color: _ink,
+                      ),
+                      const SizedBox(width: 4),
+                      Text(
+                        '${formatInfoSunTime(row.sunset, languageCode: t.localeName)}  ${formatUtcOffset(row.offset)}',
+                        style: _value.copyWith(fontSize: 18 / AppTextScaler.factor, height: 4 / 3),
+                      ),
+                    ],
+                  ),
+                ),
+              ),
+            ),
+        ],
+      ),
+    );
+    return Material(
+      key: const Key('point_info_panel'),
+      color: Colors.white,
+      child: SafeArea(
+        top: false,
+        child: LayoutBuilder(
+          builder: (context, constraints) {
+            final landscape =
+                MediaQuery.orientationOf(context) == Orientation.landscape && constraints.hasBoundedHeight;
+            return Column(
+              mainAxisSize: landscape ? MainAxisSize.max : MainAxisSize.min,
+              children: [
+                Material(
+                  color: const Color(0xFFCCCCCC),
+                  elevation: 2,
+                  shadowColor: const Color(0x60000000),
+                  child: SizedBox(
+                    height: 36,
+                    child: Row(
                       children: [
-                        AppIcon(
-                          AppIcons.sunrise,
-                          key: const Key('point_info_sunrise_icon'),
-                          size: 20,
-                          color: valueStyle.color,
+                        const SizedBox(width: 36, child: Icon(Icons.info, size: 18, color: _ink)),
+                        Expanded(
+                          child: Text(
+                            t.mapToolInfo,
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: const TextStyle(
+                              fontSize: 18 / AppTextScaler.factor,
+                              fontStyle: FontStyle.italic,
+                              color: _ink,
+                              letterSpacing: 0,
+                            ),
+                          ),
                         ),
-                        const SizedBox(width: 4),
-                        text(formatClock(local(sun.sunrise))),
-                        const SizedBox(width: 12),
-                        AppIcon(
-                          AppIcons.sunset,
-                          key: const Key('point_info_sunset_icon'),
-                          size: 20,
-                          color: valueStyle.color,
+                        action(
+                          'point_info_copy',
+                          t.pointInfoCopy,
+                          Icons.content_paste_outlined,
+                          () => Clipboard.setData(ClipboardData(text: copyText)),
                         ),
-                        const SizedBox(width: 4),
-                        text(formatClock(local(sun.sunset))),
+                        const SizedBox(
+                          height: 24,
+                          child: VerticalDivider(width: 2, thickness: 1, color: Color(0xFFAAAAAA)),
+                        ),
+                        action('point_info_close', t.close, Icons.close, onClose),
                       ],
                     ),
                   ),
-                  row('Часовой пояс', text(formatUtcOffset(offset))),
-                  const SizedBox(height: 8),
-                ],
-              ),
-            ),
-          ),
+                ),
+                Flexible(
+                  fit: landscape ? FlexFit.tight : FlexFit.loose,
+                  child: SingleChildScrollView(child: body),
+                ),
+              ],
+            );
+          },
         ),
       ),
     );
   }
+}
+
+class _NorthPainter extends CustomPainter {
+  const _NorthPainter(this.declination);
+  final double declination;
+  @override
+  void paint(Canvas canvas, Size size) {
+    canvas.scale(size.width / 48, size.height / 48);
+    final outline = Paint()
+      ..color = const Color(0xFF212121)
+      ..style = PaintingStyle.stroke
+      ..strokeWidth = .9;
+    canvas.drawCircle(const Offset(24, 24), 22.8, outline);
+    canvas.drawLine(const Offset(24, 8), const Offset(24, 32), outline);
+    final north = Path()
+      ..moveTo(24, 2)
+      ..lineTo(20, 15)
+      ..lineTo(28, 15)
+      ..close();
+    canvas.drawPath(north, Paint()..color = const Color(0xFFFF0000));
+    canvas.drawPath(north, outline);
+    canvas.save();
+    canvas.translate(24, 24);
+    canvas.rotate(declination * math.pi / 180);
+    canvas.translate(-24, -24);
+    final magnetic = Path()
+      ..moveTo(24, 8)
+      ..lineTo(20, 20)
+      ..lineTo(28, 20)
+      ..close();
+    canvas.drawPath(magnetic, Paint()..color = const Color(0xFF00C000));
+    canvas.drawPath(magnetic, outline);
+    canvas.restore();
+    canvas.drawCircle(const Offset(24, 30), 1.2, Paint()..color = const Color(0xFF212121));
+  }
+
+  @override
+  bool shouldRepaint(_NorthPainter oldDelegate) => oldDelegate.declination != declination;
+}
+
+class _HeightPainter extends CustomPainter {
+  const _HeightPainter();
+  @override
+  void paint(Canvas canvas, Size size) {
+    final paint = Paint()
+      ..color = const Color(0xFF212121)
+      ..strokeWidth = 1.2
+      ..style = PaintingStyle.stroke;
+    canvas.drawPath(
+      Path()
+        ..moveTo(0, 6)
+        ..lineTo(4, 2)
+        ..lineTo(8, 6)
+        ..moveTo(4, 2)
+        ..lineTo(4, 15),
+      paint,
+    );
+  }
+
+  @override
+  bool shouldRepaint(_HeightPainter oldDelegate) => false;
 }

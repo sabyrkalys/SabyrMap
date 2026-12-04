@@ -75,6 +75,21 @@ void main() {
     expect(await reloaded.loadSettings(), const DemSettings(useElevationData: false, autoDownload: true));
   });
 
+  test('terrain gradient uses horizontal distances and one-sided samples at an edge', () async {
+    final centre = await dem.terrainAt(loc(50.5, 30.5));
+    expect(centre.elevationMeters, 100);
+    // 200 m northward rise over the WGS84 meridional distance from 50 to 51 N.
+    expect(centre.slopePercent, closeTo(200 / 111238.68085995683 * 100, 1e-8));
+    final edge = await dem.terrainAt(loc(50, 30.5));
+    expect(edge.elevationMeters, 0);
+    expect(edge.slopePercent, closeTo(100 / 55616.938751600064 * 100, 1e-8));
+    final missing = await dem.terrainAt(loc(0, 0));
+    expect(missing.elevationMeters, isNull);
+    expect(missing.slopePercent, isNull);
+    await dem.saveSettings(const DemSettings(useElevationData: false));
+    expect((await dem.terrainAt(loc(50.5, 30.5))).elevationMeters, isNull);
+  });
+
   test('a tile sample outside 0..1 is null', () {
     final tile = DemTile(
       descriptor: const DemDescriptor(path: '', tileX: 0, tileY: 0, samplesPerRow: 2),

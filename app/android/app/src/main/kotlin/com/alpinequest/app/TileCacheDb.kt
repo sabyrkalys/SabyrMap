@@ -32,6 +32,22 @@ class TileCacheDb(private val file: File) {
         }
     }
 
+    /** Reads cached XYZ vector tiles without changing MapLibre's database. */
+    fun visitTiles(template: String, read: (Int, Int, Int, ByteArray, Boolean) -> Unit): Boolean = query(false) { db ->
+        db.rawQuery(
+            "SELECT z, x, y, data, compressed FROM tiles " +
+                "WHERE url_template = ? AND length(data) BETWEEN 1 AND ?",
+            arrayOf(template, VectorTileNames.maxTileBytes.toString()),
+        ).use { cursor ->
+            var found = false
+            while (cursor.moveToNext()) {
+                found = true
+                read(cursor.getInt(0), cursor.getInt(1), cursor.getInt(2), cursor.getBlob(3), cursor.getInt(4) != 0)
+            }
+            found
+        }
+    }
+
     /// Deletes the cached tiles of [templates]; tiles of downloaded regions
     /// stay. Returns how many were deleted.
     fun deleteTemplates(templates: List<String>): Int = query(0, SQLiteDatabase.OPEN_READWRITE) { db ->

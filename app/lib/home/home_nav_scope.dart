@@ -73,6 +73,7 @@ class HomeNavScope extends InheritedWidget {
     required this.openSheet,
     required this.isMapOnTop,
     this.openDockedSheet,
+    this.openInformationSheet,
     this.closeMenu,
     required super.child,
   });
@@ -82,6 +83,7 @@ class HomeNavScope extends InheritedWidget {
   /// закрыли.
   final Future<void> Function(WidgetBuilder builder) openSheet;
   final Future<void> Function(WidgetBuilder builder)? openDockedSheet;
+  final Future<void> Function(WidgetBuilder builder)? openInformationSheet;
 
   /// Карта сейчас на экране (поверх неё нет другого экрана).
   final bool Function() isMapOnTop;
@@ -117,6 +119,30 @@ class HomeNavScope extends InheritedWidget {
       backgroundColor: Colors.transparent,
       barrierColor: Colors.black12,
       builder: (sheetContext) => _body(sheetContext, panel, background),
+    );
+  }
+
+  /// Information shares the existing non-modal dock, with its own compact chrome.
+  static Future<void> showInformation(BuildContext context, WidgetBuilder panel) {
+    final scope = maybeOf(context) ?? current;
+    if (scope != null && scope.isMapOnTop() && scope.openInformationSheet != null) {
+      return scope.openInformationSheet!(panel);
+    }
+    return showGeneralDialog<void>(
+      context: context,
+      barrierDismissible: true,
+      barrierLabel: MaterialLocalizations.of(context).modalBarrierDismissLabel,
+      barrierColor: Colors.transparent,
+      transitionDuration: Duration.zero,
+      pageBuilder: (context, _, _) {
+        final size = MediaQuery.sizeOf(context);
+        final landscape = size.width > size.height;
+        return SafeArea(child: Align(
+          alignment: landscape ? Alignment.centerRight : Alignment.bottomCenter,
+          child: SizedBox(width: landscape ? size.width / 2 : size.width,
+              height: landscape ? double.infinity : null, child: panel(context)),
+        ));
+      },
     );
   }
 

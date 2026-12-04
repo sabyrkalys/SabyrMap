@@ -1,5 +1,9 @@
+import '../theme/app_text_scaler.dart';
+import '../navigation/measure/wgs84_geodesic.dart';
+import '../navigation/measure/measurement_format.dart';
 import 'dart:math' as math;
 
+import 'package:app/landmarks/composite/distance/geo_math.dart';
 import 'package:app/landmarks/models/landmark_location.dart';
 import 'package:flutter/gestures.dart';
 import 'package:flutter/material.dart';
@@ -7,7 +11,6 @@ import 'package:flutter/services.dart';
 import 'package:maplibre_gl/maplibre_gl.dart';
 
 import '../l10n/app_localizations.dart';
-import 'drawing/set_panel.dart';
 import 'geo_utils.dart';
 import 'map_scale.dart';
 import '../settings/settings_model.dart';
@@ -346,11 +349,15 @@ class DrawingLegLabel extends StatelessWidget {
     this.units = const UnitSettings(),
     this.languageCode = 'ru',
     this.coordinateSystem = 'wgs84',
+    this.hideZero = false,
+    this.measurement = false,
   });
 
   final LandmarkLocation from;
   final String coordinateSystem;
   final LatLng to;
+  final bool hideZero;
+  final bool measurement;
   final UnitSettings units;
   final String languageCode;
 
@@ -367,12 +374,24 @@ class DrawingLegLabel extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final meters = distanceMeters(from.latitude, from.longitude, to.latitude, to.longitude);
-    final azimuth = bearingDegrees(from.latitude, from.longitude, to.latitude, to.longitude);
+    final inverse = measurement
+        ? Wgs84Geodesic.inverse(from.latitude, from.longitude, to.latitude, to.longitude)
+        : null;
+    final meters =
+        inverse?.distanceMeters ??
+        distanceMeters(
+          from.latitude,
+          from.longitude,
+          to.latitude,
+          to.longitude,
+          earthRadiusMeters: GeoMath.earthRadiusMeters,
+        );
+    if (hideZero && meters < .001) return const SizedBox.shrink();
+    final azimuth = inverse?.azimuthDegrees ?? bearingDegrees(from.latitude, from.longitude, to.latitude, to.longitude);
     return Text(
-      '${SetPanel.formatLength(meters)}\n${formatBearing(bearingFromNorth(azimuth, from.latitude, from.longitude, units.northReference, coordinateSystem: coordinateSystem), units, languageCode: languageCode)}',
+      '${measurement ? formatMeasurementDistance(meters, units, languageCode: languageCode) : formatDistance(meters, units, languageCode: languageCode)}\n${formatBearing(bearingFromNorth(azimuth, from.latitude, from.longitude, units.northReference, coordinateSystem: coordinateSystem), units, languageCode: languageCode)}',
       textAlign: TextAlign.center,
-      style: _style,
+      style: measurement ? _style.copyWith(fontSize: 16 / AppTextScaler.factor) : _style,
     );
   }
 }

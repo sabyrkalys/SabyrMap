@@ -23,7 +23,16 @@ final Map<(int, int), (double, double, double, double)> _coefficients = {
 
 /// Magnetic declination (degrees, east positive) from the World Magnetic
 /// Model WMM2025 at a WGS84 point.
-double magneticDeclination(double lat, double lng, {required double decimalYear, double altitudeKm = 0}) {
+double magneticDeclination(double lat, double lng, {required double decimalYear, double altitudeKm = 0}) =>
+    magneticField(lat, lng, decimalYear: decimalYear, altitudeKm: altitudeKm).declination;
+
+/// Declination and total field strength (nT), from the same WMM solution.
+({double declination, double strength}) magneticField(
+  double lat,
+  double lng, {
+  required double decimalYear,
+  double altitudeKm = 0,
+}) {
   const e2 = _wgsF * (2 - _wgsF);
   final phi = _rad(lat);
   final lambda = _rad(lng);
@@ -78,5 +87,5 @@ double magneticDeclination(double lat, double lng, {required double decimalYear,
   }
   final psi = phiC - phi;
   final north = bx * math.cos(psi) - bz * math.sin(psi);
-  return _deg(math.atan2(by, north));
+  return (declination: _deg(math.atan2(by, north)), strength: math.sqrt(bx * bx + by * by + bz * bz));
 }

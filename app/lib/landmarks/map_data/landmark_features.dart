@@ -5,10 +5,11 @@ import 'package:app/landmarks/composite/statistics/composite_calculator.dart';
 import 'package:app/landmarks/explorer/listing/landmark_item.dart';
 import 'package:app/landmarks/models/landmark_file.dart';
 import 'package:app/landmarks/models/shape_style.dart';
+import 'package:app/navigation/measure/measure_calculator.dart';
 
 /// Как объект рисуется на карте: точка (значок или кружок), линия,
 /// заливка с контуром, подпись.
-enum FeatureRole { point, line, fill, label, trackTime, trackEvent }
+enum FeatureRole { point, line, fill, label, trackTime, trackEvent, measurementArrow }
 
 enum TrackMapEvent { minimumElevation, maximumElevation, maximumSpeed, pause }
 
@@ -67,12 +68,14 @@ abstract final class LandmarkFeatures {
       TrackObject(:final segments, :final waypoints) => [
         for (final s in segments)
           if (s.locations.length >= 2)
-            feature(_line(s.locations), FeatureRole.line, {
+            feature(_isMeasurement(object) ? _measurementLine(s.locations) : _line(s.locations), FeatureRole.line, {
               if (s.userMetadata.colorValue case final color?) 'color': _hex(color),
             }),
         ...points(waypoints),
-        for (final (location, role, properties) in _trackAnnotations(segments))
-          feature(_point(location), role, properties),
+        if (_isMeasurement(object)) ..._measurementFeatures(object, feature),
+        if (!_isMeasurement(object))
+          for (final (location, role, properties) in _trackAnnotations(segments))
+            feature(_point(location), role, properties),
       ],
       AreaObject(:final polygons) => [
         for (final polygon in polygons)
@@ -98,6 +101,78 @@ abstract final class LandmarkFeatures {
       ],
       _ => const [],
     };
+  }
+
+  static bool _isMeasurement(LandmarkObject object) =>
+      object.userMetadata.entries['measurement_mode'] == 'distance' || object.userMetadata.entries['measurement_mode'] == 'slope';
+
+  static Map<String, dynamic> _measurementLine(List<LandmarkLocation> points) {
+    final lines = <List<List<double>>>[];
+    var current = <List<double>>[];
+    for (final p in points) {
+      if (current.isNotEmpty && (current.last[0] - p.longitude).abs() > 180) {
+        final a = current.last;
+        final boundary = a[0] > 0 ? 180.0 : -180.0;
+        final adjusted = p.longitude + (boundary > 0 ? 360 : -360);
+        final fraction = adjusted == a[0] ? 0 : (boundary - a[0]) / (adjusted - a[0]);
+        final latitude = a[1] + fraction * (p.latitude - a[1]);
+        current.add([boundary, latitude]); lines.add(current);
+        current = [[-boundary, latitude]];
+      }
+      current.add([p.longitude, p.latitude]);
+    }
+    lines.add(current);
+    return lines.length == 1 ? {'type': 'LineString', 'coordinates': current} : {'type': 'MultiLineString', 'coordinates': lines};
+  }
+
+  static List<Map<String, dynamic>> _measurementFeatures(
+    TrackObject object,
+    Map<String, dynamic> Function(Map<String, dynamic>, FeatureRole, [Map<String, dynamic>]) feature,
+  ) {
+    final mode = object.userMetadata.entries['measurement_mode'];
+    final vertices = <LandmarkLocation>{};
+    final result = <Map<String, dynamic>>[];
+    for (final segment in object.segments) {
+      vertices.addAll(segment.locations);
+      if (segment.locations.length < 2) continue;
+      final a = segment.locations.first, b = segment.locations.last;
+      final measured = MeasureCalculator.buildSegments([a, b], ellipsoidal: mode == 'distance').single;
+      final delta = (b.longitude - a.longitude + 540) % 360 - 180;
+      final middle = LandmarkLocation(
+        latitude: (a.latitude + b.latitude) / 2,
+        longitude: (a.longitude + delta / 2 + 540) % 360 - 180,
+      );
+      // The reference places the direction head beyond the centred label,
+      // three quarters along the line, so the text halo cannot cover it.
+      if (mode == 'distance') {
+        final arrow = LandmarkLocation(
+          latitude: a.latitude + (b.latitude - a.latitude) * .75,
+          longitude: (a.longitude + delta * .75 + 540) % 360 - 180,
+        );
+        result.add(feature(_point(arrow), FeatureRole.measurementArrow, {
+          'measurement_mode': mode,
+          'color': _hex(segment.userMetadata.colorValue ?? measured.segmentColor),
+          'measurement_bearing': measured.azimuthDeg,
+        }));
+      }
+      result.add(
+        feature(_point(middle), FeatureRole.label, {
+          'measurement_mode': mode,
+          'color': _hex(segment.userMetadata.colorValue ?? measured.segmentColor),
+          'measurement_distance': measured.distanceMeters,
+          'measurement_bearing': measured.azimuthDeg,
+          if (mode == 'distance') 'rotation': measured.azimuthDeg % 180 - 90,
+          'measurement_latitude': a.latitude,
+          'measurement_longitude': a.longitude,
+          if (measured.slopePercent case final slope?) 'measurement_slope': slope,
+          'text_size': 12,
+        }),
+      );
+    }
+    for (final point in vertices) {
+      result.add(feature(_point(point), FeatureRole.point, {'name': '', 'color': '#FFFFFF'}));
+    }
+    return result;
   }
 
   static Iterable<(LandmarkLocation, FeatureRole, Map<String, dynamic>)> _trackAnnotations(

@@ -1,3 +1,4 @@
+import 'package:app/map/tools/crs_catalog.dart';
 import 'dart:convert';
 import 'dart:async';
 import 'dart:io';
@@ -21,6 +22,9 @@ import 'package:shared_preferences/shared_preferences.dart';
 
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
+  setUpAll(() async {
+    (await CrsCatalog.load()).dispose();
+  });
 
   test('panel stays bottom aligned even when the target overlaps it', () {
     for (final size in [const Size(390, 844), const Size(800, 600), const Size(1200, 800)]) {
@@ -116,7 +120,7 @@ void main() {
     expect(find.byKey(const Key('settings_reference_options')), findsOneWidget);
     expect(find.text('Нет'), findsOneWidget);
     final before = settings.value.toJson();
-    expect(tester.widget<ListTile>(find.byKey(const Key('settings_option_Нет'))).onTap, isNotNull);
+    expect(tester.widget<InkWell>(find.byKey(const Key('crs_none'))).onTap, isNotNull);
     await tester.tap(find.byKey(const Key('settings_options_cancel')));
     await tester.pump();
     expect(settings.value.toJson(), before);
@@ -214,7 +218,7 @@ void main() {
     await tester.pump();
     await tester.tap(find.byKey(const Key('settings_coordinate_system')));
     await tester.pump();
-    await tester.tap(find.byKey(const Key('settings_option_Широта/Долгота (Град. Мин.)')));
+    await tester.tap(find.byKey(const Key('map_search_format_degreesMinutes')));
     for (var i = 0; i < 30 && settings.value.display.coordinateSystem != 'wgs84_dm'; i++) {
       await tester.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 30)));
       await tester.pump();
@@ -224,7 +228,7 @@ void main() {
     expect(tester.widget<Text>(find.byKey(const Key('info_line_coordinates'))).data, '59°56.057′ N 30°20.106′ E');
     await tester.tap(find.byKey(const Key('settings_additional_location')));
     await tester.pump();
-    await tester.tap(find.byKey(const Key('settings_option_UTM')));
+    await tester.tap(find.byKey(const Key('map_search_format_utm')));
     for (var i = 0; i < 30 && settings.value.display.secondaryLocationFormat != LocationFormat.utm; i++) {
       await tester.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 30)));
       await tester.pump();
@@ -235,7 +239,7 @@ void main() {
     expect(extra.style!.color, const Color(0xFF1976D2));
     await tester.tap(find.byKey(const Key('settings_additional_location')));
     await tester.pump();
-    await tester.tap(find.byKey(const Key('settings_option_Нет')));
+    await tester.tap(find.byKey(const Key('crs_none')));
     for (var i = 0; i < 30 && settings.value.display.secondaryLocationFormat != null; i++) {
       await tester.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 30)));
       await tester.pump();
@@ -268,12 +272,11 @@ void main() {
     );
     await tester.tap(find.byKey(const Key('settings_coordinate_system')));
     await tester.pump();
-    final unavailable = find.byKey(const Key('settings_option_UTM'));
-    expect(tester.widget<ListTile>(unavailable).onTap, isNotNull);
-    final selectedOption = tester.widget<ListTile>(find.byKey(const Key('settings_option_Широта/Долгота (Град.)')));
-    final selectedTitle = (selectedOption.title! as Text).data!;
-    final selectedSubtitle = (selectedOption.subtitle! as Text).data!;
-    await tester.tap(find.byKey(const Key('settings_option_Широта/Долгота (Град.)')));
+    final unavailable = find.byKey(const Key('map_search_format_utm'));
+    expect(tester.widget<InkWell>(unavailable).onTap, isNotNull);
+    const selectedTitle = 'Широта/Долгота (Град.)';
+    const selectedSubtitle = 'WGS84';
+    await tester.tap(find.byKey(const Key('map_search_format_wgs84')));
     await tester.pump();
     for (var i = 0; i < 30 && settings.value.display.coordinateSystem != 'wgs84'; i++) {
       await tester.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 30)));
@@ -335,11 +338,20 @@ void main() {
     );
     await tester.tap(find.byKey(const Key('settings_coordinate_system')));
     await tester.pump();
-    final russian = find.byKey(const Key('settings_coordinate_group_Russian'));
-    await tester.ensureVisible(russian);
+    final russian = find.byKey(const Key('crs_group_RU'));
+    await tester.scrollUntilVisible(
+      russian,
+      500,
+      maxScrolls: 60,
+      scrollable: find.descendant(
+        of: find.byKey(const Key('settings_reference_options')),
+        matching: find.byType(Scrollable),
+      ),
+    );
+    await tester.pumpAndSettle();
     await tester.tap(russian);
     await tester.pumpAndSettle();
-    final skChoice = find.byKey(const Key('settings_option_СК-42 (Gauss-Kruger zones)'));
+    final skChoice = find.byKey(const Key('map_search_format_sk42'));
     await tester.scrollUntilVisible(
       skChoice,
       250,
@@ -350,9 +362,8 @@ void main() {
     );
     await tester.ensureVisible(skChoice);
     await tester.pumpAndSettle();
-    final selectedSk = tester.widget<ListTile>(skChoice);
-    final skTitle = (selectedSk.title! as Text).data!;
-    final skSubtitle = (selectedSk.subtitle! as Text).data!;
+    const skTitle = 'СК-42 (Gauss-Kruger zones)';
+    const skSubtitle = 'Pulkovo 1942';
     await tester.tap(skChoice);
     await tester.pump();
     for (var i = 0; i < 30 && settings.value.display.coordinateSystem != 'sk42'; i++) {
@@ -378,7 +389,7 @@ void main() {
       ),
     );
     await tester.pumpAndSettle();
-    await tester.tap(find.byKey(const Key('settings_option_Широта/Долгота (Град.)')));
+    await tester.tap(find.byKey(const Key('map_search_format_wgs84')));
     await tester.pumpAndSettle();
     for (var i = 0; i < 30 && settings.value.display.coordinateSystem != 'wgs84'; i++) {
       await tester.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 30)));
@@ -408,11 +419,20 @@ void main() {
     );
     await tester.tap(find.byKey(const Key('settings_additional_location')));
     await tester.pump();
-    final russian = find.byKey(const Key('settings_coordinate_group_Russian'));
-    await tester.ensureVisible(russian);
+    final russian = find.byKey(const Key('crs_group_RU'));
+    await tester.scrollUntilVisible(
+      russian,
+      500,
+      maxScrolls: 60,
+      scrollable: find.descendant(
+        of: find.byKey(const Key('settings_reference_options')),
+        matching: find.byType(Scrollable),
+      ),
+    );
+    await tester.pumpAndSettle();
     await tester.tap(russian);
     await tester.pumpAndSettle();
-    final skOption = find.byKey(const Key('settings_option_СК-42 (Gauss-Kruger zones)'));
+    final skOption = find.byKey(const Key('map_search_format_sk42'));
     await tester.scrollUntilVisible(
       skOption,
       250,
@@ -460,7 +480,7 @@ void main() {
     expect(settings.value.display.coordinateSystem, 'wgs84');
     await tester.tap(find.descendant(of: quickExtra, matching: find.byKey(const Key('quick_option_settings'))));
     await tester.pumpAndSettle();
-    await tester.tap(find.byKey(const Key('settings_option_Широта/Долгота (Град.)')));
+    await tester.tap(find.byKey(const Key('map_search_format_wgs84')));
     await tester.pumpAndSettle();
     for (var i = 0; i < 30 && settings.value.display.additionalCoordinateSystem != 'wgs84'; i++) {
       await tester.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 30)));
@@ -480,7 +500,7 @@ void main() {
     await tester.pump();
     await tester.tap(find.byKey(const Key('settings_additional_location')));
     await tester.pump();
-    await tester.tap(find.byKey(const Key('settings_option_Нет')));
+    await tester.tap(find.byKey(const Key('crs_none')));
     await tester.pump();
     for (var i = 0; i < 30 && settings.value.display.additionalCoordinateSystem != 'none'; i++) {
       await tester.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 30)));
@@ -1214,12 +1234,12 @@ void main() {
       expect(dialog.center.dx, closeTo(size.width / 2, .1));
       expect(dialog.center.dy, closeTo(size.height / 2, .1));
       expect(find.text('КООРДИНАТЫ'), findsOneWidget);
-      expect(find.byKey(const Key('settings_coordinate_group_World')), findsOneWidget);
-      expect(find.byKey(const Key('settings_coordinate_group_Russian')), findsOneWidget);
-      expect(find.byKey(const Key('settings_option_World Mercator')), findsNothing);
-      await tester.tap(find.byKey(const Key('settings_coordinate_group_World')));
+      expect(find.byKey(const Key('crs_group_world')), findsOneWidget);
+      expect(find.byKey(const Key('crs_group_utm')), findsOneWidget);
+      expect(find.byKey(const Key('map_search_format_worldMercator')), findsNothing);
+      await tester.tap(find.byKey(const Key('crs_group_world')));
       await tester.pumpAndSettle();
-      final mercator = find.byKey(const Key('settings_option_World Mercator'));
+      final mercator = find.byKey(const Key('map_search_format_worldMercator'));
       await tester.scrollUntilVisible(
         mercator,
         200,

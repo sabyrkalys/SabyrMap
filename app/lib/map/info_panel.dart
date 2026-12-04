@@ -7,6 +7,7 @@ import '../menu/menu_toggles.dart';
 import '../settings/settings_model.dart';
 import '../widgets/app_icon.dart';
 import 'geo_utils.dart';
+import 'tools/crs_definition.dart';
 import 'map_scale.dart';
 
 /// Top-left overlay: centre coordinates, telemetry (recording icon, scale,
@@ -27,8 +28,10 @@ class InfoPanel extends StatelessWidget {
     this.earthRadiusMeters = 6371000,
     this.targetStatus,
     this.coordinateSystem,
+    this.coordinateCrs,
     this.coordinatePrecision,
     this.additionalCoordinateSystem = 'none',
+    this.additionalCoordinateCrs,
     this.additionalCoordinatesVisible = true,
     this.onSettings,
     this.languageCode = 'ru',
@@ -46,6 +49,7 @@ class InfoPanel extends StatelessWidget {
   final double earthRadiusMeters;
   final bool? targetStatus;
   final String? coordinateSystem;
+  final CrsDefinition? coordinateCrs, additionalCoordinateCrs;
   final int? coordinatePrecision;
   final String additionalCoordinateSystem;
   final bool additionalCoordinatesVisible;
@@ -68,6 +72,7 @@ class InfoPanel extends StatelessWidget {
         center.longitude,
         coordinateSystem ?? (_on(MenuToggle.settingsSk42Grid) ? 'sk42' : 'wgs84'),
         precision: coordinatePrecision,
+        crs: coordinateCrs,
       );
       lines.add(
         Text(
@@ -83,6 +88,7 @@ class InfoPanel extends StatelessWidget {
         center.longitude,
         additionalCoordinateSystem,
         precision: coordinatePrecision,
+        crs: additionalCoordinateCrs,
       );
       lines.add(
         Text(

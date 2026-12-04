@@ -30,6 +30,18 @@ class StyleCache {
   Future<File> _fileOf(Uri url) async =>
       File('${(await directory()).path}/${sha1.convert(utf8.encode('$url')).toString().substring(0, 16)}.json');
 
+  /// Reads only the saved style, without contacting its server.
+  Future<String?> cached(Uri url) async {
+    try {
+      final file = await _fileOf(url);
+      return await file.exists() ? await file.readAsString() : null;
+    } on FileSystemException {
+      return null;
+    } on MissingPlatformDirectoryException {
+      return null;
+    }
+  }
+
   /// Стиль [url]: с сервера (и сохранить), иначе сохранённый; нет и его —
   /// ошибка сервера.
   Future<String> fetch(Uri url) async {

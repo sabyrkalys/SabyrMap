@@ -222,6 +222,12 @@ class SettingsService extends ChangeNotifier {
     if (value.display.coordinatePrecision == null && merged['display'] is Map) {
       merged['display'] = Map<String, dynamic>.from(merged['display'] as Map)..remove('coordinate_precision');
     }
+    if (merged['display'] is Map) {
+      final display = Map<String, dynamic>.from(merged['display'] as Map);
+      if (value.display.coordinateCrs == null) display.remove('location_crs');
+      if (value.display.additionalCoordinateCrs == null) display.remove('secondary_location_crs');
+      merged['display'] = display;
+    }
     // Preserve unknown keys for forward compatibility.
     for (final entry in value.toJson().entries) {
       final old = merged[entry.key];

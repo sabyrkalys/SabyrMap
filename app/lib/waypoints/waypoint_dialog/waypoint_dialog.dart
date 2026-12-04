@@ -86,6 +86,15 @@ Future<WaypointData?> showSetDialog(BuildContext context, {IconLibraryScanner? i
 Future<WaypointData?> showRouteDialog(BuildContext context, {IconLibraryScanner? iconScanner}) =>
     _showPointsDialog(context, 'Маршрут', Icons.route_sharp, iconScanner);
 
+Future<WaypointData?> showAutoRoutingDialog(BuildContext context) => _showPointsDialog(
+  context,
+  (AppLocalizations.of(context) ?? lookupAppLocalizations(const Locale('ru'))).mapToolAutoRouting,
+  Icons.directions_outlined,
+  null,
+  properties: trackProperties,
+  showIcon: false,
+);
+
 /// Opens «Путь»: as [showRouteDialog], but a path has no icon — no flag
 /// button and no «Иконка» in «Ещё...».
 Future<WaypointData?> showTrackDialog(BuildContext context) =>
@@ -594,6 +603,7 @@ class _WaypointDialogState extends ConsumerState<WaypointDialog> {
             point.longitude,
             ref.read(settingsServiceProvider).value.display.coordinateSystem,
             precision: ref.read(settingsServiceProvider).value.display.coordinatePrecision,
+            crs: ref.read(settingsServiceProvider).value.display.coordinateCrs,
           )
         : _system.describe(point);
     return InkWell(

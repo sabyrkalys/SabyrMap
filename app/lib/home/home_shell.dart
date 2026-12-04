@@ -92,6 +92,7 @@ class _HomeShellState extends State<HomeShell> {
   PersistentBottomSheetController? _sheet;
   WidgetBuilder? _dockedSheetBuilder;
   LocalHistoryEntry? _dockedSheetEntry;
+  bool _informationSheet = false;
 
   bool get _hasSheet => _sheet != null || _dockedSheetEntry != null;
 
@@ -100,7 +101,7 @@ class _HomeShellState extends State<HomeShell> {
     _sheet?.close();
   }
 
-  Future<void> _openDockedSheet(WidgetBuilder builder) {
+  Future<void> _openDockedSheet(WidgetBuilder builder, {bool information = false}) {
     _closeSheet();
     final route = ModalRoute.of(context);
     if (route == null) return _openSheet(builder);
@@ -114,6 +115,7 @@ class _HomeShellState extends State<HomeShell> {
         setState(() {
           _dockedSheetEntry = null;
           _dockedSheetBuilder = null;
+          _informationSheet = false;
         });
         _sheetHeight.value = 0;
         container.read(mapSheetOpenProvider.notifier).set(_hasSheet);
@@ -123,6 +125,7 @@ class _HomeShellState extends State<HomeShell> {
     setState(() {
       _dockedSheetEntry = entry;
       _dockedSheetBuilder = builder;
+      _informationSheet = information;
       _openTab = null;
     });
     container.read(mapSheetOpenProvider.notifier).set(true);
@@ -227,7 +230,7 @@ class _HomeShellState extends State<HomeShell> {
   bool _isMapOnTop() => mounted && (ModalRoute.of(context)?.isCurrent ?? true);
 
   void _closeSheetOnMapTouch(PointerDownEvent event) {
-    if (!_hasSheet) return;
+    if (!_hasSheet || _informationSheet) return;
     MapTouchGuard.consume(event.pointer);
     _closeSheet();
   }
@@ -357,6 +360,7 @@ class _HomeShellState extends State<HomeShell> {
                 select: _onNavSelected,
                 openSheet: _openSheet,
                 openDockedSheet: _openDockedSheet,
+                openInformationSheet: (builder) => _openDockedSheet(builder, information: true),
                 isMapOnTop: _isMapOnTop,
                 closeMenu: () {
                   if (_openTab != null) setState(() => _openTab = null);
@@ -366,13 +370,15 @@ class _HomeShellState extends State<HomeShell> {
                     final padding = MediaQuery.paddingOf(context);
                     final viewport = MediaQuery.sizeOf(context);
                     final landscape = viewport.width > viewport.height;
-                    final dockWidth = _dockedSheetBuilder != null && landscape ? viewport.width / 2 - 8 : 0.0;
+                    final dockWidth = _dockedSheetBuilder != null && landscape ? viewport.width / 2 - (_informationSheet ? 0 : 8) : 0.0;
                     final sideWidth = tripOpen && landscape ? viewport.width * .40 : 0.0;
                     final bottomHeight = tripOpen && !landscape ? viewport.height * .30 : 0.0;
                     return Stack(
                       children: [
-                        // Касание карты закрывает немодальную шторку и тут же
-                        // двигает карту (Listener не забирает касание).
+                        // Касание двигает карту; остальные немодальные шторки
+                        // закрываются, а «Информация» обновляется при движении.
+                        // «Информация» лежит поверх карты: её открытие и закрытие
+                        // не меняют размер MapView и положение прицела.
                         Positioned.fill(
                           key: const Key('home_map_viewport'),
                           right: sideWidth,
@@ -412,7 +418,17 @@ class _HomeShellState extends State<HomeShell> {
                               ),
                             ),
                           ),
-                        if (_hasSheet) _sheetNav(style, dockWidth: dockWidth, bottomPadding: padding.bottom),
+                        if (_hasSheet && !_informationSheet)
+                          _sheetNav(style, dockWidth: dockWidth, bottomPadding: padding.bottom),
+                        if (_hasSheet && _informationSheet && MapSideButtons.builder != null)
+                          ValueListenableBuilder<double>(
+                            valueListenable: _sheetHeight,
+                            builder: (context, height, _) => Positioned(
+                              right: dockWidth + 16,
+                              bottom: (dockWidth > 0 ? padding.bottom : height) + 8,
+                              child: Builder(builder: MapSideButtons.builder!),
+                            ),
+                          ),
                         // Режим сравнения слоёв: панель над нижним меню.
                         Positioned(
                           left: 0,
@@ -514,9 +530,10 @@ class _HomeShellState extends State<HomeShell> {
                       ref.watch(mapTemporaryHudHiddenProvider)) {
                     return const SizedBox.shrink();
                   }
-                  final editMode = ref.watch(landmarkServicesProvider).editMode;
+                  final landmarkServices = ref.watch(landmarkServicesProvider);
+                  final editMode = landmarkServices.editMode;
                   return ListenableBuilder(
-                    listenable: editMode,
+                    listenable: Listenable.merge([editMode, landmarkServices.measureController]),
                     builder: (context, _) {
                       final nav = _BottomNav(
                         style: style,
@@ -529,7 +546,7 @@ class _HomeShellState extends State<HomeShell> {
                       );
                       // Шторка над картой: меню — её часть, над ней.
                       if (_hasSheet) return const SizedBox.shrink();
-                      if (!SetPanel.isActive(editMode)) return nav;
+                      if (!SetPanel.isActive(editMode) && !landmarkServices.measureController.state.panelVisible) return nav;
                       // Меню — над шторкой: она сама отступает от системных
                       // кнопок, меню — нет.
                       return Padding(

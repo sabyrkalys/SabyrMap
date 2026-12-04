@@ -363,7 +363,10 @@ class LandmarkServices {
         FollowPathSignalEmitter(signaler, enabled: () => navigation.signalsEnabled),
       ),
       proximityController: proximity,
-      measureController: MeasureController(),
+      measureController: MeasureController(elevationAt: (location) async {
+        await dem.loadSettings();
+        return dem.elevationAt(location);
+      }),
       mapSourceRegistry: mapSources,
       mapsSettings: maps,
       layerStack: layers,

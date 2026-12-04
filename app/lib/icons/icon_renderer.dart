@@ -56,6 +56,28 @@ Future<Uint8List> renderMediaMarkerBytes(String icon, int size) => _renderSvg(
   (outline: false, shadow: true),
 );
 
+/// Contrasting arrow for a measurement leg. The sprite points north at zero rotation.
+Future<Uint8List> renderMeasurementArrowBytes(int size, {int colorArgb = 0xFFFFFFFF}) {
+  final recorder = ui.PictureRecorder();
+  final canvas = ui.Canvas(recorder)..scale(size / 16);
+  final path = ui.Path()
+    ..moveTo(8, 2)
+    ..lineTo(14, 14)
+    ..lineTo(8, 11)
+    ..lineTo(2, 14)
+    ..close();
+  canvas.drawPath(
+    path,
+    ui.Paint()
+      ..color = const Color(0xFF212121)
+      ..style = ui.PaintingStyle.stroke
+      ..strokeJoin = ui.StrokeJoin.round
+      ..strokeWidth = 1,
+  );
+  canvas.drawPath(path, ui.Paint()..color = Color(colorArgb));
+  return _encode(recorder, size);
+}
+
 /// Share of the side kept free around the drawing for its outline and shadow.
 const double kIconGlowMargin = 0.12;
 

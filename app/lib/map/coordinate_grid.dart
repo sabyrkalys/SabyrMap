@@ -7,21 +7,34 @@ import 'package:proj4dart/proj4dart.dart' as proj;
 import '../settings/settings_model.dart';
 import 'sk42.dart';
 import 'coordinate_format.dart';
+import 'tools/crs_definition.dart';
 
 /// Grid geometry is geographic GeoJSON, so MapLibre transforms it with the map.
 Map<String, dynamic> coordinateGrid(
   LatLngBounds bounds,
   LatLng center,
   String format, {
+  CrsDefinition? crs,
   GridDensity density = GridDensity.medium,
   bool showAuxiliaryLabels = true,
 }) {
+  if (format == 'pulkovo42_dd') format = 'pulkovo42_d'; // Legacy geographic grid ID.
+  if (crs != null && (!crs.available || crs.id != format)) return _collection([]);
+  if (crs == null && !supportedCoordinateFormats.contains(format)) return _collection([]);
+  final latitudeLimit = crs == null ? 84.0 : 89.999999;
   final subdivisions = density.subdivisions;
-  final south = bounds.southwest.latitude.clamp(-84.0, 84.0);
-  final north = bounds.northeast.latitude.clamp(-84.0, 84.0);
+  var south = bounds.southwest.latitude.clamp(-latitudeLimit, latitudeLimit);
+  var north = bounds.northeast.latitude.clamp(-latitudeLimit, latitudeLimit);
   var west = bounds.southwest.longitude;
   var east = bounds.northeast.longitude;
   if (east < west) east += 360;
+  final area = crs?.area;
+  if (area != null && area.length == 4 && area[0] <= area[2]) {
+    west = math.max(west, area[0]);
+    east = math.min(east, area[2]);
+    south = math.max(south, area[1]);
+    north = math.min(north, area[3]);
+  }
   if (north <= south || east <= west || east - west > 360) return _collection([]);
   if ({'geohash', 'open_location_code', 'maidenhead'}.contains(format)) {
     return _cellGrid(south, north, west, east, format, density.cellBudget);
@@ -40,8 +53,10 @@ Map<String, dynamic> coordinateGrid(
     });
   }
 
-  if (format == 'utm' || format == 'mgrs' || format == 'sk42') {
-    if (center.latitude < -80 || center.latitude > 84 || east > 180 || west < -180) return _collection([]);
+  if (crs != null || format == 'utm' || format == 'mgrs' || format == 'sk42') {
+    if ((crs == null && (center.latitude < -80 || center.latitude > 84)) || east > 180 || west < -180) {
+      return _collection([]);
+    }
     final isSk = format == 'sk42';
     final zone = isSk ? toSk42(center.latitude, center.longitude).zone : _utmZone(center.latitude, center.longitude);
     final projection = proj.Projection.parse(
@@ -49,6 +64,10 @@ Map<String, dynamic> coordinateGrid(
     );
     final wgs = proj.Projection.get('EPSG:4326')!;
     (double, double) forward(double lat, double lon) {
+      if (crs != null) {
+        final point = crs.project(lat, lon);
+        return point == null ? (double.nan, double.nan) : (point.first, point.second);
+      }
       if (isSk) {
         final value = toSk42(lat, lon);
         return (value.y - value.zone * 1000000, value.x);
@@ -58,6 +77,10 @@ Map<String, dynamic> coordinateGrid(
     }
 
     (double, double) inverse(double x, double y) {
+      if (crs != null) {
+        final point = crs.unproject(x, y);
+        return point == null ? (double.nan, double.nan) : (point.latitude, point.longitude);
+      }
       if (isSk) {
         final (lat, lon) = fromSk42(y, x + zone * 1000000);
         return (lat, lon);
@@ -69,13 +92,15 @@ Map<String, dynamic> coordinateGrid(
     final centerLon = center.longitude;
     final zoneWest = isSk ? (zone - 1) * 6.0 : (zone - 1) * 6.0 - 180;
     final zoneEast = zoneWest + 6;
-    final boundedWest = math.max(west, math.min(zoneWest, centerLon));
-    final boundedEast = math.min(east, math.max(zoneEast, centerLon));
+    final boundedWest = crs != null ? west : math.max(west, math.min(zoneWest, centerLon));
+    final boundedEast = crs != null ? east : math.min(east, math.max(zoneEast, centerLon));
     if (boundedWest >= boundedEast) return _collection([]);
     final corners = [
-      for (final lat in [south, north])
-        for (final lon in [boundedWest, boundedEast]) forward(lat, lon),
-    ];
+      for (var y = 0; y <= 4; y++)
+        for (var x = 0; x <= 4; x++)
+          forward(south + (north - south) * y / 4, boundedWest + (boundedEast - boundedWest) * x / 4),
+    ].where((p) => p.$1.isFinite && p.$2.isFinite).toList();
+    if (corners.length < 2) return _collection([]);
     final xs = corners.map((p) => p.$1).toList();
     final ys = corners.map((p) => p.$2).toList();
     final minX = xs.reduce(math.min), maxX = xs.reduce(math.max);
@@ -93,14 +118,20 @@ Map<String, dynamic> coordinateGrid(
       final points = <List<double>>[];
       for (var i = 0; i <= 32; i++) {
         final (lat, lon) = inverse(x, minY + (maxY - minY) * i / 32);
-        if (lat.isFinite && lon.isFinite && lat.abs() <= 85 && lon.abs() <= 180) points.add([lon, lat]);
+        if (lat.isFinite && lon.isFinite && lat.abs() <= (crs == null ? 85 : 90) && lon.abs() <= 180) {
+          points.add([lon, lat]);
+        }
       }
-      final label = isSk ? 'Y = ${(x + zone * 1000000).round()}' : '${x.round()} E';
+      final label = crs != null
+          ? 'X = ${crs.formatValue(x)}'
+          : isSk
+          ? 'Y = ${(x + zone * 1000000).round()}'
+          : '${x.round()} E';
       add(points, label, major: major);
       if (!showAuxiliaryLabels && !major) continue;
       for (var index = (minY / labelStep).ceil(); index * labelStep <= maxY; index++) {
         final (lat, lon) = inverse(x, index * labelStep);
-        if (lat.isFinite && lon.isFinite && lat.abs() <= 85 && lon.abs() <= 180) {
+        if (lat.isFinite && lon.isFinite && lat.abs() <= (crs == null ? 85 : 90) && lon.abs() <= 180) {
           axisLabels.add(_axisLabel(lon, lat, label, 90));
         }
       }
@@ -115,14 +146,20 @@ Map<String, dynamic> coordinateGrid(
       final points = <List<double>>[];
       for (var i = 0; i <= 32; i++) {
         final (lat, lon) = inverse(minX + (maxX - minX) * i / 32, y);
-        if (lat.isFinite && lon.isFinite && lat.abs() <= 85 && lon.abs() <= 180) points.add([lon, lat]);
+        if (lat.isFinite && lon.isFinite && lat.abs() <= (crs == null ? 85 : 90) && lon.abs() <= 180) {
+          points.add([lon, lat]);
+        }
       }
-      final label = isSk ? 'X = ${y.round()}' : '${y.round()} N';
+      final label = crs != null
+          ? 'Y = ${crs.formatValue(y)}'
+          : isSk
+          ? 'X = ${y.round()}'
+          : '${y.round()} N';
       add(points, label, major: major);
       if (!showAuxiliaryLabels && !major) continue;
       for (var index = (minX / labelStep).ceil(); index * labelStep <= maxX; index++) {
         final (lat, lon) = inverse(index * labelStep, y);
-        if (lat.isFinite && lon.isFinite && lat.abs() <= 85 && lon.abs() <= 180) {
+        if (lat.isFinite && lon.isFinite && lat.abs() <= (crs == null ? 85 : 90) && lon.abs() <= 180) {
           axisLabels.add(_axisLabel(lon, lat, label, 0));
         }
       }

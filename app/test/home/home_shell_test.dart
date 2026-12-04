@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:io';
 
 import 'package:app/app_icons.dart';
@@ -14,7 +15,13 @@ import 'package:app/map/map_overlays.dart';
 import 'package:app/widgets/app_icon.dart';
 import 'package:app/map/screens/layers_panel.dart';
 import 'package:app/landmarks/models/landmark_type.dart';
+import 'package:app/landmarks/models/landmark_location.dart';
+import 'package:app/navigation/measure/measure_segment.dart';
+import 'package:app/navigation/measure/measure_state.dart';
+import 'package:app/theme/app_theme.dart';
 import 'package:app/map/map_screen.dart';
+import 'package:app/map/point_info_sheet.dart';
+import 'package:app/maps/dem/dem_manager.dart';
 import 'package:app/menu/menu_toggles.dart';
 import 'package:app/map/map_touch_transform.dart';
 import 'package:app/tracks/track_recording_controller.dart';
@@ -44,10 +51,22 @@ void main() {
   setUp(() async => fixture = await ServicesFixture.create());
   tearDown(() => fixture.root.deleteSync(recursive: true));
 
-  Future<void> pumpShell(WidgetTester tester, {SettingsService? settings, FakeLocationSource? location}) async {
+  Future<void> pumpShell(WidgetTester tester, {SettingsService? settings, FakeLocationSource? location, ThemeData? theme, bool mockMap = false}) async {
     final messenger = tester.binding.defaultBinaryMessenger;
-    messenger.setMockMethodCallHandler(SystemChannels.platform_views, (_) async => null);
-    addTearDown(() => messenger.setMockMethodCallHandler(SystemChannels.platform_views, null));
+    final mapChannels = <MethodChannel>[];
+    messenger.setMockMethodCallHandler(SystemChannels.platform_views, (call) async {
+      if (mockMap && call.method == 'create') {
+        final id = (call.arguments as Map)['id'];
+        final channel = MethodChannel('plugins.flutter.io/maplibre_gl_$id');
+        mapChannels.add(channel);
+        messenger.setMockMethodCallHandler(channel, (_) async => null);
+      }
+      return null;
+    });
+    addTearDown(() {
+      messenger.setMockMethodCallHandler(SystemChannels.platform_views, null);
+      for (final channel in mapChannels) { messenger.setMockMethodCallHandler(channel, null); }
+    });
     await tester.pumpWidget(
       ProviderScope(
         overrides: [
@@ -58,11 +77,104 @@ void main() {
           landmarkServicesProvider.overrideWithValue(fixture.services),
           onScreenRegistryProvider.overrideWithValue(fixture.services.onScreen),
         ],
-        child: const MaterialApp(home: HomeShell()),
+        child: MaterialApp(theme: theme, home: const HomeShell()),
       ),
     );
     await tester.pump();
   }
+
+  testWidgets('information overlays the unchanged map in both orientations and restores navigation on close', (tester) async {
+    tester.view.physicalSize = const Size(1024, 640);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.reset);
+    await pumpShell(tester, theme: AppTheme.light);
+    final map = tester.state(find.byType(MapLibreMap));
+    final mapViewport = find.byKey(const Key('home_map_viewport'));
+    final crosshair = find.byKey(const Key('map_crosshair'));
+    final landscapeMapRect = tester.getRect(find.byType(MapLibreMap));
+    final landscapeCrosshair = tester.getCenter(crosshair);
+    final context = tester.element(find.byType(MapScreen));
+    showPointInfoSheet(context, point: const LatLng(52.52, 13.405), sk42: false,
+        additionalCoordinateSystem: 'sk42');
+    await tester.pumpAndSettle();
+    final panel = find.byKey(const Key('point_info_panel'));
+    expect(tester.getRect(panel), const Rect.fromLTWH(512, 0, 512, 640));
+    expect(tester.getRect(mapViewport), const Rect.fromLTWH(0, 0, 1024, 640));
+    expect(tester.getRect(find.byType(MapLibreMap)), landscapeMapRect);
+    expect(tester.getCenter(crosshair), landscapeCrosshair);
+    expect(find.byKey(const Key('nav_settings')), findsNothing);
+    expect(tester.state(find.byType(MapLibreMap)), same(map));
+    tester.view.physicalSize = const Size(640, 1024);
+    await tester.pumpAndSettle();
+    expect(tester.getRect(panel).left, 0);
+    expect(tester.getRect(panel).bottom, 1024);
+    expect(tester.getSize(panel).width, 640);
+    expect(tester.getSize(panel).height, lessThan(220));
+    expect(tester.getRect(mapViewport), const Rect.fromLTWH(0, 0, 640, 1024));
+    final portraitMapRect = tester.getRect(find.byType(MapLibreMap));
+    final portraitCrosshair = tester.getCenter(crosshair);
+    expect(portraitMapRect, const Rect.fromLTWH(0, 0, 640, 1024));
+    expect(portraitCrosshair, const Offset(320, 512));
+    expect(tester.state(find.byType(MapLibreMap)), same(map));
+    await tester.tap(find.byKey(const Key('point_info_close')));
+    await tester.pumpAndSettle();
+    expect(panel, findsNothing);
+    expect(find.byKey(const Key('nav_settings')), findsOneWidget);
+    expect(tester.state(find.byType(MapLibreMap)), same(map));
+    expect(tester.getRect(find.byType(MapLibreMap)), portraitMapRect);
+    expect(tester.getCenter(crosshair), portraitCrosshair);
+    showPointInfoSheet(tester.element(find.byType(MapScreen)), point: const LatLng(52.52, 13.405), sk42: false,
+        additionalCoordinateSystem: 'sk42');
+    await tester.pumpAndSettle();
+    expect(panel, findsOneWidget);
+    expect(tester.getRect(find.byType(MapLibreMap)), portraitMapRect);
+    expect(tester.getCenter(crosshair), portraitCrosshair);
+    await tester.tap(find.byKey(const Key('point_info_close')));
+    await tester.pumpAndSettle();
+    tester.view.physicalSize = const Size(1024, 640);
+    await tester.pumpAndSettle();
+    expect(tester.getRect(find.byType(MapLibreMap)), landscapeMapRect);
+    expect(tester.getCenter(crosshair), landscapeCrosshair);
+    expect(tester.state(find.byType(MapLibreMap)), same(map));
+  });
+
+  testWidgets('information stays open on map gestures and ignores stale terrain for a previous point', (tester) async {
+    tester.view.physicalSize = const Size(1024, 640);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.reset);
+    await pumpShell(tester, theme: AppTheme.light, mockMap: true);
+    const first = LatLng(52.52, 13.405), next = LatLng(52.53, 13.405);
+    final point = ValueNotifier<LatLng?>(first);
+    addTearDown(point.dispose);
+    final oldTerrain = Completer<TerrainSample>(), newTerrain = Completer<TerrainSample>();
+    const channel = MethodChannel('sabyrmap/map');
+    final messenger = tester.binding.defaultBinaryMessenger;
+    messenger.setMockMethodCallHandler(channel, (call) async => call.method == 'getMagneticField'
+        ? {'declination': 4.4, 'strength': 50123.8} : null);
+    addTearDown(() => messenger.setMockMethodCallHandler(channel, null));
+    showPointInfoSheet(tester.element(find.byType(MapScreen)), point: first, pointSource: point,
+        sk42: false, additionalCoordinateSystem: 'sk42',
+        terrainAt: (p) => p == first ? oldTerrain.future : newTerrain.future);
+    await tester.pumpAndSettle();
+    await tester.dragFrom(const Offset(150, 200), const Offset(50, 0));
+    await tester.pumpAndSettle();
+    expect(find.byKey(const Key('point_info_panel')), findsOneWidget);
+    point.value = next;
+    await tester.pump(const Duration(milliseconds: 200));
+    newTerrain.complete(const TerrainSample(elevationMeters: 200, slopePercent: 3));
+    await pumpUntil(tester, find.text('200 м'));
+    expect(find.textContaining('52.530000'), findsOneWidget);
+    expect(find.text('200 м'), findsOneWidget);
+    oldTerrain.complete(const TerrainSample(elevationMeters: 99, slopePercent: 1));
+    await tester.pumpAndSettle();
+    expect(find.text('200 м'), findsOneWidget);
+    expect(find.text('99 м'), findsNothing);
+    await tester.tap(find.byKey(const Key('point_info_close')));
+    await tester.pumpAndSettle();
+    point.value = first;
+    await tester.pump(const Duration(milliseconds: 200));
+    expect(find.byKey(const Key('point_info_panel')), findsNothing);
+  });
 
   const navKeys = ['nav_settings', 'nav_map', 'nav_waypoints', 'nav_positioning', 'nav_compass'];
   const panelKeys = ['settings_panel', 'maps_panel', 'waypoints_panel', 'positioning_panel', 'orientation_panel'];
@@ -92,7 +204,7 @@ void main() {
       tester.view.devicePixelRatio = 1;
       addTearDown(tester.view.reset);
       final messenger = tester.binding.defaultBinaryMessenger;
-      for (var id = 0; id < 32; id++) {
+      for (var id = 0; id < 64; id++) {
         final channel = MethodChannel('plugins.flutter.io/maplibre_gl_$id');
         messenger.setMockMethodCallHandler(channel, (_) async => null);
         addTearDown(() => messenger.setMockMethodCallHandler(channel, null));
@@ -444,7 +556,7 @@ void main() {
       tester.view.devicePixelRatio = 1;
       addTearDown(tester.view.reset);
       final messenger = tester.binding.defaultBinaryMessenger;
-      for (var id = 0; id < 32; id++) {
+      for (var id = 0; id < 64; id++) {
         final channel = MethodChannel('plugins.flutter.io/maplibre_gl_$id');
         messenger.setMockMethodCallHandler(channel, (_) async => null);
         addTearDown(() => messenger.setMockMethodCallHandler(channel, null));
@@ -574,6 +686,41 @@ void main() {
     expect(tester.getBottomLeft(find.byKey(const Key('bottom_nav'))).dy, navBottom);
   });
 
+  for (final viewport in [const Size(374, 800), const Size(640, 360), const Size(1024, 640)]) {
+    for (final mode in MeasureMode.values) {
+      testWidgets('measurement $mode controls remain above the navigation at $viewport', (tester) async {
+        tester.view.physicalSize = viewport;
+        tester.view.devicePixelRatio = 1;
+        tester.platformDispatcher.textScaleFactorTestValue = 1.2;
+        addTearDown(tester.view.reset);
+        addTearDown(tester.platformDispatcher.clearTextScaleFactorTestValue);
+        await pumpShell(tester, theme: AppTheme.light);
+        final nav = find.byKey(const Key('bottom_nav'));
+        final originalBottom = tester.getBottomLeft(nav).dy;
+        final controller = fixture.services.measureController;
+        await controller.start(mode, withElevation(const LandmarkLocation(latitude: 10.5, longitude: 10.5), 0), name: 'QA measurement');
+        await controller.addPosition(withElevation(const LandmarkLocation(latitude: 10.51, longitude: 10.5), 100));
+        await tester.pump(); await tester.pump(); await tester.pumpAndSettle();
+        final panel = find.byKey(const Key('measurement_panel'));
+        expect(find.byKey(const Key('zoom_in_button')), findsOneWidget);
+        expect(find.byKey(const Key('zoom_out_button')), findsOneWidget);
+        expect(tester.getBottomLeft(nav).dy, lessThanOrEqualTo(tester.getTopLeft(panel).dy));
+        expect(tester.getRect(find.byKey(const Key('nav_positioning'))).overlaps(tester.getRect(find.byKey(const Key('measurement_position')))), isFalse);
+        if (mode == MeasureMode.distance) {
+          expect(find.byKey(const Key('measurement_help')), findsOneWidget);
+          await tester.binding.handlePopRoute();
+        } else {
+          await tester.tap(find.byKey(const Key('measurement_close')));
+        }
+        await tester.pump(); await tester.pump(); await tester.pumpAndSettle();
+        expect(panel, findsNothing);
+        expect(controller.state.points, hasLength(2));
+        expect(tester.getBottomLeft(nav).dy, originalBottom);
+        expect(tester.takeException(), isNull);
+      });
+    }
+  }
+
   testWidgets('«Метки на экране» opens with the main menu above it; a tab there closes the sheet and opens the tab', (
     tester,
   ) async {
@@ -628,7 +775,7 @@ void main() {
     final messenger = tester.binding.defaultBinaryMessenger;
     messenger.setMockMethodCallHandler(SystemChannels.platform_views, (_) async => null);
     addTearDown(() => messenger.setMockMethodCallHandler(SystemChannels.platform_views, null));
-    for (var id = 0; id < 32; id++) {
+    for (var id = 0; id < 64; id++) {
       final channel = MethodChannel('plugins.flutter.io/maplibre_gl_$id');
       messenger.setMockMethodCallHandler(channel, (_) async => null);
       addTearDown(() => messenger.setMockMethodCallHandler(channel, null));

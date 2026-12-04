@@ -8,6 +8,8 @@ import '../landmarks/models/shape_style.dart';
 import '../settings/settings_model.dart';
 import '../waypoints/waypoint_types.dart';
 import 'geo_utils.dart';
+import '../navigation/measure/measurement_format.dart';
+import 'tools/map_search_results.dart' show SearchHighlight;
 
 /// Значок метки для карты: файл из библиотеки и цвет → имя картинки,
 /// уже добавленной в стиль; null — файла нет, точка рисуется кружком.
@@ -33,11 +35,17 @@ class LandmarkLayer {
   /// начатое на прежнем стиле, не считается подключением к новому.
   int _style = 0;
   final _registeredMediaIcons = <String, (int, int)>{};
+  final _registeredMeasurementArrows = <String, (int, int)>{};
   static const _mediaIcons = {'waypoint_photo': 'camera', 'waypoint_audio': 'microphone'};
   (MarkerSize, bool, bool)? _appliedAppearance;
 
   /// Пути меток по id объектов из последнего [update].
   List<String> _paths = const [];
+
+  List<SearchHighlight>? _shownSearch;
+  List<Circle> _searchCircles = const [];
+  static const _searchSource = 'map-search-matches';
+  static const _searchNames = 'map-search-names';
 
   static const String sourceId = 'landmarks';
   static const String fillLayerId = 'landmarks-fill';
@@ -53,6 +61,15 @@ class LandmarkLayer {
   static const String hitLayerId = 'landmarks-hit';
   static const String iconLayerId = 'landmarks-icon';
   static const String labelLayerId = 'landmarks-label';
+  static const String measurementLabelLayerId = 'landmarks-measurement-label';
+  static const String measurementArrowLayerId = 'landmarks-measurement-arrow';
+  static const _measurementArrow = 'landmarks-measurement-arrow';
+  static String _measurementArrowFor(String color) => '$_measurementArrow-${color.substring(1)}';
+  static const _distanceMeasurement = [
+    '==',
+    ['get', 'measurement_mode'],
+    'distance',
+  ];
 
   static const trackTimeDotLayerId = 'landmarks-track-time-dot';
   static const trackTimeLabelLayerId = 'landmarks-track-time-label';
@@ -192,6 +209,31 @@ class LandmarkLayer {
         iconAllowOverlap: true,
         iconIgnorePlacement: true,
       ),
+      measurementArrowLayerId: SymbolLayerProperties(
+        iconImage: const ['get', 'measurement_arrow'],
+        iconSize: scale,
+        iconOpacity: _opacity,
+        iconRotate: const ['get', 'measurement_bearing'],
+        iconRotationAlignment: 'map',
+        iconAllowOverlap: true,
+        iconIgnorePlacement: true,
+      ),
+      measurementLabelLayerId: SymbolLayerProperties(
+        textField: const ['get', 'text'],
+        textOpacity: _opacity,
+        textRotate: const ['get', 'rotation'],
+        textRotationAlignment: 'map',
+        textAnchor: 'center',
+        textOffset: const [0, 0],
+        textFont: const ['Noto Sans Bold'],
+        textLineHeight: 1.05,
+        textSize: 16 * scale,
+        textColor: '#FFFFFF',
+        textHaloColor: '#212121',
+        textHaloWidth: 1.5 * scale,
+        textAllowOverlap: true,
+        textIgnorePlacement: true,
+      ),
       labelLayerId: SymbolLayerProperties(
         textField: const ['get', 'text'],
         textAnchor: const [
@@ -284,6 +326,8 @@ class LandmarkLayer {
     hitLayerId,
     iconLayerId,
     labelLayerId,
+    measurementLabelLayerId,
+    measurementArrowLayerId,
     trackTimeDotLayerId,
     trackTimeLabelLayerId,
     trackEventShadowLayerId,
@@ -292,6 +336,7 @@ class LandmarkLayer {
     draftFillLayerId,
     draftLineLayerId,
     draftVertexLayerId,
+    _searchNames,
   ];
 
   /// Источник и слои — после загрузки стиля. Повторный вызов на том же
@@ -316,7 +361,7 @@ class LandmarkLayer {
       if (existing.contains(id)) await _controller.removeLayer(id);
     }
     final sources = await _controller.getSourceIds();
-    for (final id in [sourceId, draftSourceId]) {
+    for (final id in [sourceId, draftSourceId, _searchSource]) {
       if (sources.contains(id)) await _controller.removeSource(id);
     }
     await _controller.addGeoJsonSource(sourceId, LandmarkFeatures.collection(const []));
@@ -357,7 +402,17 @@ class LandmarkLayer {
       (dotLayerId, dot),
       (hitLayerId, _role(FeatureRole.point)),
       (iconLayerId, ['all', _role(FeatureRole.point), hasIcon]),
-      (labelLayerId, _role(FeatureRole.label)),
+      (
+        labelLayerId,
+        [
+          'all',
+          _role(FeatureRole.label),
+          ['!', _distanceMeasurement],
+        ],
+      ),
+      (measurementLabelLayerId, ['all', _role(FeatureRole.label), _distanceMeasurement]),
+      // Direction heads have their own position beyond the centred label.
+      (measurementArrowLayerId, _role(FeatureRole.measurementArrow)),
     ]) {
       await _controller.addLayer(
         sourceId,
@@ -440,6 +495,24 @@ class LandmarkLayer {
       filter: _role(FeatureRole.point),
       enableInteraction: false,
     );
+    await _controller.addGeoJsonSource(_searchSource, LandmarkFeatures.collection(const []));
+    await _controller.addLayer(
+      _searchSource,
+      _searchNames,
+      const SymbolLayerProperties(
+        textField: ['get', 'name'],
+        textFont: labelFont,
+        textSize: 13,
+        textColor: '#212121',
+        textAnchor: 'top',
+        textOffset: [0, .9],
+        textHaloColor: '#FFFFFF',
+        textHaloWidth: 1.5,
+        textIgnorePlacement: true,
+      ),
+      enableInteraction: false,
+    );
+    _shownSearch = const [];
     _attached = style == _style;
     if (_attached) _appliedAppearance = (size, outlines, shadows);
   }
@@ -450,6 +523,8 @@ class LandmarkLayer {
     _attached = false;
     _appliedAppearance = null;
     _paths = const [];
+    _searchCircles = const [];
+    _shownSearch = null;
   }
 
   /// Ставит на карту объекты [features] ([LandmarkFeatures.of]);
@@ -465,6 +540,24 @@ class LandmarkLayer {
   }) async {
     if (!_attached) return;
     final style = _style;
+    final arrowPixels = (14 * devicePixelRatio).round().clamp(14, 64);
+    final arrowColors = <String>{
+      for (final feature in features)
+        if ((feature['properties'] as Map)['measurement_mode'] == 'distance' &&
+            (feature['properties'] as Map)['role'] == FeatureRole.measurementArrow.name)
+          paintStyle(feature['properties'] as Map<String, dynamic>, display.markerColorArgb).$1,
+    };
+    for (final color in arrowColors) {
+      final sprite = _measurementArrowFor(color);
+      if (_registeredMeasurementArrows[sprite] == (style, arrowPixels)) continue;
+      final png = await renderMeasurementArrowBytes(
+        arrowPixels,
+        colorArgb: 0xFF000000 | int.parse(color.substring(1), radix: 16),
+      );
+      if (style != _style) return;
+      await _controller.addImage(sprite, png);
+      _registeredMeasurementArrows[sprite] = (style, arrowPixels);
+    }
     final mediaImages = <String, String>{};
     final pixels = (22 * devicePixelRatio).round().clamp(22, 128);
     for (final entry in _mediaIcons.entries) {
@@ -500,10 +593,55 @@ class LandmarkLayer {
       showNames: showNames,
       units: units,
       labels: labels,
+      coordinateSystem: display.coordinateSystem,
     );
     await _controller.setGeoJsonSource(sourceId, LandmarkFeatures.collection(prepared.features));
     _paths = prepared.paths;
   }
+
+  Future<void> updateSearchResults(List<SearchHighlight> results) async {
+    if (!_attached || identical(results, _shownSearch)) return;
+    final style = _style;
+    _shownSearch = null;
+    if (_searchCircles.isNotEmpty) {
+      await _controller.removeCircles(_searchCircles);
+      if (style != _style) return;
+      _searchCircles = const [];
+    }
+    if (results.isNotEmpty) {
+      final circles = await _controller.addCircles(searchResultCircles(results));
+      if (style != _style) return;
+      _searchCircles = circles;
+    }
+    await _controller.setGeoJsonSource(_searchSource, searchResultFeatures(results));
+    if (style == _style) _shownSearch = results;
+  }
+
+  /// Batched annotations share the same native renderer as the location dot.
+  static List<CircleOptions> searchResultCircles(List<SearchHighlight> results) => [
+    for (final result in results)
+      CircleOptions(
+        geometry: result.point,
+        circleRadius: 8,
+        circleColor: '#00897B',
+        circleOpacity: 1,
+        circleStrokeColor: '#FFFFFF',
+        circleStrokeWidth: 2,
+      ),
+  ];
+
+  static Map<String, dynamic> searchResultFeatures(List<SearchHighlight> results) => LandmarkFeatures.collection([
+    for (final (index, result) in results.indexed)
+      {
+        'type': 'Feature',
+        'id': 'search-$index',
+        'properties': {'name': result.name},
+        'geometry': {
+          'type': 'Point',
+          'coordinates': [result.point.longitude, result.point.latitude],
+        },
+      },
+  ]);
 
   /// Рисуемый объект [object] — на карту; null — убрать.
   Future<void> updateDraft(
@@ -622,6 +760,7 @@ class LandmarkLayer {
     bool showNames = true,
     UnitSettings units = const UnitSettings(),
     AppLocalizations? labels,
+    String coordinateSystem = 'wgs84',
   }) {
     final paths = <String>[];
     final out = <Map<String, dynamic>>[];
@@ -632,7 +771,8 @@ class LandmarkLayer {
       if (role == FeatureRole.trackTime.name && !trackTimeBounds) continue;
       if (role == FeatureRole.trackEvent.name && !trackEvents) continue;
       final (color, opacity) = paintStyle(props, markerColorArgb);
-      final text = _trackAnnotationText(props, units, labels);
+      final text =
+          _measurementText(props, units, labels, coordinateSystem) ?? _trackAnnotationText(props, units, labels);
       final icon = props['user_icon'] as String?;
       final customImage = icon != null && role == FeatureRole.point.name ? iconImage(icon, color) : null;
       final image =
@@ -642,11 +782,42 @@ class LandmarkLayer {
       out.add({
         ...f,
         'id': '${paths.length}',
-        'properties': {...props, 'paint_color': color, 'paint_opacity': opacity, 'icon_image': ?image, 'text': ?text},
+        'properties': {
+          ...props,
+          'paint_color': color,
+          'paint_opacity': opacity,
+          'icon_image': ?image,
+          'text': ?text,
+          if (role == FeatureRole.measurementArrow.name) 'measurement_arrow': _measurementArrowFor(color),
+        },
       });
       paths.add(props['path'] as String);
     }
     return (features: out, paths: paths);
+  }
+
+  static String? _measurementText(
+    Map<String, dynamic> props,
+    UnitSettings units,
+    AppLocalizations? labels,
+    String system,
+  ) {
+    if (props['role'] != FeatureRole.label.name || props['measurement_mode'] == null) return null;
+    if (props['measurement_mode'] == 'slope') {
+      final value = props['measurement_slope'];
+      return value is num
+          ? formatSlope(value.toDouble(), units.slope, precision: units.shortPrecision)
+          : (labels?.measurementNoElevation ?? '—');
+    }
+    final distance = props['measurement_distance'] as num;
+    final bearing = bearingFromNorth(
+      (props['measurement_bearing'] as num).toDouble(),
+      (props['measurement_latitude'] as num).toDouble(),
+      (props['measurement_longitude'] as num).toDouble(),
+      units.northReference,
+      coordinateSystem: system,
+    );
+    return '${formatMeasurementDistance(distance.toDouble(), units, languageCode: labels?.localeName ?? 'ru')}\n${formatBearing(bearing, units, languageCode: labels?.localeName ?? 'ru')}';
   }
 
   static String? _trackAnnotationText(Map<String, dynamic> props, UnitSettings units, AppLocalizations? labels) {

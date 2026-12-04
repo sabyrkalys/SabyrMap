@@ -52,6 +52,17 @@ import 'map_landmark_picker.dart';
 import 'map_touch_transform.dart';
 import 'target_menu_positioner.dart';
 import 'tools/map_search_dialog.dart';
+import 'tools/map_search_results.dart';
+import 'tools/location_projection_dialog.dart';
+import '../navigation/measure/measure_controller.dart';
+import '../navigation/measure/measure_state.dart';
+import '../navigation/measure/measurement_object.dart';
+import '../landmarks/map_data/landmark_features.dart';
+import 'tools/measurement_actions.dart';
+import 'tools/measurement_panel.dart';
+import 'routing/auto_routing_controller.dart';
+import 'routing/auto_routing_actions.dart';
+import 'routing/auto_routing_panel.dart';
 import 'tools/map_tool.dart';
 import 'tools/map_tools_sheet.dart';
 import 'map_camera_store.dart';
@@ -335,6 +346,7 @@ class _MapScreenState extends ConsumerState<MapScreen> {
               bounds,
               center,
               settings.coordinateSystem,
+              crs: settings.coordinateCrs,
               density: settings.gridDensity,
               showAuxiliaryLabels: settings.gridAuxiliaryLabels,
             );
@@ -344,6 +356,7 @@ class _MapScreenState extends ConsumerState<MapScreen> {
               bounds,
               center,
               settings.additionalCoordinateSystem,
+              crs: settings.additionalCoordinateCrs,
               density: settings.gridDensity,
               showAuxiliaryLabels: settings.gridAuxiliaryLabels,
             );
@@ -478,6 +491,8 @@ class _MapScreenState extends ConsumerState<MapScreen> {
   // the lifetime of the (root-scope, non-autoDispose) provider, so grabbing
   // it once up front and calling stop() on it later is safe.
   late final TrackRecordingController _recordingController;
+  late final AutoRoutingController _autoRouting;
+  late final MeasureController _measure;
 
   // «Метки на экране»: скрытая глазом или убранная метка не рисуется.
   late final OnScreenRegistry _onScreen;
@@ -499,6 +514,8 @@ class _MapScreenState extends ConsumerState<MapScreen> {
     _onScreen = ref.read(onScreenRegistryProvider)..addListener(_onLandmarksChanged);
     _landmarkIndex = ref.read(landmarkServicesProvider).index..addListener(_onLandmarksChanged);
     _editMode = ref.read(landmarkServicesProvider).editMode..addListener(_onEditModeChanged);
+    _measure = ref.read(landmarkServicesProvider).measureController..addListener(_onMeasurementChanged);
+    _autoRouting = ref.read(autoRoutingProvider)..addListener(_onAutoRoutingChanged);
     _mapBearing = ref.read(mapBearingProvider.notifier);
     // Кнопки карты над шторками (HomeNavScope.showSheet).
     MapSideButtons.builder = (_) => _mapButtons();
@@ -555,6 +572,8 @@ class _MapScreenState extends ConsumerState<MapScreen> {
     _onScreen.removeListener(_onLandmarksChanged);
     _landmarkIndex.removeListener(_onLandmarksChanged);
     _editMode.removeListener(_onEditModeChanged);
+    _measure.removeListener(_onMeasurementChanged);
+    _autoRouting.removeListener(_onAutoRoutingChanged);
     MapSideButtons.builder = null;
     _mapBearing.detach();
     // trackRecordingControllerProvider is a root-scope, non-autoDispose
@@ -821,7 +840,7 @@ class _MapScreenState extends ConsumerState<MapScreen> {
     final size = renderBox is RenderBox ? renderBox.size : MediaQuery.sizeOf(context);
     final center = Offset(size.width / 2, size.height / 2);
     if ((event.localPosition - center).distance <= 24) {
-      if (_drawing && !SetPanel.isActive(_editMode)) {
+      if (_drawing && !_bottomPanelVisible) {
         _addDrawingPoint();
       } else {
         setState(() {
@@ -840,7 +859,7 @@ class _MapScreenState extends ConsumerState<MapScreen> {
     }
     final target = ref.read(mapTargetProvider).point;
     final controller = _controller;
-    if (target != null && controller != null && !(_drawing && !SetPanel.isActive(_editMode))) {
+    if (target != null && controller != null && !(_drawing && !_bottomPanelVisible)) {
       final pixelRatio = MediaQuery.devicePixelRatioOf(context);
       try {
         final point = await controller.toScreenLocation(target);
@@ -985,7 +1004,10 @@ class _MapScreenState extends ConsumerState<MapScreen> {
         _landmarkDisplay.markerOutlines != display.markerOutlines ||
         _landmarkDisplay.markerShadows != display.markerShadows ||
         _landmarkUnits.distance != units.distance ||
-        _landmarkUnits.shortPrecision != units.shortPrecision;
+        _landmarkUnits.shortPrecision != units.shortPrecision ||
+        _landmarkUnits.bearing != units.bearing || _landmarkUnits.bearingPrecision != units.bearingPrecision ||
+        _landmarkUnits.slope != units.slope || _landmarkUnits.northReference != units.northReference ||
+        _landmarkDisplay.coordinateSystem != display.coordinateSystem;
     _landmarkDisplay = display;
     _landmarkUnits = units;
     if (paintChanged) {
@@ -1177,9 +1199,11 @@ class _MapScreenState extends ConsumerState<MapScreen> {
   /// Рисуется новый маршрут или область (не правка существующего).
   bool get _drawing => _editMode.state.target != null;
 
+  bool get _bottomPanelVisible => SetPanel.isActive(_editMode) || _measure.state.panelVisible;
+
   bool get _drawingTrack {
     final target = _editMode.state.target;
-    return target != null && target.isNew && target.type == LandmarkType.track;
+    return !_measure.state.panelVisible && !_autoRouting.active && target != null && target.isNew && target.type == LandmarkType.track;
   }
 
   bool get _drawingArea => _editMode.state.target?.type == LandmarkType.area;
@@ -1193,6 +1217,7 @@ class _MapScreenState extends ConsumerState<MapScreen> {
   /// «Начертить»: путь продолжается до [position], если прицел ушёл от
   /// последней точки дальше [_drawStepDp] (на экране, в этом масштабе).
   void _drawTrackTo(CameraPosition position) {
+    if (_measure.state.panelVisible) return;
     if (!_drawingTrack && !_drawingArea) return;
     final at = position.target;
     final points = _drawingArea ? LandmarkLayer.drawnPoints(_editMode.state.target?.object) : _trackLocations;
@@ -1260,16 +1285,52 @@ class _MapScreenState extends ConsumerState<MapScreen> {
   // Карту ведёт «Удалить», а не палец: путь за прицелом не чертится.
   bool _movingToTrackEnd = false;
 
+  void _onMeasurementChanged() {
+    if (_measure.state.panelVisible) _autoDraw = false;
+    if (!_bottomPanelVisible) ref.read(setPanelHeightProvider.notifier).set(0);
+    _landmarksDirty = true;
+    _requestSync();
+    unawaited(_syncDrawingLeg());
+    if (mounted) setState(() {});
+  }
+
+  LatLng? get _measurementCenter =>
+      _liveCamera.value?.target ?? _controller?.cameraPosition?.target ?? ref.read(mapCrosshairProvider);
+
+  void _addMeasurementPosition() {
+    final point = _measurementCenter;
+    if (point != null) unawaited(_measure.addPosition(LandmarkLocation(latitude: point.latitude, longitude: point.longitude)));
+  }
+
+  void _onAutoRoutingChanged() {
+    if (mounted) setState(() {});
+  }
+
+  void _addRoutingPosition() {
+    final point = _controller?.cameraPosition?.target ?? ref.read(mapCrosshairProvider);
+    if (point != null) unawaited(_autoRouting.add(LandmarkLocation(latitude: point.latitude, longitude: point.longitude)));
+  }
+
+  Future<void> _cancelCurrentDrawing() async {
+    if (_autoRouting.active) _autoRouting.pause();
+    await cancelDrawing(context, ref.read(landmarkServicesProvider));
+  }
+
+  Future<void> _finishRouting() async {
+    if (_autoRouting.canSave) await _finishArea();
+  }
+
   void _onEditModeChanged() {
     if (!_drawingTrack && !_drawingArea && _autoDraw) _autoDraw = false;
-    if (!SetPanel.isActive(_editMode)) ref.read(setPanelHeightProvider.notifier).set(0);
+    if (!_bottomPanelVisible) ref.read(setPanelHeightProvider.notifier).set(0);
     if (mounted) setState(() {});
     unawaited(_syncDraft());
   }
 
-  /// Последняя точка рисуемого маршрута, пути или области: от неё до
-  /// прицела натив рисует отрезок (MainActivity «setDrawingLeg»).
+  /// Anchor of the native preview line that extends to the fixed crosshair.
   LandmarkLocation? get _legStart {
+    final measure = _measure.state;
+    if (measure.panelVisible) return measure.mode == MeasureMode.distance ? measure.points.lastOrNull : null;
     final target = _editMode.state.target;
     if (target == null || !target.isNew && target.type != LandmarkType.area) return null;
     final points = LandmarkLayer.drawnPoints(target.object);
@@ -1356,6 +1417,7 @@ class _MapScreenState extends ConsumerState<MapScreen> {
       await _syncLandmarks();
       await _syncLines();
       await _syncMyLocationCircle();
+      if (mounted) await _landmarkLayer?.updateSearchResults(ref.read(mapSearchHighlightsProvider));
     } catch (_) {
       // Swallow sync failures (e.g. a manager wasn't ready yet, or a style
       // reload raced with an in-flight call): the next state change or
@@ -1381,7 +1443,8 @@ class _MapScreenState extends ConsumerState<MapScreen> {
         if (_onScreen.isVisible(item.filePath) && _onScreen.isVisible(item.path)) item,
     ];
     try {
-      final features = await services.geometry.featuresOf(items);
+      final features = [...await services.geometry.featuresOf(items)];
+      if (_measure.state.hasMeasurement) features.addAll(LandmarkFeatures.of('__measurement_preview__', _measure.state.toTrackObject()));
       services.geometry.retainOnly(services.index.items.map((i) => i.filePath));
       if (!mounted) return;
       final labels = AppLocalizations.of(context) ?? lookupAppLocalizations(const Locale('ru'));
@@ -1556,12 +1619,23 @@ class _MapScreenState extends ConsumerState<MapScreen> {
       ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Карта ещё не готова')));
       return;
     }
+    final dem = ref.read(landmarkServicesProvider).demManager;
+    dem.invalidate();
     showPointInfoSheet(
       context,
       point: center,
       sk42: _settings.value.display.coordinateSystem == 'sk42',
       coordinateSystem: _settings.value.display.coordinateSystem,
       coordinatePrecision: _settings.value.display.coordinatePrecision,
+      coordinateCrs: _settings.value.display.coordinateCrs,
+      additionalCoordinateSystem: _settings.value.display.additionalCoordinateSystem,
+      additionalCoordinateCrs: _settings.value.display.additionalCoordinateCrs,
+      units: _settings.value.units,
+      pointSource: _panelCenter,
+      terrainAt: (point) async {
+        await dem.loadSettings();
+        return dem.terrainAt(LandmarkLocation(latitude: point.latitude, longitude: point.longitude));
+      },
     );
   }
 
@@ -1575,6 +1649,23 @@ class _MapScreenState extends ConsumerState<MapScreen> {
     }
     if (tool == MapTool.mapSearch || tool == MapTool.nameSearch) {
       await showMapSearch(context, ref, byName: tool == MapTool.nameSearch);
+      return;
+    }
+    if (tool == MapTool.measure || tool == MapTool.slope) {
+      await openMeasurement(
+        context,
+        ProviderScope.containerOf(context, listen: false),
+        tool == MapTool.slope ? MeasureMode.slope : MeasureMode.distance,
+        initialCenter: _measurementCenter,
+      );
+      return;
+    }
+    if (tool == MapTool.autoRouting) {
+      await startAutoRouting(context, ProviderScope.containerOf(context, listen: false));
+      return;
+    }
+    if (tool == MapTool.projectLocation) {
+      await showLocationProjection(context, ProviderScope.containerOf(context, listen: false));
       return;
     }
     // Individual tool workflows are the next implementation steps.
@@ -1674,6 +1765,8 @@ class _MapScreenState extends ConsumerState<MapScreen> {
 
     // Круг из диалога «Круг» — черновиком, пока выбирается радиус.
     ref.listen(drawingPreviewProvider, (previous, next) => unawaited(_syncDraft()));
+
+    ref.listen(mapSearchHighlightsProvider, (_, _) => _requestSync());
 
     ref.listen<MapFocusRequest?>(mapFocusProvider, (previous, next) {
       if (next == null) return;
@@ -1884,6 +1977,8 @@ class _MapScreenState extends ConsumerState<MapScreen> {
                                       targetStatus: settings.display.targetStatus,
                                       coordinateSystem: settings.display.coordinateSystem,
                                       coordinatePrecision: settings.display.coordinatePrecision,
+                                      coordinateCrs: settings.display.coordinateCrs,
+                                      additionalCoordinateCrs: settings.display.additionalCoordinateCrs,
                                       additionalCoordinateSystem: settings.display.additionalCoordinateSystem,
                                       additionalCoordinatesVisible: settings.display.additionalCoordinatesVisible,
                                       languageCode: Localizations.localeOf(context).languageCode,
@@ -1912,7 +2007,12 @@ class _MapScreenState extends ConsumerState<MapScreen> {
                                   return ListenableBuilder(
                                     listenable: _settings,
                                     builder: (context, _) => DrawingLegLabel(
-                                      key: const Key('drawing_leg_label'),
+                                      key: Key(
+                                        _measure.state.panelVisible ? 'measurement_leg_label' : 'drawing_leg_label',
+                                      ),
+                                      hideZero: _measure.state.panelVisible,
+                                      measurement:
+                                          _measure.state.panelVisible && _measure.state.mode == MeasureMode.distance,
                                       from: from,
                                       to: to,
                                       units: _settings.value.units,
@@ -2000,7 +2100,7 @@ class _MapScreenState extends ConsumerState<MapScreen> {
                       ),
                     // Ортофотопланы и масштаб; при шторке набора точек или шторке
                     // над картой — над ними.
-                    if (!SetPanel.isActive(_editMode) &&
+                    if (!_bottomPanelVisible &&
                         !ref.watch(mapSheetOpenProvider) &&
                         !ref.watch(screenLockProvider) &&
                         ref.watch(mapHudVisibleProvider))
@@ -2016,7 +2116,7 @@ class _MapScreenState extends ConsumerState<MapScreen> {
                     // весь маршрут, где бы ни стоял.
                     // Открытую карточку прицела «Назад» сначала закрывает.
                     PopScope(
-                      canPop: !_drawing && !menuOpen && !ref.watch(settingsOverlayProvider),
+                      canPop: !_drawing && !_measure.state.panelVisible && !menuOpen && !ref.watch(settingsOverlayProvider),
                       onPopInvokedWithResult: (didPop, _) {
                         if (didPop) return;
                         if (ref.read(settingsOverlayProvider)) {
@@ -2028,15 +2128,17 @@ class _MapScreenState extends ConsumerState<MapScreen> {
                           }
                         } else if (menuOpen) {
                           ref.read(crosshairMenuOpenProvider.notifier).close();
+                        } else if (_measure.state.panelVisible) {
+                          _measure.close();
                         } else if (_drawing) {
-                          cancelDrawing(context, ref.read(landmarkServicesProvider));
+                          _cancelCurrentDrawing();
                         }
                       },
                       child: const SizedBox.shrink(),
                     ),
                     // Набор точек — шторкой «Управление метками» у нижнего края;
                     // нижнее меню на это время спрятано (HomeShell).
-                    if (SetPanel.isActive(_editMode))
+                    if (_bottomPanelVisible)
                       Positioned(
                         key: const Key('map_drawing_controls'),
                         left: 0,
@@ -2057,7 +2159,34 @@ class _MapScreenState extends ConsumerState<MapScreen> {
                               onSize: (size) => ref.read(setPanelHeightProvider.notifier).set(size.height),
                               child: ListenableBuilder(
                                 listenable: _settings,
-                                builder: (context, _) => _drawingArea
+                                builder: (context, _) => _measure.state.panelVisible
+                                    ? MeasurementPanel(
+                                        state: _measure.state,
+                                        units: _settings.value.units,
+                                        onPosition: _addMeasurementPosition,
+                                        onDelete: _measure.removeLast,
+                                        onSave: () => saveMeasurement(context, ProviderScope.containerOf(context, listen: false)),
+                                        onClose: _measure.state.mode == MeasureMode.distance ? _measure.clear : _measure.close,
+                                        onClear: () => clearMeasurement(context, _measure),
+                                        onHelp: () => showMeasurementHelp(context),
+                                        onSearch: _measure.state.mode == MeasureMode.distance
+                                            ? () => showMapSearch(context, ref)
+                                            : () => showMeasurementPositions(
+                                                context,
+                                                ProviderScope.containerOf(context, listen: false),
+                                              ),
+                                      )
+                                    : _autoRouting.active
+                                    ? AutoRoutingPanel(
+                                        controller: _autoRouting,
+                                        units: _settings.value.units,
+                                        saving: _savingDrawing,
+                                        onPosition: _addRoutingPosition,
+                                        onFinish: _finishRouting,
+                                        onCancel: _cancelCurrentDrawing,
+                                        onSearch: () => showRoutingPositions(context, ProviderScope.containerOf(context, listen: false)),
+                                      )
+                                    : _drawingArea
                                     ? AreaPanel(
                                         count: LandmarkLayer.drawnPoints(_editMode.state.target?.object).length,
                                         newArea: _editMode.state.target!.isNew,
@@ -2126,7 +2255,7 @@ class _MapScreenState extends ConsumerState<MapScreen> {
                           ),
                         ),
                       ),
-                    if (menuOpen && (!_drawing || SetPanel.isActive(_editMode))) ...[
+                    if (menuOpen && (!_drawing || _bottomPanelVisible)) ...[
                       Positioned.fill(
                         // Любое касание карты — тап или начало сдвига — закрывает
                         // карточку и доходит до карты: она сразу двигается.
@@ -2220,6 +2349,7 @@ class _MapScreenState extends ConsumerState<MapScreen> {
                                 point.longitude,
                                 _settings.value.display.coordinateSystem,
                                 precision: _settings.value.display.coordinatePrecision,
+                                crs: _settings.value.display.coordinateCrs,
                               );
                               final reading = center == null
                                   ? '—'

@@ -1,7 +1,7 @@
-/// Цвет отрезка измерения по азимуту: на север (0° ± 45°) — красный, на юг
-/// (180° ± 45°) — синий, между ними — плавный переход.
+/// Measurement: red at north, white at east/west, blue at south.
 abstract final class MeasureColorScheme {
   static const int red = 0xFFFF0000;
+  static const int white = 0xFFFFFFFF;
   static const int blue = 0xFF0000FF;
 
   /// Цвет ARGB для азимута в градусах (любой, приводится к [0, 360)).
@@ -9,9 +9,7 @@ abstract final class MeasureColorScheme {
     final a = azimuthDeg % 360;
     // Отклонение от севера, 0..180.
     final fromNorth = a > 180 ? 360 - a : a;
-    if (fromNorth <= 45) return red;
-    if (fromNorth >= 135) return blue;
-    return _mix(red, blue, (fromNorth - 45) / 90);
+    return fromNorth <= 90 ? _mix(red, white, fromNorth / 90) : _mix(white, blue, (fromNorth - 90) / 90);
   }
 
   static int _mix(int from, int to, double t) {

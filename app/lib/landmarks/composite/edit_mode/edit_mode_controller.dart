@@ -245,6 +245,8 @@ class EditModeController extends ChangeNotifier {
   };
 
   LandmarkObject _apply(LandmarkObject o, EditCommand command) => switch (command) {
+    ReplaceTrackGeometryCommand(:final segments, :final metadata) =>
+      _changeTrack(o, (_) => segments).withUserMetadata(metadata),
     AddWaypointCommand(:final waypoint, :final atIndex) => _withWaypoints(
       o,
       WaypointOps.add(_waypoints(o), waypoint, atIndex: atIndex),

@@ -23,6 +23,19 @@ void main() {
     tempDir.deleteSync(recursive: true);
   });
 
+  test('measurement arrow has a coloured head, dark casing and transparent corners', () async {
+    final image = await _decode(await renderMeasurementArrowBytes(40, colorArgb: 0xFFFF0000));
+    final data = (await image.toByteData(format: ui.ImageByteFormat.rawRgba))!;
+    int channel(int x, int y, int c) => data.getUint8((y * image.width + x) * 4 + c);
+    expect(channel(20, 15, 0), 255);
+    expect(channel(20, 15, 1), 0);
+    expect(channel(20, 15, 3), 255);
+    expect(channel(0, 0, 3), 0);
+    expect(channel(20, 4, 3), greaterThan(0));
+    expect(channel(20, 4, 0), lessThan(150));
+    image.dispose();
+  });
+
   test('raster input is re-encoded to the canonical square canvas size', () async {
     // A minimal 2x1 red-then-blue PNG, built at runtime via dart:ui so the
     // test has no binary fixture to maintain.

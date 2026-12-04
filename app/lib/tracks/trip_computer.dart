@@ -178,6 +178,7 @@ class _TripComputerPanelState extends ConsumerState<TripComputerPanel> {
       point.lng,
       settings.display.coordinateSystem,
       precision: settings.display.coordinatePrecision,
+      crs: settings.display.coordinateCrs,
     );
     final speed = point.speedMetersPerSecond;
     final accuracy = point.accuracyMeters;

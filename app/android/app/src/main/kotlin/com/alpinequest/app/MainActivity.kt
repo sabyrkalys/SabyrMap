@@ -34,6 +34,7 @@ class MainActivity : FlutterActivity() {
     private val mapDetailLabels = MapDetailLabels()
     private val mapDetailRoadLabels = MapDetailRoadLabels()
     private val tileCacheThread = Executors.newSingleThreadExecutor()
+    private val mapNameSearchThread = Executors.newSingleThreadExecutor()
     private val mainHandler = Handler(Looper.getMainLooper())
     private var screenLockChannel: MethodChannel? = null
     private var volumeKeyHeld = false
@@ -110,6 +111,7 @@ class MainActivity : FlutterActivity() {
     override fun onDestroy() {
         apexWorkspaceService.dispose()
         waypointMedia.dispose()
+        mapNameSearchThread.shutdown()
         super.onDestroy()
     }
 
@@ -176,6 +178,21 @@ class MainActivity : FlutterActivity() {
 
     override fun configureFlutterEngine(flutterEngine: FlutterEngine) {
         super.configureFlutterEngine(flutterEngine)
+        MethodChannel(flutterEngine.dartExecutor.binaryMessenger, "sabyrmap/external_links").setMethodCallHandler { call, result ->
+            val uri = (call.arguments as? String)?.let { Uri.parse(it) }
+            if (call.method != "open") {
+                result.notImplemented()
+            } else if (uri?.scheme != "https" || uri.host.isNullOrEmpty()) {
+                result.error("invalid_uri", "Expected an HTTPS link", null)
+            } else {
+                try {
+                    startActivity(Intent(Intent.ACTION_VIEW, uri).addCategory(Intent.CATEGORY_BROWSABLE))
+                    result.success(null)
+                } catch (_: android.content.ActivityNotFoundException) {
+                    result.error("browser_unavailable", "No browser available", null)
+                }
+            }
+        }
         apexSyncFolders.bind(flutterEngine.dartExecutor.binaryMessenger)
         apexWorkspaceService.bind(flutterEngine.dartExecutor.binaryMessenger)
         MethodChannel(flutterEngine.dartExecutor.binaryMessenger, "sabyrmap/apex_sso").setMethodCallHandler { call, result ->
@@ -315,6 +332,30 @@ class MainActivity : FlutterActivity() {
                 }
             }
         }
+        val mapNames = MapNameSearch(File(cacheDir, "map-name-search"), tileCache)
+        MethodChannel(flutterEngine.dartExecutor.binaryMessenger, "sabyrmap/map_name_search")
+            .setMethodCallHandler { call, result ->
+                if (call.method != "find") {
+                    result.notImplemented()
+                    return@setMethodCallHandler
+                }
+                val sources = call.argument<List<Map<*, *>>>("sources")
+                val query = call.argument<String>("query")
+                val lat = call.argument<Double>("lat")
+                val lon = call.argument<Double>("lon")
+                if (sources == null || query == null || query.length > 200 ||
+                    lat == null || lat !in -90.0..90.0 || lon == null || lon !in -180.0..180.0
+                ) {
+                    result.error("bad_args", "Invalid map name search", null)
+                    return@setMethodCallHandler
+                }
+                mapNameSearchThread.execute {
+                    val outcome = runCatching { mapNames.find(sources, query, lat, lon) }
+                    runOnUiThread {
+                        outcome.fold({ result.success(it) }, { result.error("map_name_search_failed", null, null) })
+                    }
+                }
+            }
         // Map symbols and orthophotos shipped in the APK, put into mediafile
         // before the app first reads it (installSeedFiles in Dart).
         MethodChannel(flutterEngine.dartExecutor.binaryMessenger, "sabyrmap/seed").setMethodCallHandler { call, result ->
@@ -434,6 +475,20 @@ class MainActivity : FlutterActivity() {
         // MapViews it created and set it on each map.
         MethodChannel(flutterEngine.dartExecutor.binaryMessenger, "sabyrmap/map").setMethodCallHandler { call, result ->
             when (call.method) {
+                "getMagneticField" -> {
+                    val lat = call.argument<Number>("latitude")?.toDouble()
+                    val lon = call.argument<Number>("longitude")?.toDouble()
+                    val altitude = call.argument<Number>("altitude")?.toFloat() ?: 0f
+                    val time = call.argument<Number>("time")?.toLong() ?: System.currentTimeMillis()
+                    if (lat == null || lon == null || !lat.isFinite() || !lon.isFinite() ||
+                        lat !in -90.0..90.0 || lon !in -180.0..180.0 || !altitude.isFinite()) {
+                        result.error("invalid_location", "Expected a valid geographic point", null)
+                    } else {
+                        val field = android.hardware.GeomagneticField(lat.toFloat(), lon.toFloat(), altitude, time)
+                        result.success(mapOf("declination" to field.declination.toDouble(),
+                            "strength" to field.fieldStrength.toDouble()))
+                    }
+                }
                 "setPrefetchZoomDelta" -> {
                     val delta = call.argument<Int>("delta") ?: 4
                     val maps = mapViews(flutterEngine)
