@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 
 import '../../theme/app_text_scaler.dart';
+import '../../theme/app_theme.dart' show appFontFamily, appFontFamilyFallback;
 import '../../widgets/quick_entrance.dart';
 
 Future<T?> showMapToolDialog<T>(
@@ -28,17 +29,31 @@ class MapToolDialog extends StatelessWidget {
     required this.actions,
     this.onLayout,
     this.isResultList = false,
+    this.titlePadding = const EdgeInsets.fromLTRB(24, 21.6, 24, 16),
+    this.contentPadding = const EdgeInsets.symmetric(horizontal: 14),
+    this.actionsPadding,
+    this.maxHeightFactor,
   });
 
   static const ink = Color(0xFF212121);
   static const accent = Color(0xFF009688);
-  static const bodyText = TextStyle(fontSize: 14 / AppTextScaler.factor, color: ink, letterSpacing: 1.2, height: 1.4);
+  static const bodyText = TextStyle(
+    fontFamily: appFontFamily,
+    fontFamilyFallback: appFontFamilyFallback,
+    fontSize: 14 / AppTextScaler.factor,
+    color: ink,
+    letterSpacing: 1.2,
+    height: 1.4,
+  );
 
   final Widget title;
   final Widget content;
   final List<Widget> actions;
   final VoidCallback? onLayout;
   final bool isResultList;
+  final EdgeInsetsGeometry titlePadding, contentPadding;
+  final EdgeInsetsGeometry? actionsPadding;
+  final double? maxHeightFactor;
 
   static Widget action(String label, VoidCallback? onPressed, {Key? key}) => TextButton(
     key: key,
@@ -71,10 +86,11 @@ class MapToolDialog extends StatelessWidget {
   Widget build(BuildContext context) {
     final screen = MediaQuery.sizeOf(context);
     final shortSide = screen.shortestSide;
+    final heightFactor = maxHeightFactor ?? (isResultList ? .9 : null);
     return Dialog(
       constraints: BoxConstraints(
         maxWidth: shortSide * .85625,
-        maxHeight: isResultList ? screen.height * .9 : double.infinity,
+        maxHeight: heightFactor == null ? double.infinity : screen.height * heightFactor,
       ),
       insetPadding: EdgeInsets.symmetric(horizontal: shortSide * .025, vertical: screen.height < 500 ? 4 : 16),
       backgroundColor: Colors.white,
@@ -86,7 +102,7 @@ class MapToolDialog extends StatelessWidget {
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
           Padding(
-            padding: const EdgeInsets.fromLTRB(24, 21.6, 24, 16),
+            padding: titlePadding,
             child: DefaultTextStyle(
               style: bodyText.copyWith(fontSize: 20 / AppTextScaler.factor, height: 1.28, letterSpacing: 1.17),
               child: title,
@@ -100,12 +116,12 @@ class MapToolDialog extends StatelessWidget {
                       if (onLayout case final callback?) {
                         WidgetsBinding.instance.addPostFrameCallback((_) => callback());
                       }
-                      return SingleChildScrollView(padding: const EdgeInsets.symmetric(horizontal: 14), child: content);
+                      return SingleChildScrollView(padding: contentPadding, child: content);
                     },
                   ),
           ),
           Padding(
-            padding: EdgeInsets.fromLTRB(12, isResultList ? 12 : 18, 12, 4),
+            padding: actionsPadding ?? EdgeInsets.fromLTRB(12, isResultList ? 12 : 18, 12, 4),
             child: isResultList && actions.length > 1
                 ? OverflowBar(alignment: MainAxisAlignment.spaceBetween, children: actions)
                 : Wrap(alignment: WrapAlignment.end, children: actions),

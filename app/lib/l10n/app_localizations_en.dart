@@ -1386,4 +1386,16 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get pointInfoCopy => 'Copy';
+
+  @override
+  String get copyLatitudeLongitude => 'Latitude, Longitude';
+
+  @override
+  String get copyLocationPreview => 'Preview';
+
+  @override
+  String get copyElementCopied => 'Item copied.';
+
+  @override
+  String get copyClipboardFailed => 'Could not copy to the clipboard.';
 }

@@ -1,0 +1,25 @@
+<!doctype html>
+<html lang="ru">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Точка на карте — SabyrMap</title>
+  <link rel="icon" href="assets/icon.svg" type="image/svg+xml">
+  <link rel="stylesheet" href="assets/vendor/maplibre-gl.css">
+  <link rel="stylesheet" href="assets/preview.css">
+  <script type="module" src="assets/preview.mjs"></script>
+</head>
+<body>
+  <header>
+    <div><strong>SabyrMap</strong><h1>Точка на карте</h1></div>
+    <p id="coordinates">Откройте ссылку предпросмотра из SabyrMap.</p>
+    <nav aria-label="Действия с координатами" hidden id="actions">
+      <button type="button" id="copy">Копировать координаты</button>
+      <a id="open-map">Открыть в приложении карт</a>
+    </nav>
+  </header>
+  <p id="status" role="status" aria-live="polite"></p>
+  <main id="map" aria-label="Карта выбранной точки" hidden></main>
+  <noscript>Для показа карты включите JavaScript. Координаты также находятся в скопированной ссылке.</noscript>
+</body>
+</html>

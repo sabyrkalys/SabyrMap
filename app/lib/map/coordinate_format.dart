@@ -194,17 +194,19 @@ int _utmZone(double lat, double lon) {
 
 String _openLocationCode(double latitude, double longitude) {
   const alphabet = '23456789CFGHJMPQRVWX';
-  var lat = latitude.clamp(-90.0, 90.0) + 90;
-  if (lat == 180) lat -= 0.0000001;
-  var lon = ((longitude + 180) % 360 + 360) % 360;
+  // Quantize before adding the origin and use integer pair cells. Repeated
+  // floating-point subtraction can move an exact boundary into the prior cell.
+  const latPrecision = 25000000, lonPrecision = 8192000;
+  var lat = ((latitude.clamp(-90.0, 90.0) * latPrecision).floor() + 90 * latPrecision)
+      .clamp(0, 180 * latPrecision - 1) ~/ 3125;
+  var lon = ((longitude * lonPrecision).floor() + 180 * lonPrecision) % (360 * lonPrecision) ~/ 1024;
   final out = StringBuffer();
-  for (final resolution in [20.0, 1.0, .05, .0025, .000125]) {
-    final a = (lat / resolution).floor().clamp(0, 19);
-    final b = (lon / resolution).floor().clamp(0, 19);
+  for (final resolution in [160000, 8000, 400, 20, 1]) {
+    final a = lat ~/ resolution, b = lon ~/ resolution;
     out.write(alphabet[a]);
     out.write(alphabet[b]);
-    lat -= a * resolution;
-    lon -= b * resolution;
+    lat %= resolution;
+    lon %= resolution;
     if (out.length == 8) out.write('+');
   }
   return out.toString();

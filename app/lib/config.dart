@@ -21,6 +21,13 @@ class AppConfig {
   /// them can be saved as offline regions.
   static String get mapsCatalogUrl => '$apiBaseUrl/maps';
 
+  /// Served by our API through the deployment's existing /api gateway.
+  /// The fragment carries the point in the browser, outside the HTTP request.
+  static Uri locationPreviewBaseUri([String base = apiBaseUrl]) {
+    final api = Uri.parse(base);
+    return api.resolve('${api.path.replaceFirst(RegExp(r'/+$'), '')}/preview/');
+  }
+
   /// Explicit base URL of our map tile server (Martin). Usually left empty:
   /// [mapServerBaseUrl] then derives it from [apiBaseUrl]. Override with
   /// --dart-define=MAP_SERVER_URL=http://host:3000 when the tiles live

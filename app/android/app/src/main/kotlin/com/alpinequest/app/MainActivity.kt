@@ -31,6 +31,7 @@ import org.maplibre.android.maps.MapView
 import org.maplibre.android.snapshotter.MapSnapshotter
 
 class MainActivity : FlutterActivity() {
+    private val copyFeedback = CopyFeedback(this)
     private val mapDetailLabels = MapDetailLabels()
     private val mapDetailRoadLabels = MapDetailRoadLabels()
     private val tileCacheThread = Executors.newSingleThreadExecutor()
@@ -109,6 +110,7 @@ class MainActivity : FlutterActivity() {
     }
 
     override fun onDestroy() {
+        copyFeedback.dispose()
         apexWorkspaceService.dispose()
         waypointMedia.dispose()
         mapNameSearchThread.shutdown()
@@ -178,6 +180,7 @@ class MainActivity : FlutterActivity() {
 
     override fun configureFlutterEngine(flutterEngine: FlutterEngine) {
         super.configureFlutterEngine(flutterEngine)
+        copyFeedback.register(flutterEngine.dartExecutor.binaryMessenger)
         MethodChannel(flutterEngine.dartExecutor.binaryMessenger, "sabyrmap/external_links").setMethodCallHandler { call, result ->
             val uri = (call.arguments as? String)?.let { Uri.parse(it) }
             if (call.method != "open") {

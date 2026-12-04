@@ -2701,6 +2701,30 @@ abstract class AppLocalizations {
   /// In ru, this message translates to:
   /// **'Копировать'**
   String get pointInfoCopy;
+
+  /// No description provided for @copyLatitudeLongitude.
+  ///
+  /// In ru, this message translates to:
+  /// **'Широта, Долгота'**
+  String get copyLatitudeLongitude;
+
+  /// No description provided for @copyLocationPreview.
+  ///
+  /// In ru, this message translates to:
+  /// **'Предварительный просмотр'**
+  String get copyLocationPreview;
+
+  /// No description provided for @copyElementCopied.
+  ///
+  /// In ru, this message translates to:
+  /// **'Элемент скопирован.'**
+  String get copyElementCopied;
+
+  /// No description provided for @copyClipboardFailed.
+  ///
+  /// In ru, this message translates to:
+  /// **'Не удалось скопировать в буфер обмена.'**
+  String get copyClipboardFailed;
 }
 
 class _AppLocalizationsDelegate

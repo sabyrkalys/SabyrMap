@@ -851,6 +851,34 @@ void main() {
     expect(find.byKey(const Key('orientation_panel')), findsOneWidget);
   });
 
+  for (final viewport in [const Size(640, 1024), const Size(1024, 640)]) {
+    testWidgets('«Карты на экране» preserves map bounds and crosshair on open and close at $viewport', (tester) async {
+      tester.view.physicalSize = viewport;
+      tester.view.devicePixelRatio = 1;
+      addTearDown(tester.view.reset);
+      await pumpShell(tester, theme: AppTheme.light);
+      final map = find.byType(MapLibreMap);
+      final mapState = tester.state(map);
+      final mapRect = tester.getRect(map);
+      final crosshair = find.byKey(const Key('map_crosshair'));
+      final center = tester.getCenter(crosshair);
+      await tester.tap(find.byKey(const Key('nav_map')));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Карты на экране'));
+      await tester.pumpAndSettle();
+      expect(find.byType(LayersPanel), findsOneWidget);
+      expect(tester.getRect(map), mapRect);
+      expect(tester.getCenter(crosshair), center);
+      expect(tester.state(map), same(mapState));
+      await tester.tap(find.byKey(const Key('layers_header_close')));
+      await tester.pumpAndSettle();
+      expect(find.byType(LayersPanel), findsNothing);
+      expect(tester.getRect(map), mapRect);
+      expect(tester.getCenter(crosshair), center);
+      expect(tester.state(map), same(mapState));
+    });
+  }
+
   testWidgets('every sheet over the map is non-modal: «Карты на экране» too closes on a map drag', (tester) async {
     await pumpShell(tester);
     await tester.tap(find.byKey(const Key('nav_map')));

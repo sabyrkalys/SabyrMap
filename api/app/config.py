@@ -29,6 +29,10 @@ class Settings(BaseSettings):
     # side of the bind mounts).
     TILES_PATH: str = "/srv/tiles"
     REGIONS_PATH: str = "/srv/regions"
+    # Browser preview uses our published style and tile gateway. A separate
+    # own tile origin can be configured for local development.
+    PREVIEW_STYLE_PATH: str = "v1/styles/vector-day.json"
+    PREVIEW_TILES_BASE_URL: str = "/tiles"
 
     # Region files are sent by nginx (X-Accel-Redirect). Without nginx in
     # front (dev: the app talks to the API on :8500) the API sends them itself.

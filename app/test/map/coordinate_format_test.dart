@@ -98,6 +98,22 @@ void main() {
     expect(formatMapCoordinates(0, 0, 'maidenhead'), 'JJ00AA00 AA');
     expect(formatMapCoordinates(1.2, -2.3, 'geo_uri'), 'geo:1.2000000,-2.3000000');
   });
+  test('OLC pair cells preserve boundaries, poles and normalized longitudes', () {
+    // Independent ten-character cases: google/open-location-code test_data/encoding.csv.
+    for (final (lat, lon, code) in [
+      (20.3700625, 2.7821875, '7FG49QCJ+2V'),
+      (47.0000625, 8.0000625, '8FVC2222+22'),
+      (-41.2730625, 174.7859375, '4VCPPQGP+Q9'),
+      (-89.9999375, -179.9999375, '22222222+22'),
+      (90.0, 1.0, 'CFX3X2X2+X2'),
+      (47.0000625, 728.0000625, '8FVC2222+22'),
+      (-41.2730625, 1254.7859375, '4VCPPQGP+Q9'),
+      (47.0000625, -711.9999375, '8FVC2222+22'),
+      (52.52, 13.405, '9F4MGCC4+22'),
+    ]) {
+      expect(formatMapCoordinates(lat, lon, 'open_location_code'), code, reason: '$lat,$lon');
+    }
+  });
   test('reference formats match the original application', () {
     const lat = 49.1623883, lon = 38.3739849;
     expect(formatMapCoordinates(lat, lon, 'wgs84'), '49.162388° N 38.373985° E');

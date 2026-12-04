@@ -449,5 +449,9 @@
   "pointInfoCoordinates": "Coordinates",
   "pointInfoDeclination": "Declin.",
   "pointInfoElevation": "Elevation",
-  "pointInfoCopy": "Copy"
+  "pointInfoCopy": "Copy",
+  "copyLatitudeLongitude": "Latitude, Longitude",
+  "copyLocationPreview": "Preview",
+  "copyElementCopied": "Item copied.",
+  "copyClipboardFailed": "Could not copy to the clipboard."
 }

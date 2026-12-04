@@ -1387,4 +1387,16 @@ class AppLocalizationsRu extends AppLocalizations {
 
   @override
   String get pointInfoCopy => 'Копировать';
+
+  @override
+  String get copyLatitudeLongitude => 'Широта, Долгота';
+
+  @override
+  String get copyLocationPreview => 'Предварительный просмотр';
+
+  @override
+  String get copyElementCopied => 'Элемент скопирован.';
+
+  @override
+  String get copyClipboardFailed => 'Не удалось скопировать в буфер обмена.';
 }

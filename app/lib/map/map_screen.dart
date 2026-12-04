@@ -45,6 +45,7 @@ import 'drawing/set_panel.dart';
 import 'drawing/shape_dialogs.dart';
 import 'info_panel.dart';
 import 'geo_utils.dart';
+import 'tools/copy_coordinates_dialog.dart';
 import 'coordinate_grid.dart';
 import 'landmark_layer.dart';
 import 'map_bearing.dart';
@@ -1645,6 +1646,17 @@ class _MapScreenState extends ConsumerState<MapScreen> {
     if (!mounted || tool == null) return;
     if (tool == MapTool.info) {
       _showCrosshairInfo();
+      return;
+    }
+    if (tool == MapTool.copy) {
+      final point = _controller?.cameraPosition?.target ?? _panelCenter.value ?? ref.read(mapCrosshairProvider);
+      if (point == null) {
+        final t = AppLocalizations.of(context) ?? lookupAppLocalizations(const Locale('ru'));
+        ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(t.projectionMapNotReady)));
+        return;
+      }
+      await showCopyCoordinates(context, point: point,
+          zoom: _controller?.cameraPosition?.zoom ?? _cameraZoom, display: _settings.value.display);
       return;
     }
     if (tool == MapTool.mapSearch || tool == MapTool.nameSearch) {

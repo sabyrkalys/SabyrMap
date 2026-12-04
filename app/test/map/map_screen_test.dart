@@ -1039,6 +1039,60 @@ void main() {
     expect(find.byKey(const Key('measurement_panel')), findsNothing);
   });
 
+  for (final size in [const Size(640, 1024), const Size(1024, 640)]) {
+    testWidgets('copy in tools uses configured formats and leaves the map unchanged at $size', (tester) async {
+      tester.view.physicalSize = size;
+      tester.view.devicePixelRatio = 1;
+      addTearDown(tester.view.reset);
+      await tester.runAsync(() => _testSettings.update((s) => s.copyWith(
+          display: s.display.copyWith(coordinateSystem: 'wgs84_dms', additionalCoordinateSystem: 'utm'))));
+      final container = await pumpMap(tester);
+      container.read(mapCrosshairProvider.notifier).set(const LatLng(52.52, 13.405));
+      final map = find.byType(MapLibreMap);
+      final mapState = tester.state(map);
+      final mapRect = tester.getRect(map);
+      final center = screenCenter(tester);
+      await tester.tapAt(center);
+      await tester.pump(const Duration(milliseconds: 261));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Инструменты...'));
+      await tester.pumpAndSettle();
+      final tool = find.byKey(const Key('map_tool_copy'));
+      await tester.ensureVisible(tool);
+      await tester.tap(tool);
+      await tester.pumpAndSettle();
+      expect(find.byKey(const Key('copy_coordinates_dialog')), findsOneWidget);
+      expect(tester.widget<TextField>(find.byKey(const Key('copy_value_primary'))).controller!.text,
+          '52°31′12.00″\u202fN 13°24′18.00″\u202fE');
+      expect(tester.widget<TextField>(find.byKey(const Key('copy_value_secondary'))).controller!.text, startsWith('33U'));
+      expect(tester.widget<TextField>(find.byKey(const Key('copy_value_latitude_longitude'))).controller!.text,
+          '52.5200000, 13.4050000');
+      expect(tester.getRect(map), mapRect);
+      expect(tester.state(map), same(mapState));
+      await tester.tap(find.byKey(const Key('copy_coordinates_close')));
+      await tester.pumpAndSettle();
+      expect(find.byKey(const Key('copy_coordinates_dialog')), findsNothing);
+      expect(tester.getRect(map), mapRect);
+      expect(tester.state(map), same(mapState));
+      expect(screenCenter(tester), center);
+    });
+  }
+
+  testWidgets('copy in tools waits for a known map position', (tester) async {
+    await pumpMap(tester);
+    await tester.tapAt(screenCenter(tester));
+    await tester.pump(const Duration(milliseconds: 261));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Инструменты...'));
+    await tester.pumpAndSettle();
+    final tool = find.byKey(const Key('map_tool_copy'));
+    await tester.ensureVisible(tool);
+    await tester.tap(tool);
+    await tester.pumpAndSettle();
+    expect(find.byKey(const Key('copy_coordinates_dialog')), findsNothing);
+    expect(find.text('Карта ещё не готова'), findsOneWidget);
+  });
+
   testWidgets('information in tools uses the existing point info workflow', (tester) async {
     final container = await pumpMap(tester);
     container.read(mapCrosshairProvider.notifier).set(const LatLng(47.9958, 37.81465));

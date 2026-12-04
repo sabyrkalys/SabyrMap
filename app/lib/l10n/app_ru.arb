@@ -450,5 +450,9 @@
   "pointInfoCoordinates": "Координаты",
   "pointInfoDeclination": "Склонен.",
   "pointInfoElevation": "Высота",
-  "pointInfoCopy": "Копировать"
+  "pointInfoCopy": "Копировать",
+  "copyLatitudeLongitude": "Широта, Долгота",
+  "copyLocationPreview": "Предварительный просмотр",
+  "copyElementCopied": "Элемент скопирован.",
+  "copyClipboardFailed": "Не удалось скопировать в буфер обмена."
 }
