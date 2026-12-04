@@ -147,6 +147,123 @@
           "extraParams": { "layer": "skl" }
         }
       ]
+    },
+    {
+      "id": "dem",
+      "name": "Цифровая модель рельефа (DEM)",
+      "attribution": "© Esri · © OpenTopoMap",
+      "isolated": false,
+      "sources": [
+        {
+          "id": "dem-heights",
+          "name": "DEM Высоты",
+          "format": "raster",
+          "storageMode": "onlineCache",
+          "tileUrlTemplate": "https://server.arcgisonline.com/arcgis/rest/services/World_Physical_Map/MapServer/tile/{z}/{y}/{x}",
+          "attribution": "© Esri, US National Park Service",
+          "minZoom": 0,
+          "maxZoom": 8,
+          "canBeOverlay": true,
+          "defaultOpacity": 0.65
+        },
+        {
+          "id": "dem-relief",
+          "name": "DEM Рельеф",
+          "format": "raster",
+          "storageMode": "onlineCache",
+          "tileUrlTemplate": "https://server.arcgisonline.com/arcgis/rest/services/World_Terrain_Base/MapServer/tile/{z}/{y}/{x}",
+          "attribution": "© Esri, USGS, NOAA",
+          "minZoom": 0,
+          "maxZoom": 13,
+          "canBeOverlay": true,
+          "defaultOpacity": 0.65
+        },
+        {
+          "id": "dem-hillshade",
+          "name": "DEM Затенение склонов (слой)",
+          "format": "raster",
+          "storageMode": "onlineCache",
+          "tileUrlTemplate": "https://server.arcgisonline.com/arcgis/rest/services/Elevation/World_Hillshade/MapServer/tile/{z}/{y}/{x}",
+          "attribution": "© Esri, USGS, NGA, NASA, CGIAR",
+          "minZoom": 0,
+          "maxZoom": 16,
+          "canBeOverlay": true,
+          "defaultOpacity": 0.45,
+          "extraParams": { "overlayOnly": "true" }
+        },
+        {
+          "id": "opentopomap",
+          "name": "OpenTopoMap (рельеф и изолинии)",
+          "format": "raster",
+          "storageMode": "onlineCache",
+          "tileUrlTemplate": "https://a.tile.opentopomap.org/{z}/{x}/{y}.png",
+          "attribution": "© OpenTopoMap (CC-BY-SA), © OpenStreetMap",
+          "minZoom": 0,
+          "maxZoom": 17,
+          "canBeOverlay": true,
+          "defaultOpacity": 0.7
+        }
+      ]
+    },
+    {
+      "id": "weather",
+      "name": "Погода",
+      "attribution": "© Visual Crossing",
+      "isolated": false,
+      "sources": [
+        {
+          "id": "weather-clouds",
+          "name": "Облака и тучи (слой)",
+          "format": "raster",
+          "storageMode": "onlineOnly",
+          "tileUrlTemplate": "https://maps.visualcrossing.com/VisualCrossingWebServices/rest/api/v1/map/tile/cloudcover/{z}/{x}/{y}.webp?time=latest&unitGroup=metric",
+          "attribution": "© Visual Crossing",
+          "minZoom": 0,
+          "maxZoom": 12,
+          "canBeOverlay": true,
+          "defaultOpacity": 0.65,
+          "extraParams": { "overlayOnly": "true" }
+        },
+        {
+          "id": "weather-precip",
+          "name": "Дождь и осадки (слой)",
+          "format": "raster",
+          "storageMode": "onlineOnly",
+          "tileUrlTemplate": "https://maps.visualcrossing.com/VisualCrossingWebServices/rest/api/v1/map/tile/precipcomposite/{z}/{x}/{y}.webp?time=latest&unitGroup=metric",
+          "attribution": "© Visual Crossing",
+          "minZoom": 0,
+          "maxZoom": 12,
+          "canBeOverlay": true,
+          "defaultOpacity": 0.7,
+          "extraParams": { "overlayOnly": "true" }
+        },
+        {
+          "id": "weather-wind",
+          "name": "Ветер (слой)",
+          "format": "raster",
+          "storageMode": "onlineOnly",
+          "tileUrlTemplate": "https://maps.visualcrossing.com/VisualCrossingWebServices/rest/api/v1/map/tile/wind/{z}/{x}/{y}.webp?time=latest&unitGroup=metric",
+          "attribution": "© Visual Crossing",
+          "minZoom": 0,
+          "maxZoom": 12,
+          "canBeOverlay": true,
+          "defaultOpacity": 0.65,
+          "extraParams": { "overlayOnly": "true" }
+        },
+        {
+          "id": "weather-temp",
+          "name": "Температура (слой)",
+          "format": "raster",
+          "storageMode": "onlineOnly",
+          "tileUrlTemplate": "https://maps.visualcrossing.com/VisualCrossingWebServices/rest/api/v1/map/tile/temp/{z}/{x}/{y}.webp?time=latest&unitGroup=metric",
+          "attribution": "© Visual Crossing",
+          "minZoom": 0,
+          "maxZoom": 12,
+          "canBeOverlay": true,
+          "defaultOpacity": 0.55,
+          "extraParams": { "overlayOnly": "true" }
+        }
+      ]
     }
   ]
 }
