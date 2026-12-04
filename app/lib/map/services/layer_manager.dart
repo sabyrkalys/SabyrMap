@@ -10,6 +10,7 @@ import 'google_tiles_service.dart';
 import 'hybrid_road_style.dart';
 import 'rainviewer_service.dart';
 import 'vector_overlay.dart';
+import 'weather_tile_mask_proxy.dart';
 import 'yandex_tiles_service.dart';
 
 /// What the layer manager needs from the map; implemented over
@@ -193,6 +194,7 @@ class LayerManager {
     required GoogleTilesService google,
     required YandexTilesService yandex,
     RainViewerService? rainViewer,
+    WeatherTileMaskProxy? weatherMask,
     this.maxRasterOverlays = 3,
     Future<String> Function(Uri url)? fetchText,
   })  : _fetchText = fetchText ?? _httpText,
@@ -203,6 +205,7 @@ class LayerManager {
           google: google,
           yandex: yandex,
           rainViewer: rainViewer,
+          weatherMask: weatherMask,
           fetchText: fetchText,
         );
 
@@ -452,6 +455,39 @@ class LayerManager {
 
   /// Fetches the map's saved tiles again from their servers as they are shown.
   Future<void> refreshTiles() => _serial(() => _host.invalidateTileCache());
+
+  /// Re-applies active weather overlays so they pick up updated mask centers.
+  Future<void> refreshWeatherOverlays() => _serial(() async {
+        for (final layer in List.of(_overlays)) {
+          if (!layer.sourceId.startsWith('weather-')) continue;
+          final source = _catalog.source(layer.sourceId);
+          if (source == null || source.format != TileFormat.raster) continue;
+          final above = _overlays.where((l) => l.zIndex > layer.zIndex).toList();
+          final below = above.isEmpty ? _ceilingAt(_overlays.length) : _bottomLayerOf(above.first.sourceId);
+          try {
+            final tileUrl = await _styles.tileUrl(source);
+            try {
+              await _host.removeLayer(layerIdOf(source.id));
+              await _host.removeSource(source.id);
+            } catch (_) {}
+            await _host.addRasterSource(
+              source.id,
+              tileUrl: tileUrl,
+              tileSize: source.tileSize,
+              attribution: source.attribution,
+              minZoom: source.minZoom,
+              maxZoom: source.maxZoom,
+            );
+            await _host.addRasterLayer(
+              source.id,
+              layerIdOf(source.id),
+              opacity: layer.visible ? layer.opacity : 0.0,
+              color: _colorOf(source.id),
+              belowLayerId: below,
+            );
+          } catch (_) {}
+        }
+      });
 
   /// Shows or hides the chosen map: its style layers, except the background.
   /// Overlays, orthophotos and the world map stay. Kept across base changes.
@@ -891,17 +927,20 @@ class MapStyleResolver {
     required GoogleTilesService google,
     required YandexTilesService yandex,
     RainViewerService? rainViewer,
+    WeatherTileMaskProxy? weatherMask,
     Future<String> Function(Uri url)? fetchText,
   })  : _catalog = catalog,
         _google = google,
         _yandex = yandex,
         _rainViewer = rainViewer ?? RainViewerService(),
+        _weatherMask = weatherMask,
         _fetchText = fetchText ?? _httpText;
 
   final LayerCatalog _catalog;
   final GoogleTilesService _google;
   final YandexTilesService _yandex;
   final RainViewerService _rainViewer;
+  final WeatherTileMaskProxy? _weatherMask;
   final Future<String> Function(Uri url) _fetchText;
 
   static Future<String> _httpText(Uri url) async {
@@ -967,9 +1006,16 @@ class MapStyleResolver {
           await _yandex.verifyAccess(source);
           return _yandex.tileUrlTemplate(source);
       }
+      String? upstream;
       if (source.extraParams?['provider'] == 'rainviewer') {
-        return await _rainViewer.latestRadarTileUrlTemplate();
+        upstream = await _rainViewer.latestRadarTileUrlTemplate();
+      } else {
+        upstream = source.tileUrlTemplate;
       }
+      if (upstream != null && upstream.isNotEmpty && source.id.startsWith('weather-') && _weatherMask != null) {
+        return await _weatherMask.proxiedTileUrl(source.id, upstream);
+      }
+      if (upstream != null && upstream.isNotEmpty) return upstream;
     } on GoogleTilesException catch (e) {
       throw LayerException(e.message);
     } on YandexTilesException catch (e) {
@@ -979,9 +1025,7 @@ class MapStyleResolver {
     } on ArgumentError {
       throw LayerException('У карты «${source.name}» нет адреса тайлов');
     }
-    final template = source.tileUrlTemplate;
-    if (template == null || template.isEmpty) throw LayerException('У карты «${source.name}» нет адреса тайлов');
-    return template;
+    throw LayerException('У карты «${source.name}» нет адреса тайлов');
   }
 
   Future<Map<String, dynamic>> rasterSource(MapSource source) async {

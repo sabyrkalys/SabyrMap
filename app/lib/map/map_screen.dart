@@ -58,6 +58,7 @@ import 'map_focus.dart';
 import 'orthophoto/orthophoto_extent.dart';
 import 'map_target.dart';
 import 'point_info_sheet.dart';
+import 'services/weather_tile_mask_proxy.dart';
 import 'prefetch/neighbor_prefetcher.dart';
 import 'services/google_tiles_service.dart';
 import 'services/layer_manager.dart';
@@ -546,6 +547,7 @@ class _MapScreenState extends ConsumerState<MapScreen> {
 
   @override
   void dispose() {
+    unawaited(_weatherMask.dispose());
     _onScreen.removeListener(_onLandmarksChanged);
     _landmarkIndex.removeListener(_onLandmarksChanged);
     _editMode.removeListener(_onEditModeChanged);
@@ -597,8 +599,31 @@ class _MapScreenState extends ConsumerState<MapScreen> {
   // manager is attached once the first style has loaded (annotation layers
   // exist then); the host is told about every later style load so a base
   // change can wait for it.
+  final WeatherTileMaskProxy _weatherMask = WeatherTileMaskProxy();
   MapLibreLayerHost? _layerHost;
   bool _layersAttached = false;
+
+  void _syncWeatherMask({bool refresh = true}) {
+    if (!mounted) return;
+    final centers = <LatLng>[];
+    final crosshair = _controller?.cameraPosition?.target ?? ref.read(mapCrosshairProvider);
+    if (crosshair != null) centers.add(crosshair);
+    final target = ref.read(mapTargetProvider).point;
+    if (target != null) centers.add(target);
+    for (final item in _landmarkIndex.items) {
+      if (!_onScreen.isVisible(item.filePath) || !_onScreen.isVisible(item.path)) continue;
+      final lat = item.latitude;
+      final lng = item.longitude;
+      if (lat != null && lng != null) centers.add(LatLng(lat, lng));
+    }
+    final zoom = _controller?.cameraPosition?.zoom ?? _cameraZoom;
+    final changed = _weatherMask.updateMask(centers, zoom);
+    if (refresh &&
+        changed &&
+        ref.read(mapLayersProvider).overlays.any((layer) => layer.sourceId.startsWith('weather-'))) {
+      unawaited(ref.read(mapLayersProvider.notifier).refreshWeatherOverlays());
+    }
+  }
 
   Future<void> _attachLayers(MapLibreMapController controller) async {
     final host = _layerHost = MapLibreLayerHost(controller);
@@ -609,11 +634,13 @@ class _MapScreenState extends ConsumerState<MapScreen> {
       return;
     }
     if (!mounted) return;
+    _syncWeatherMask(refresh: false);
     final manager = LayerManager(
       host: host,
       catalog: LayerCatalog(providers),
       google: ref.read(googleTilesServiceProvider),
       yandex: ref.read(yandexTilesServiceProvider),
+      weatherMask: _weatherMask,
       fetchText: ref.read(styleCacheProvider).fetch,
     );
     final result = await ref.read(mapLayersProvider.notifier).attach(manager);
@@ -997,6 +1024,7 @@ class _MapScreenState extends ConsumerState<MapScreen> {
   /// Keep the native line and projected label in sync with the current target.
   Future<void> _syncTarget() async {
     if (!mounted) return;
+    _syncWeatherMask();
     final target = ref.read(mapTargetProvider).point;
     final settings = _settings.value;
     try {
@@ -1117,6 +1145,7 @@ class _MapScreenState extends ConsumerState<MapScreen> {
     });
     ref.read(mapCrosshairProvider.notifier).set(position.target);
     _requestCoordinateGrid();
+    _syncWeatherMask();
     unawaited(_updateOrthophotos());
     if (_savedCameraLoaded && shouldPersistCamera(position, cameraRestored: _hasCenteredCamera)) {
       final restoredZoom = _zoomWithoutTemporaryDetail(position.zoom);
@@ -1360,6 +1389,7 @@ class _MapScreenState extends ConsumerState<MapScreen> {
         labels: labels,
         devicePixelRatio: View.of(context).devicePixelRatio,
       );
+      _syncWeatherMask();
     } catch (_) {
       _landmarksDirty = true;
       rethrow;

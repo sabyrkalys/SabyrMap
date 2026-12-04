@@ -271,6 +271,8 @@ class MapStateNotifier extends Notifier<MapState> {
   /// are shown («Принудительное обновление»).
   Future<void> refreshTiles() async => _manager?.refreshTiles();
 
+  Future<void> refreshWeatherOverlays() async => _manager?.refreshWeatherOverlays();
+
   /// Shows or hides the chosen map on the map only, without storing it (the
   /// compare mode puts the stored visibility back on exit).
   Future<void> previewMapVisible(bool visible) async => _manager?.setMapVisible(visible);

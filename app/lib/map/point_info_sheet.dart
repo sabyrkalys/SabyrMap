@@ -6,7 +6,6 @@ import 'package:maplibre_gl/maplibre_gl.dart';
 import '../app_icons.dart';
 import '../geo/sun_times.dart';
 import '../geo/wmm.dart';
-import '../home/home_nav_scope.dart';
 import '../menu/menu_widgets.dart';
 import '../theme/app_text_styles.dart';
 import '../widgets/app_icon.dart';
@@ -46,10 +45,12 @@ Future<void> showPointInfoSheet(
   int? coordinatePrecision,
   Future<WeatherInfo?> Function(double lat, double lng)? fetchWeather,
 }) {
-  // Немодальная шторка над картой: меню над ней, карта под ней живая.
-  return HomeNavScope.showSheet(
-    context,
-    (_) => PointInfoSheet(
+  return showModalBottomSheet<void>(
+    context: context,
+    isScrollControlled: true,
+    backgroundColor: Colors.transparent,
+    barrierColor: Colors.black12,
+    builder: (_) => PointInfoSheet(
       point: point,
       sk42: sk42,
       coordinateSystem: coordinateSystem,

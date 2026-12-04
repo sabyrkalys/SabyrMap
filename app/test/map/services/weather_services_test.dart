@@ -1,10 +1,14 @@
 import 'dart:convert';
+import 'dart:typed_data';
+import 'dart:ui' as ui;
 
 import 'package:app/map/services/open_meteo_service.dart';
 import 'package:app/map/services/rainviewer_service.dart';
+import 'package:app/map/services/weather_tile_mask_proxy.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
+import 'package:maplibre_gl/maplibre_gl.dart';
 
 void main() {
   test('RainViewerService resolves latest radar template and caches within TTL', () async {
@@ -79,5 +83,50 @@ void main() {
     expect(info.pressureMmHg, 760);
     expect(info.windSpeedMs, 4.2);
     expect(info.windDirectionLabel, 'Ю');
+  });
+
+  test('WeatherTileMaskProxy serves masked PNG only near mask centers', () async {
+    TestWidgetsFlutterBinding.ensureInitialized();
+    // Build a solid red 256x256 PNG as fake upstream tile.
+    final recorder = ui.PictureRecorder();
+    final canvas = ui.Canvas(recorder, const ui.Rect.fromLTWH(0, 0, 256, 256));
+    canvas.drawRect(const ui.Rect.fromLTWH(0, 0, 256, 256), ui.Paint()..color = const ui.Color(0xFFFF0000));
+    final img = await recorder.endRecording().toImage(256, 256);
+    final redPng = (await img.toByteData(format: ui.ImageByteFormat.png))!.buffer.asUint8List();
+    img.dispose();
+
+    var upstreamCalls = 0;
+    final proxy = WeatherTileMaskProxy(
+      httpClient: MockClient((_) async {
+        upstreamCalls++;
+        return http.Response.bytes(redPng, 200);
+      }),
+    );
+    addTearDown(proxy.dispose);
+
+    // Center at (0, 0) -> at z=1, tile (1, 0) is [0..180, 0..85] so (0, 0) is at bottom-left (0, 256).
+    // Tile (0, 1) is [-180..0, -85..0] -> touches (0, 0) at top-right (256, 0).
+    // At z=4, tile (0, 0) is far away in the Pacific/Alaska and has no centers.
+    expect(proxy.updateMask([const LatLng(0, 0)], 4), isTrue);
+    expect(proxy.updateMask([const LatLng(0, 0)], 4), isFalse);
+
+    final template = await proxy.proxiedTileUrl('weather-radar', 'https://example.com/{z}/{x}/{y}.png');
+    expect(template, contains('127.0.0.1'));
+    final farBytes = await proxy.renderTile('weather-radar', 4, 0, 0);
+    expect(farBytes, isNotNull);
+    expect(upstreamCalls, 0);
+
+    // Tile at z=4, x=8, y=8 has top-left at (0, 0).
+    final nearBytes = await proxy.renderTile('weather-radar', 4, 8, 8);
+    expect(nearBytes, isNotNull);
+    expect(upstreamCalls, 1);
+
+    final codec = await ui.instantiateImageCodec(nearBytes!);
+    final decoded = (await codec.getNextFrame()).image;
+    final pixels = (await decoded.toByteData(format: ui.ImageByteFormat.rawRgba))!;
+    decoded.dispose();
+    // Top-left pixel (0, 0) is at the center -> opaque red; bottom-right (255, 255) is outside radius -> transparent.
+    expect(pixels.getUint8(3), greaterThan(200));
+    expect(pixels.getUint8((255 * 256 + 255) * 4 + 3), 0);
   });
 }
