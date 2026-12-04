@@ -1,12 +1,13 @@
 import 'dart:async';
 import 'dart:collection';
 import 'dart:io';
+import 'dart:isolate';
 import 'dart:math' as math;
 import 'dart:typed_data';
-import 'dart:ui' as ui;
 
 import 'package:flutter/painting.dart';
 import 'package:http/http.dart' as http;
+import 'package:image/image.dart' as img;
 import 'package:maplibre_gl/maplibre_gl.dart';
 
 /// Local loopback HTTP proxy that clips weather raster tiles to circular areas
@@ -31,6 +32,7 @@ class WeatherTileMaskProxy {
   Future<void>? _starting;
   final Map<String, String> _upstreamTemplates = {};
   final LinkedHashMap<String, Uint8List> _upstreamCache = LinkedHashMap();
+  final Map<String, Future<Uint8List?>> _inFlight = {};
 
   List<LatLng> _centers = const [];
   double _cameraZoom = 10.0;
@@ -59,9 +61,9 @@ class WeatherTileMaskProxy {
   /// mask changed enough that weather overlays should refresh.
   bool updateMask(List<LatLng> centers, double cameraZoom) {
     final quantizedZoom = cameraZoom.roundToDouble();
-    final moveThresholdDeg = 0.02 * math.pow(2.0, (10.0 - quantizedZoom).clamp(0.0, 10.0));
+    final moveThresholdDeg = 0.08 * math.pow(2.0, (10.0 - quantizedZoom).clamp(0.0, 10.0));
     if (_sameCenters(_centers, centers, toleranceDeg: moveThresholdDeg) &&
-        (_cameraZoom - quantizedZoom).abs() < 1.5) {
+        (_cameraZoom - quantizedZoom).abs() < 2.0) {
       return false;
     }
     _centers = List.unmodifiable(centers);
@@ -107,7 +109,11 @@ class WeatherTileMaskProxy {
     if (circles.isEmpty) return _emptyTilePng();
     final upstreamBytes = await _fetchUpstreamTile(sourceId, template, z, x, y);
     if (upstreamBytes == null) return _emptyTilePng();
-    return _maskTilePng(upstreamBytes, circles);
+    final rawCircles = [
+      for (final rect in circles) (rect.center.dx, rect.center.dy, rect.width / 2),
+    ];
+    final masked = await Isolate.run(() => _maskTileInIsolate(upstreamBytes, rawCircles));
+    return masked ?? _emptyTilePng();
   }
 
   Future<void> _handleRequest(HttpRequest request) async {
@@ -123,8 +129,7 @@ class WeatherTileMaskProxy {
       final x = int.tryParse(segments[3]);
       final yRaw = segments[4].endsWith('.png') ? segments[4].substring(0, segments[4].length - 4) : segments[4];
       final y = int.tryParse(yRaw);
-      final template = _upstreamTemplates[sourceId];
-      if (z == null || x == null || y == null || template == null) {
+      if (z == null || x == null || y == null) {
         request.response.statusCode = HttpStatus.notFound;
         await request.response.close();
         return;
@@ -150,64 +155,66 @@ class WeatherTileMaskProxy {
     }
   }
 
-  Future<Uint8List?> _fetchUpstreamTile(String sourceId, String template, int z, int x, int y) async {
+  Future<Uint8List?> _fetchUpstreamTile(String sourceId, String template, int z, int x, int y) {
     final cacheKey = '$sourceId|$template|$z/$x/$y';
     final cached = _upstreamCache.remove(cacheKey);
     if (cached != null) {
       _upstreamCache[cacheKey] = cached;
-      return cached;
+      return Future.value(cached);
     }
 
-    final url = template.replaceAll('{z}', '$z').replaceAll('{x}', '$x').replaceAll('{y}', '$y');
-    try {
-      final response = await _http.get(Uri.parse(url)).timeout(const Duration(seconds: 10));
-      if (response.statusCode != 200 || response.bodyBytes.isEmpty) return null;
-      final bytes = response.bodyBytes;
-      _upstreamCache[cacheKey] = bytes;
-      while (_upstreamCache.length > _maxCachedTiles) {
-        _upstreamCache.remove(_upstreamCache.keys.first);
+    return _inFlight[cacheKey] ??= () async {
+      final url = template.replaceAll('{z}', '$z').replaceAll('{x}', '$x').replaceAll('{y}', '$y');
+      try {
+        final response = await _http.get(Uri.parse(url)).timeout(const Duration(seconds: 10));
+        if (response.statusCode != 200 || response.bodyBytes.isEmpty) return null;
+        final bytes = response.bodyBytes;
+        _upstreamCache[cacheKey] = bytes;
+        while (_upstreamCache.length > _maxCachedTiles) {
+          _upstreamCache.remove(_upstreamCache.keys.first);
+        }
+        return bytes;
+      } catch (_) {
+        return null;
+      } finally {
+        _inFlight.remove(cacheKey);
       }
-      return bytes;
-    } catch (_) {
-      return null;
-    }
+    }();
   }
 
-  Future<Uint8List> _emptyTilePng() async {
-    final cached = _transparentTilePng;
-    if (cached != null) return cached;
-    final recorder = ui.PictureRecorder();
-    ui.Canvas(recorder, Rect.fromLTWH(0, 0, tileSize.toDouble(), tileSize.toDouble()));
-    final image = await recorder.endRecording().toImage(tileSize, tileSize);
-    final data = await image.toByteData(format: ui.ImageByteFormat.png);
-    image.dispose();
-    final bytes = data!.buffer.asUint8List();
-    _transparentTilePng = bytes;
-    return bytes;
-  }
-
-  Future<Uint8List> _maskTilePng(Uint8List upstreamBytes, List<Rect> circles) async {
-    final codec = await ui.instantiateImageCodec(upstreamBytes);
-    final frame = await codec.getNextFrame();
-    final srcImage = frame.image;
-    final recorder = ui.PictureRecorder();
-    final canvas = ui.Canvas(recorder, Rect.fromLTWH(0, 0, tileSize.toDouble(), tileSize.toDouble()));
-    final clipPath = ui.Path();
-    for (final rect in circles) {
-      clipPath.addOval(rect);
-    }
-    canvas.clipPath(clipPath);
-    canvas.drawImageRect(
-      srcImage,
-      Rect.fromLTWH(0, 0, srcImage.width.toDouble(), srcImage.height.toDouble()),
-      Rect.fromLTWH(0, 0, tileSize.toDouble(), tileSize.toDouble()),
-      ui.Paint()..filterQuality = ui.FilterQuality.medium,
+  Uint8List _emptyTilePng() {
+    return _transparentTilePng ??= img.encodePng(
+      img.Image(width: tileSize, height: tileSize, numChannels: 4),
+      level: 1,
     );
-    srcImage.dispose();
-    final masked = await recorder.endRecording().toImage(tileSize, tileSize);
-    final data = await masked.toByteData(format: ui.ImageByteFormat.png);
-    masked.dispose();
-    return data!.buffer.asUint8List();
+  }
+
+  static Uint8List? _maskTileInIsolate(Uint8List upstreamBytes, List<(double, double, double)> circles) {
+    final decoded = img.decodeImage(upstreamBytes);
+    if (decoded == null) return null;
+    final src = (decoded.width == tileSize && decoded.height == tileSize)
+        ? decoded
+        : img.copyResize(decoded, width: tileSize, height: tileSize);
+    final out = img.Image(width: tileSize, height: tileSize, numChannels: 4);
+
+    for (var y = 0; y < tileSize; y++) {
+      for (var x = 0; x < tileSize; x++) {
+        var inside = false;
+        for (final (cx, cy, r) in circles) {
+          final dx = x + 0.5 - cx;
+          final dy = y + 0.5 - cy;
+          if (dx * dx + dy * dy <= r * r) {
+            inside = true;
+            break;
+          }
+        }
+        if (inside) {
+          final pixel = src.getPixel(x, y);
+          out.setPixelRgba(x, y, pixel.r, pixel.g, pixel.b, pixel.a);
+        }
+      }
+    }
+    return img.encodePng(out, level: 1);
   }
 
   static bool _sameCenters(List<LatLng> a, List<LatLng> b, {double toleranceDeg = 1e-5}) {
