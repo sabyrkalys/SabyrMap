@@ -35,6 +35,7 @@ abstract class MapLayerHost {
     required double opacity,
     RasterColor color = RasterColor.none,
     String? belowLayerId,
+    double? fadeDuration,
   });
 
   Future<void> removeLayer(String layerId);
@@ -43,7 +44,12 @@ abstract class MapLayerHost {
 
   /// Sets a raster layer's opacity together with its [color]: MapLibre
   /// resets every paint property not given, so both always go together.
-  Future<void> setRasterOpacity(String layerId, double opacity, {RasterColor color = RasterColor.none});
+  Future<void> setRasterOpacity(
+    String layerId,
+    double opacity, {
+    RasterColor color = RasterColor.none,
+    double? fadeDuration,
+  });
 
   /// A source given as style JSON (a vector overlay's tiles).
   Future<void> addStyleSource(String sourceId, Map<String, dynamic> source);
@@ -261,6 +267,7 @@ class LayerManager {
         layerIdOf(layer.sourceId),
         opacity: layer.visible ? layer.opacity : 0.0,
         color: _colorOf(layer.sourceId),
+        fadeDuration: _fadeDurationOf(layer.sourceId),
         belowLayerId: below,
       );
       return;
@@ -295,6 +302,14 @@ class LayerManager {
 
   MapSource? _base;
   final List<ActiveLayer> _overlays = [];
+
+  /// The tiles URL the map holds for an overlay's source, by source id.
+  ///
+  /// MapLibre cannot point a source at new tiles: a new URL means taking the
+  /// source and its layer down and building them again, and that part of the
+  /// map stays empty until the new tiles arrive. A refresh that would hand the
+  /// map the same URL therefore leaves the source alone.
+  final Map<String, String> _tileUrlsOnMap = {};
 
   /// Orthophotos shown over the map: each file is one territory, so they
   /// don't cover each other and aren't counted against [maxRasterOverlays].
@@ -456,38 +471,98 @@ class LayerManager {
   /// Fetches the map's saved tiles again from their servers as they are shown.
   Future<void> refreshTiles() => _serial(() => _host.invalidateTileCache());
 
+  /// A refresh in progress, if any. The camera, the target and the landmarks
+  /// all ask for one, and bursts are common.
+  Future<void>? _weatherRefresh;
+  bool _weatherRefreshAgain = false;
+
+  /// Weather tiles fade in with no cross-fade: a refresh redraws the same
+  /// spot, so a fade reads as a blink. Other rasters keep MapLibre's default.
+  static const double weatherFadeDuration = 0;
+
+  static double? _fadeDurationOf(String sourceId) => sourceId.startsWith('weather-') ? weatherFadeDuration : null;
+
   /// Re-applies active weather overlays so they pick up updated mask centers.
-  Future<void> refreshWeatherOverlays() => _serial(() async {
-        for (final layer in List.of(_overlays)) {
-          if (!layer.sourceId.startsWith('weather-')) continue;
-          final source = _catalog.source(layer.sourceId);
-          if (source == null || source.format != TileFormat.raster) continue;
-          final above = _overlays.where((l) => l.zIndex > layer.zIndex).toList();
-          final below = above.isEmpty ? _ceilingAt(_overlays.length) : _bottomLayerOf(above.first.sourceId);
-          try {
-            final tileUrl = await _styles.tileUrl(source);
-            try {
-              await _host.removeLayer(layerIdOf(source.id));
-              await _host.removeSource(source.id);
-            } catch (_) {}
-            await _host.addRasterSource(
-              source.id,
-              tileUrl: tileUrl,
-              tileSize: source.tileSize,
-              attribution: source.attribution,
-              minZoom: source.minZoom,
-              maxZoom: source.maxZoom,
-            );
-            await _host.addRasterLayer(
-              source.id,
-              layerIdOf(source.id),
-              opacity: layer.visible ? layer.opacity : 0.0,
-              color: _colorOf(source.id),
-              belowLayerId: below,
-            );
-          } catch (_) {}
-        }
-      });
+  ///
+  /// MapLibre cannot point a source at new tiles, so a changed mask costs a
+  /// teardown and a rebuild: the layer is gone until its new tiles are drawn.
+  /// Hence two guards here — requests that arrive during a pass are folded
+  /// into one follow-up pass for the newest mask, and a pass that would hand
+  /// the map the same tiles URL as before only re-applies the paint.
+  Future<void> refreshWeatherOverlays() {
+    final running = _weatherRefresh;
+    if (running != null) {
+      _weatherRefreshAgain = true;
+      return running;
+    }
+    return _weatherRefresh = _serial(() async {
+      try {
+        do {
+          _weatherRefreshAgain = false;
+          await _reapplyWeatherOverlays();
+        } while (_weatherRefreshAgain);
+      } finally {
+        _weatherRefresh = null;
+      }
+    });
+  }
+
+  Future<void> _reapplyWeatherOverlays() async {
+    for (final layer in List.of(_overlays)) {
+      if (!layer.sourceId.startsWith('weather-')) continue;
+      final source = _catalog.source(layer.sourceId);
+      if (source == null || source.format != TileFormat.raster) continue;
+      final layerId = layerIdOf(source.id);
+      final String tileUrl;
+      try {
+        tileUrl = await _styles.tileUrl(source);
+      } catch (_) {
+        continue; // A layer already on the map stays as it is.
+      }
+      if (_tileUrlsOnMap[source.id] == tileUrl) {
+        try {
+          await _host.setRasterOpacity(
+            layerId,
+            layer.visible ? layer.opacity : 0.0,
+            color: _colorOf(source.id),
+            fadeDuration: _fadeDurationOf(source.id),
+          );
+        } catch (_) {}
+        continue;
+      }
+      final above = _overlays.where((l) => l.zIndex > layer.zIndex).toList();
+      final below = above.isEmpty ? _ceilingAt(_overlays.length) : _bottomLayerOf(above.first.sourceId);
+      try {
+        await _host.removeLayer(layerId);
+        await _host.removeSource(source.id);
+      } catch (_) {}
+      try {
+        await _host.addRasterSource(
+          source.id,
+          tileUrl: tileUrl,
+          tileSize: source.tileSize,
+          attribution: source.attribution,
+          minZoom: source.minZoom,
+          maxZoom: source.maxZoom,
+        );
+        await _host.addRasterLayer(
+          source.id,
+          layerId,
+          opacity: layer.visible ? layer.opacity : 0.0,
+          color: _colorOf(source.id),
+          belowLayerId: below,
+          fadeDuration: _fadeDurationOf(source.id),
+        );
+        _tileUrlsOnMap[source.id] = tileUrl;
+      } catch (_) {
+        // Half built: forget the URL, so the next pass starts from scratch.
+        _tileUrlsOnMap.remove(source.id);
+        try {
+          await _host.removeSource(source.id);
+        } catch (_) {}
+      }
+    }
+  }
 
   /// Shows or hides the chosen map: its style layers, except the background.
   /// Overlays, orthophotos and the world map stay. Kept across base changes.
@@ -688,6 +763,7 @@ class LayerManager {
         if (!_mapVisible) await _applyMapVisible();
         if (_mapOpacity != 1 || !_mapColor.isIdentity) await _applyMapPaint();
         _overlays.clear();
+        _tileUrlsOnMap.clear();
         _vectors.clear();
         _orthophotos.clear();
         if (_catalog.isIsolated(source.id)) {
@@ -729,6 +805,7 @@ class LayerManager {
         }
         _overlays.removeAt(index);
         _colors.remove(sourceId);
+        _tileUrlsOnMap.remove(sourceId);
         _vectors.remove(sourceId);
         if (index < _overlaysUnderMap) _overlaysUnderMap--;
         if (_orthophotosUnder != null && index < _orthophotosUnder!) _orthophotosUnder = _orthophotosUnder! - 1;
@@ -745,7 +822,12 @@ class LayerManager {
             await _host.setStyleLayerProperties(VectorOverlay.withOpacity(json, clamped));
           }
         } else if (layer.visible) {
-          await _host.setRasterOpacity(layerIdOf(sourceId), clamped, color: _colorOf(sourceId));
+          await _host.setRasterOpacity(
+            layerIdOf(sourceId),
+            clamped,
+            color: _colorOf(sourceId),
+            fadeDuration: _fadeDurationOf(sourceId),
+          );
         }
       });
 
@@ -885,14 +967,16 @@ class LayerManager {
       if (source.image != null || source.tms) {
         await _host.addStyleSource(source.id, await _styles.rasterSource(source));
       } else {
+        final tileUrl = await _styles.tileUrl(source);
         await _host.addRasterSource(
           source.id,
-          tileUrl: await _styles.tileUrl(source),
+          tileUrl: tileUrl,
           tileSize: source.tileSize,
           attribution: source.attribution,
           minZoom: source.minZoom,
           maxZoom: source.maxZoom,
         );
+        _tileUrlsOnMap[source.id] = tileUrl;
       }
       try {
         await _host.addRasterLayer(
@@ -901,8 +985,10 @@ class LayerManager {
           opacity: visible ? clamped : 0.0,
           color: _colorOf(source.id),
           belowLayerId: below,
+          fadeDuration: _fadeDurationOf(source.id),
         );
       } catch (_) {
+        _tileUrlsOnMap.remove(source.id);
         await _host.removeSource(source.id);
         rethrow;
       }

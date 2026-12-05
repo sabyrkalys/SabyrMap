@@ -8,6 +8,8 @@ import 'package:app/map/services/hybrid_road_style.dart';
 import 'dart:convert' as convert;
 
 import 'package:app/map/services/layer_manager.dart';
+import 'package:app/map/services/weather_tile_mask_proxy.dart';
+import 'package:maplibre_gl/maplibre_gl.dart' show LatLng;
 import 'package:app/map/services/yandex_tiles_service.dart';
 import 'package:flutter_test/flutter_test.dart';
 
@@ -22,6 +24,7 @@ class FakeHost implements MapLayerHost {
   final layers = <String>[]; // bottom → top, overlay layers only
   final opacities = <String, double>{};
   final colors = <String, RasterColor>{};
+  final fades = <String, double?>{};
   String? style;
   Completer<void>? styleGate;
 
@@ -38,10 +41,18 @@ class FakeHost implements MapLayerHost {
     await styleGate?.future;
   }
 
+  /// Blocks [addRasterSource] once set: lets a test hold a refresh mid-pass.
+  Completer<void>? sourceGate;
+
+  /// Completes as soon as [addRasterSource] is entered.
+  Completer<void>? sourceEntered;
+
   @override
   Future<void> addRasterSource(String sourceId,
       {required String tileUrl, required int tileSize, String? attribution, required int minZoom, required int maxZoom}) async {
     calls.add('addSource $sourceId');
+    if (sourceEntered?.isCompleted == false) sourceEntered!.complete();
+    await sourceGate?.future;
     sources[sourceId] = tileUrl;
   }
 
@@ -52,7 +63,9 @@ class FakeHost implements MapLayerHost {
     required double opacity,
     RasterColor color = RasterColor.none,
     String? belowLayerId,
+    double? fadeDuration,
   }) async {
+    fades[layerId] = fadeDuration;
     colors[layerId] = color;
     calls.add('addLayer $layerId below ${belowLayerId ?? 'top'}');
     final index = belowLayerId == null ? -1 : layers.indexOf(belowLayerId);
@@ -77,10 +90,16 @@ class FakeHost implements MapLayerHost {
   }
 
   @override
-  Future<void> setRasterOpacity(String layerId, double opacity, {RasterColor color = RasterColor.none}) async {
+  Future<void> setRasterOpacity(
+    String layerId,
+    double opacity, {
+    RasterColor color = RasterColor.none,
+    double? fadeDuration,
+  }) async {
     calls.add('opacity $layerId $opacity');
     colors[layerId] = color;
     opacities[layerId] = opacity;
+    fades[layerId] = fadeDuration;
   }
 
   final linePaints = <String, LinePaint>{};
@@ -183,22 +202,33 @@ void main() {
     storageMode: StorageMode.onlineCache,
     styleUrl: 'https://x',
   );
-
+  const weatherRadar = MapSource(
+    id: 'weather-radar',
+    name: 'Radar',
+    format: TileFormat.raster,
+    storageMode: StorageMode.onlineOnly,
+    tileUrlTemplate: 'https://weather.test/radar/{z}/{x}/{y}.png',
+    maxZoom: 7,
+    canBeOverlay: true,
+    defaultOpacity: 0.8,
+  );
   final catalogAll = LayerCatalog([
     MapProvider(id: 'osm', name: 'OSM', sources: const [liberty, osm, vectorOverlay]),
     const MapProvider(id: 'google', name: 'Google', isolated: true, sources: [googleSat]),
     MapProvider(id: 'yandex', name: 'Яндекс', sources: [ySat, yHybrid, yMap]),
+    MapProvider(id: 'weather', name: 'Weather', sources: const [weatherRadar]),
   ]);
 
   late FakeHost host;
   late int yandexStatus;
   late String googleKey;
 
-  LayerManager manager({int maxRasterOverlays = 3, LayerCatalog? catalog}) {
+  LayerManager manager({int maxRasterOverlays = 3, LayerCatalog? catalog, WeatherTileMaskProxy? weatherMask}) {
     host = FakeHost();
     return LayerManager(
       host: host,
       catalog: catalog ?? catalogAll,
+      weatherMask: weatherMask,
       maxRasterOverlays: maxRasterOverlays,
       yandex: YandexTilesService(
         apiKey: 'YK',
@@ -888,6 +918,80 @@ void main() {
         'type': 'background',
         'paint': {'background-color': '#e5e3df'},
       });
+    });
+  });
+
+  group('weather overlays', () {
+    test('a mask that did not move leaves the source on the map', () async {
+      final m = manager();
+      await m.addOverlay(weatherRadar);
+      host.calls.clear();
+
+      await m.refreshWeatherOverlays();
+
+      expect(host.calls, contains('opacity weather-radar-layer 0.8'));
+      expect(host.calls.where((c) => c.startsWith('addSource')), isEmpty);
+      expect(host.calls.where((c) => c.startsWith('removeSource')), isEmpty);
+      expect(host.calls.where((c) => c.startsWith('addLayer')), isEmpty);
+    });
+
+    test('a moved mask rebuilds the source, with no cross-fade on it', () async {
+      final proxy = WeatherTileMaskProxy();
+      addTearDown(proxy.dispose);
+      final m = manager(weatherMask: proxy);
+      await m.addOverlay(weatherRadar);
+      expect(proxy.updateMask(const [LatLng(55.75, 37.61)], 12), isTrue);
+      host.calls.clear();
+
+      await m.refreshWeatherOverlays();
+
+      expect(host.calls, contains('removeLayer weather-radar-layer'));
+      expect(host.calls, contains('removeSource weather-radar'));
+      expect(host.calls, contains('addSource weather-radar'));
+      expect(host.calls, contains('addLayer weather-radar-layer below lines_0'));
+      expect(host.sources['weather-radar'], contains('rev=1'));
+      expect(host.fades['weather-radar-layer'], 0);
+    });
+
+    test('a burst of requests runs one rebuild, not one per request', () async {
+      final proxy = WeatherTileMaskProxy();
+      addTearDown(proxy.dispose);
+      final m = manager(weatherMask: proxy);
+      await m.addOverlay(weatherRadar);
+      expect(proxy.updateMask(const [LatLng(55.75, 37.61)], 12), isTrue);
+      host.calls.clear();
+
+      await Future.wait([
+        m.refreshWeatherOverlays(),
+        m.refreshWeatherOverlays(),
+        m.refreshWeatherOverlays(),
+      ]);
+
+      expect(host.calls.where((c) => c == 'addSource weather-radar').length, 1);
+      expect(host.calls.where((c) => c == 'removeSource weather-radar').length, 1);
+      expect(host.layers, contains('weather-radar-layer'));
+    });
+
+    test('a request that lands mid-pass gets one more pass with the newest mask', () async {
+      final proxy = WeatherTileMaskProxy();
+      addTearDown(proxy.dispose);
+      final m = manager(weatherMask: proxy);
+      await m.addOverlay(weatherRadar);
+      expect(proxy.updateMask(const [LatLng(55.75, 37.61)], 12), isTrue);
+      host.calls.clear();
+
+      host.sourceEntered = Completer<void>();
+      host.sourceGate = Completer<void>();
+      final first = m.refreshWeatherOverlays();
+      await host.sourceEntered!.future;
+      expect(proxy.updateMask(const [LatLng(59.94, 30.31)], 12), isTrue);
+      final second = m.refreshWeatherOverlays();
+      host.sourceGate!.complete();
+      await Future.wait([first, second]);
+
+      expect(host.calls.where((c) => c == 'addSource weather-radar').length, 2);
+      expect(host.sources['weather-radar'], contains('rev=2'));
+      expect(host.fades['weather-radar-layer'], 0);
     });
   });
 }

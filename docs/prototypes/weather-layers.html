@@ -1,0 +1,385 @@
+<!doctype html>
+<html lang="ru" data-theme="light">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>SabyrMap · Погодные слои — прототип</title>
+<link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css">
+<style>
+  :root{
+    --ink:#2E2C27; --ink-soft:#6B6A63; --ink-grey:#9A998F;
+    --surface:rgba(252,252,251,.95); --surface-solid:#FCFCFB; --line:#E4E3DC;
+    --accent:#3F6B52; --accent-ink:#F4F2EC; --warn:#C6613F;
+    --shadow:0 2px 10px rgba(30,32,28,.13), 0 1px 2px rgba(30,32,28,.08);
+  }
+  html[data-theme="dark"]{
+    --ink:#EDEBE5; --ink-soft:#A8A79E; --ink-grey:#7C7B73;
+    --surface:rgba(28,31,29,.95); --surface-solid:#1C1F1D; --line:#3A3F3B;
+    --accent:#5C8F72; --accent-ink:#10130F;
+    --shadow:0 2px 12px rgba(0,0,0,.45), 0 1px 2px rgba(0,0,0,.3);
+  }
+  *{box-sizing:border-box}
+  html,body{height:100%;margin:0;font-family:Roboto,-apple-system,"Segoe UI",sans-serif;color:var(--ink)}
+  body{background:#e9e7e1}
+  #map{position:fixed;inset:0;background:#e9e7e1}
+  .leaflet-tile-pane img{filter:saturate(.55) brightness(1.02) contrast(.97)}
+  html[data-theme="dark"] .leaflet-tile-pane img{filter:saturate(.5) brightness(.6) contrast(1.08)}
+  .leaflet-control-attribution{background:var(--surface)!important;color:var(--ink-grey)!important;font:10px/1.5 Roboto,sans-serif;border-radius:6px;padding:2px 6px}
+  .leaflet-control-attribution a{color:var(--ink-grey)!important}
+
+  /* ── верхняя панель ─────────────────────────────────────────── */
+  .panel{position:fixed;left:16px;top:16px;z-index:1000;width:min(580px,calc(100vw - 32px));
+    background:var(--surface);backdrop-filter:blur(12px);-webkit-backdrop-filter:blur(12px);
+    border:1px solid var(--line);border-radius:10px;box-shadow:var(--shadow);padding:9px 11px;
+    display:flex;flex-direction:column;gap:8px}
+  .panel-head{display:flex;align-items:center;gap:8px;min-width:0}
+  .panel-title{font:500 11px/1 Roboto;letter-spacing:.09em;text-transform:uppercase;color:var(--ink-soft);white-space:nowrap}
+  .seg{margin-left:auto;display:flex;background:rgba(0,0,0,.045);border-radius:8px;padding:2px;gap:2px}
+  html[data-theme="dark"] .seg{background:rgba(255,255,255,.07)}
+  .seg button{border:0;background:transparent;color:var(--ink-soft);font:500 12px/1 Roboto;padding:7px 10px;border-radius:6px;cursor:pointer;white-space:nowrap}
+  .seg button.on{background:var(--surface-solid);color:var(--ink);box-shadow:0 1px 2px rgba(0,0,0,.14)}
+  .icon-btn{width:30px;height:30px;border:1px solid var(--line);border-radius:8px;background:transparent;color:var(--ink-soft);cursor:pointer;display:grid;place-items:center;flex:0 0 auto}
+  .icon-btn:hover{color:var(--ink)}
+  .icon-btn svg{width:16px;height:16px}
+  .layers{display:flex;gap:6px;overflow-x:auto;scrollbar-width:none;margin:0 -2px;padding:1px 2px}
+  .layers::-webkit-scrollbar{display:none}
+  .layer{border:1px solid var(--line);background:transparent;color:var(--ink-soft);border-radius:8px;
+    padding:6px 9px;display:flex;align-items:center;gap:6px;font:500 12px/1 Roboto;cursor:pointer;white-space:nowrap;min-height:32px}
+  .layer svg{width:14px;height:14px;flex:0 0 auto}
+  .layer.on{background:var(--accent);border-color:var(--accent);color:var(--accent-ink)}
+  .panel-note{font:400 11px/1.35 Roboto;color:var(--ink-grey);margin:0}
+  .panel-foot{display:flex;align-items:center;gap:10px}
+  .toggle{display:flex;align-items:center;gap:6px;font:400 11px/1 Roboto;color:var(--ink-soft);cursor:pointer;user-select:none}
+  .toggle input{accent-color:var(--accent);width:14px;height:14px;margin:0}
+
+  /* ── легенда ─────────────────────────────────────────────────── */
+  .legend{position:fixed;left:16px;bottom:24px;z-index:1000;width:206px;background:var(--surface);
+    backdrop-filter:blur(12px);-webkit-backdrop-filter:blur(12px);border:1px solid var(--line);
+    border-radius:9px;box-shadow:var(--shadow);padding:9px 11px 8px;
+    transition:opacity .18s ease,transform .18s ease}
+  .legend.hidden{opacity:0;transform:translateY(8px);pointer-events:none}
+  .lg-head{display:flex;align-items:baseline;justify-content:space-between;gap:8px;margin-bottom:7px}
+  .lg-title{font:500 12px/1.2 Roboto;color:var(--ink)}
+  .lg-time{font:400 10px/1 Roboto;color:var(--ink-grey);font-variant-numeric:tabular-nums;white-space:nowrap}
+  .lg-bar{height:7px;border-radius:3px;box-shadow:inset 0 0 0 1px rgba(0,0,0,.1)}
+  .lg-ticks{display:flex;justify-content:space-between;margin-top:4px;font:400 10px/1 Roboto;color:var(--ink-soft);font-variant-numeric:tabular-nums}
+  .lg-src{margin-top:5px;font:400 10px/1.2 Roboto;color:var(--ink-grey)}
+
+  /* ── прицел и чип погоды ─────────────────────────────────────── */
+  .crosshair{position:fixed;left:50%;top:50%;width:34px;height:34px;transform:translate(-50%,-50%);z-index:900;pointer-events:none;transition:opacity .18s}
+  .chip{position:fixed;left:50%;top:calc(50% + 27px);transform:translateX(-50%);z-index:950;
+    display:flex;align-items:center;gap:7px;padding:6px 9px 6px 8px;border-radius:8px;
+    background:var(--surface);backdrop-filter:blur(10px);-webkit-backdrop-filter:blur(10px);
+    border:1px solid var(--line);box-shadow:var(--shadow);font:500 13px/1 Roboto;color:var(--ink);
+    white-space:nowrap;transition:opacity .18s ease,transform .18s ease}
+  .chip .ico{width:17px;height:17px;color:var(--ink-soft);flex:0 0 auto}
+  .chip .t{font-variant-numeric:tabular-nums;letter-spacing:-.01em}
+  .chip .m{font:400 11px/1 Roboto;color:var(--ink-soft);border-left:1px solid var(--line);padding-left:7px}
+  .chip.hidden{opacity:0;transform:translate(-50%,6px);pointer-events:none}
+  .crosshair.hidden{opacity:0}
+
+  /* ── метки с погодой ─────────────────────────────────────────── */
+  .wx-marker{background:none;border:0}
+  .wx-marker .dot{position:absolute;left:0;top:0;width:9px;height:9px;border-radius:50%;
+    background:var(--accent);box-shadow:0 0 0 2px rgba(252,252,251,.9);transform:translate(-50%,-50%)}
+  .wx-marker .mini{position:absolute;left:0;top:0;transform:translate(-50%,calc(-100% - 9px));
+    display:flex;align-items:center;gap:3px;padding:3px 5px;border-radius:6px;
+    background:var(--surface);backdrop-filter:blur(8px);border:1px solid var(--line);
+    box-shadow:0 1px 4px rgba(30,32,28,.18);font:500 10px/1 Roboto;color:var(--ink);white-space:nowrap}
+  .wx-marker .mini svg{width:11px;height:11px;color:var(--ink-soft)}
+  .wx-marker .name{position:absolute;left:0;top:0;transform:translate(-50%,7px);
+    font:400 10px/1 Roboto;color:var(--ink-soft);white-space:nowrap;
+    text-shadow:0 1px 2px rgba(252,252,251,.9),0 0 4px rgba(252,252,251,.8)}
+  html[data-theme="dark"] .wx-marker .name{text-shadow:0 1px 2px rgba(0,0,0,.9),0 0 4px rgba(0,0,0,.8)}
+
+  /* ── зум ─────────────────────────────────────────────────────── */
+  .zoom{position:fixed;right:16px;bottom:96px;z-index:1000;display:flex;flex-direction:column;gap:8px}
+  .zoom button{width:42px;height:42px;border-radius:8px;border:1px solid var(--line);background:var(--surface);
+    backdrop-filter:blur(10px);box-shadow:var(--shadow);color:var(--ink);cursor:pointer;display:grid;place-items:center}
+  .zoom button svg{width:18px;height:18px}
+
+  /* ── маска «как сейчас» ──────────────────────────────────────── */
+  .leaflet-weather-pane.masked{
+    -webkit-mask-image:
+      radial-gradient(circle 118px at 50% 50%, #000 97%, rgba(0,0,0,0) 100%),
+      radial-gradient(circle 118px at 63% 41%, #000 97%, rgba(0,0,0,0) 100%);
+    -webkit-mask-composite:source-over;
+    mask-image:
+      radial-gradient(circle 118px at 50% 50%, #000 97%, transparent 100%),
+      radial-gradient(circle 118px at 63% 41%, #000 97%, transparent 100%);
+    mask-composite:add;
+  }
+  @media (max-width:640px){
+    .panel{left:8px;right:8px;top:8px;width:auto;padding:8px}
+    .panel-title{display:none}
+    .legend{left:8px;bottom:12px;width:184px}
+    .zoom{bottom:88px;right:8px}
+  }
+</style>
+</head>
+<body>
+<div id="map"></div>
+
+<div class="panel">
+  <div class="panel-head">
+    <span class="panel-title">Погодные слои</span>
+    <div class="seg" role="tablist">
+      <button id="mode-now" role="tab">Сейчас</button>
+      <button id="mode-new" role="tab" class="on">Предложение</button>
+    </div>
+    <button class="icon-btn" id="theme" title="Светлая / тёмная тема" aria-label="Светлая или тёмная тема"></button>
+  </div>
+  <div class="layers" id="layers"></div>
+  <div class="panel-foot">
+    <label class="toggle"><input type="checkbox" id="bg" checked> Фон на карте</label>
+    <p class="panel-note" id="note">Слой на всю карту, легенда и числа в точке.</p>
+  </div>
+</div>
+
+<div class="chrome" id="crosshair">
+  <svg class="crosshair" viewBox="0 0 34 34" fill="none" aria-hidden="true">
+    <circle cx="17" cy="17" r="2.2" fill="#FCFCFB" stroke="#2E2C27" stroke-width="1.4"/>
+    <path d="M17 1v8M17 25v8M1 17h8M25 17h8" stroke="#2E2C27" stroke-width="1.4" stroke-linecap="round"/>
+    <path d="M17 1v8M17 25v8M1 17h8M25 17h8" stroke="#FCFCFB" stroke-width=".6" stroke-linecap="round" clip-path="inset(1px)"/>
+  </svg>
+</div>
+<div class="chip" id="chip">
+  <span class="ico" id="chip-ico"></span>
+  <span class="t" id="chip-temp">+3°</span>
+  <span class="m" id="chip-meta">2 м/с</span>
+</div>
+
+<div class="legend" id="legend">
+  <div class="lg-head"><span class="lg-title" id="lg-title">Осадки, мм/ч</span><span class="lg-time" id="lg-time">сейчас</span></div>
+  <div class="lg-bar" id="lg-bar"></div>
+  <div class="lg-ticks" id="lg-ticks"></div>
+  <div class="lg-src" id="lg-src">RainViewer</div>
+</div>
+
+<div class="zoom">
+  <button id="zin" title="Приблизить" aria-label="Приблизить">
+    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"><path d="M12 5v14M5 12h14"/></svg>
+  </button>
+  <button id="zout" title="Отдалить" aria-label="Отдалить">
+    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"><path d="M5 12h14"/></svg>
+  </button>
+</div>
+
+<script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
+<script>
+(function(){
+  "use strict";
+
+  /* ── иконки ─────────────────────────────────────────────────── */
+  const I = {
+    sun:'<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"><circle cx="12" cy="12" r="4.2"/><path d="M12 2.6v2.6M12 18.8v2.6M2.6 12h2.6M18.8 12h2.6M5.4 5.4l1.9 1.9M16.7 16.7l1.9 1.9M18.6 5.4l-1.9 1.9M7.3 16.7l-1.9 1.9"/></svg>',
+    cloud:'<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M7 18h10.2a3.3 3.3 0 0 0 .3-6.6A5.2 5.2 0 0 0 7.6 9.9 4.1 4.1 0 0 0 7 18Z"/></svg>',
+    cloudy:'<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><circle cx="8.4" cy="8.2" r="2.8"/><path d="M8.4 2.8v1.6M2.8 8.2h1.6M4.6 4.4l1.2 1.2M12.2 4.4l-1.2 1.2"/><path d="M9.6 19h8.2a2.9 2.9 0 0 0 .2-5.8 4.5 4.5 0 0 0-8.5-1.2A3.7 3.7 0 0 0 9.6 19Z"/></svg>',
+    rain:'<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M7 15h10a3.2 3.2 0 0 0 .3-6.4A5 5 0 0 0 7.5 7.4 4 4 0 0 0 7 15Z"/><path d="M8.4 18l-1 2.6M12 18l-1 2.6M15.6 18l-1 2.6"/></svg>',
+    wind:'<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"><path d="M3 8.6h9.4a2.8 2.8 0 1 0-2.6-3.8"/><path d="M3 12.6h13.2a2.8 2.8 0 1 1-2.6 3.8"/><path d="M3 16.6h5.4"/></svg>',
+    radar:'<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"><circle cx="12" cy="12" r="8.4" opacity=".45"/><circle cx="12" cy="12" r="4.4" opacity=".75"/><path d="M12 12 17.6 6"/><circle cx="12" cy="12" r="1.35" fill="currentColor" stroke="none"/></svg>',
+    temp:'<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"><path d="M10 13.6V5.2a2 2 0 1 1 4 0v8.4a4.2 4.2 0 1 1-4 0Z"/><path d="M12 17.4v-5"/></svg>',
+    drop:'<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round"><path d="M12 3.2s5.6 5.7 5.6 9.4a5.6 5.6 0 0 1-11.2 0C6.4 8.9 12 3.2 12 3.2Z"/></svg>',
+    fog:'<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"><path d="M3.4 9h13.2M7 12.4h13.6M4.2 15.8h12.4"/></svg>',
+    moon:'<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round"><path d="M20 14.4A8.4 8.4 0 0 1 9.6 4a8.6 8.6 0 1 0 10.4 10.4Z"/></svg>'
+  };
+
+  /* ── описание погодных слоёв ───────────────────────────────── */
+  const LAYERS = {
+    radar: {
+      label:'Радар', icon:'radar', unit:'мм/ч', source:'RainViewer', live:true,
+      bar:'linear-gradient(90deg,#a8e4f2 0%,#4bb8e8 18%,#0d6fa8 38%,#ffe000 62%,#ffaa00 80%,#e8562a 100%)',
+      ticks:['0','1','5','15','30'], opacity:.75
+    },
+    temp: {
+      label:'Температура', icon:'temp', unit:'°C', source:'Visual Crossing',
+      bar:'linear-gradient(90deg,#172978 0%,#1F7FB7 18%,#59BFC1 34%,#A2DAB8 48%,#FFEBA2 66%,#FEBD6E 82%,#EC5B3B 100%)',
+      ticks:['−20','0','+15','+30'], opacity:.55,
+      url:'https://maps.visualcrossing.com/VisualCrossingWebServices/rest/api/v1/map/tile/temp/{z}/{x}/{y}.png?time=latest&unitGroup=metric', maxZoom:12
+    },
+    wind: {
+      label:'Ветер', icon:'wind', unit:'м/с', source:'Visual Crossing',
+      bar:'linear-gradient(90deg,#e7f5fa 0%,#b7dfee 28%,#6fbbdb 58%,#2e86b8 82%,#1b4e7a 100%)',
+      ticks:['0','5','15','25'], opacity:.6,
+      url:'https://maps.visualcrossing.com/VisualCrossingWebServices/rest/api/v1/map/tile/wind/{z}/{x}/{y}.png?time=latest&unitGroup=metric', maxZoom:12
+    },
+    cloud: {
+      label:'Облака', icon:'fog', unit:'%', source:'Visual Crossing',
+      bar:'linear-gradient(90deg,#3a3a36 0%,#6f6e68 32%,#b9b8b0 62%,#f2f2ee 100%)',
+      ticks:['0','50','100'], opacity:.55,
+      url:'https://maps.visualcrossing.com/VisualCrossingWebServices/rest/api/v1/map/tile/cloudcover/{z}/{x}/{y}.png?time=latest&unitGroup=metric', maxZoom:12
+    },
+    precip: {
+      label:'Осадки', icon:'drop', unit:'мм/ч', source:'Visual Crossing',
+      bar:'linear-gradient(90deg,rgba(143,220,143,.2) 0%,#8FDC8F 25%,#FFE000 55%,#FFAA00 78%,#E8562A 100%)',
+      ticks:['0','2','10','25'], opacity:.65,
+      url:'https://maps.visualcrossing.com/VisualCrossingWebServices/rest/api/v1/map/tile/precipcomposite/{z}/{x}/{y}.png?time=latest&unitGroup=metric', maxZoom:12
+    }
+  };
+
+  /* ── карта ──────────────────────────────────────────────────── */
+  const qs = new URLSearchParams(location.search);
+  const startLat = parseFloat(qs.get('lat') || '23.249');
+  const startLon = parseFloat(qs.get('lon') || '115.738');
+  const startZoom = parseInt(qs.get('z') || '6', 10);
+  const map = L.map('map', {zoomControl:false, attributionControl:true, preferCanvas:false})
+    .setView([startLat, startLon], startZoom);
+  map.attributionControl.setPrefix(false);
+  L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png', {
+    maxZoom:18, attribution:'© OpenStreetMap'
+  }).addTo(map);
+
+  const pane = map.createPane('weather');
+  pane.style.zIndex = 400;
+  pane.style.pointerEvents = 'none';
+  pane.classList.add('leaflet-weather-pane');
+
+  let weatherLayer = null;
+  let radarTime = null;
+  let radarPath = null;
+  let state = {mode:'new', layer:'radar', bg:true};
+
+  /* ── живые данные радара (только время кадра) ──────────────── */
+  fetch('https://api.rainviewer.com/public/weather-maps.json')
+    .then(r => r.ok ? r.json() : null)
+    .then(j => {
+      const past = j && j.radar && j.radar.past;
+      if (past && past.length) {
+        radarTime = new Date(past[past.length-1].time*1000);
+        radarPath = past[past.length-1].path;
+        if (state.layer === 'radar') setLayer('radar');
+        renderLegend();
+      }
+    })
+    .catch(()=>{});
+
+  function setLayer(id){
+    state.layer = id;
+    if (weatherLayer) { map.removeLayer(weatherLayer); weatherLayer = null; }
+    const L0 = LAYERS[id];
+    let url, maxZoom;
+    if (id === 'radar') {
+      url = 'https://tilecache.rainviewer.com' + (radarPath || '/v2/radar/eee2f9c743dd') + '/256/{z}/{x}/{y}/2/1_1.png';
+      maxZoom = 7;
+    } else {
+      url = L0.url; maxZoom = L0.maxZoom;
+    }
+    weatherLayer = L.tileLayer(url, {
+      pane:'weather', opacity: state.mode === 'new' && state.bg ? L0.opacity : (state.mode === 'new' ? 0 : L0.opacity),
+      maxZoom: maxZoom, maxNativeZoom: maxZoom, attribution: L0.source
+    }).addTo(map);
+    renderLayers();
+    renderLegend();
+    renderChip();
+    renderMask();
+  }
+
+  /* ── режимы ─────────────────────────────────────────────────── */
+  function renderMask(){
+    pane.classList.toggle('masked', state.mode === 'now');
+  }
+
+  function renderLayers(){
+    const host = document.getElementById('layers');
+    host.innerHTML = '';
+    Object.entries(LAYERS).forEach(([id, L0]) => {
+      const b = document.createElement('button');
+      b.className = 'layer' + (state.layer === id && state.mode === 'new' ? ' on' : '');
+      b.innerHTML = I[L0.icon] + '<span>' + L0.label + '</span>';
+      b.onclick = () => { if (state.mode === 'now') setMode('new'); setLayer(id); };
+      host.appendChild(b);
+    });
+  }
+
+  function renderLegend(){
+    const L0 = LAYERS[state.layer];
+    const legend = document.getElementById('legend');
+    legend.classList.toggle('hidden', state.mode === 'now');
+    document.getElementById('lg-title').textContent = L0.label + ', ' + L0.unit;
+    document.getElementById('lg-bar').style.background = L0.bar;
+    const ticks = document.getElementById('lg-ticks');
+    ticks.innerHTML = '';
+    L0.ticks.forEach(t => { const s = document.createElement('span'); s.textContent = t; ticks.appendChild(s); });
+    document.getElementById('lg-src').textContent = L0.source + (L0.live ? ' · кадр 10 мин' : ' · сейчас');
+    const time = document.getElementById('lg-time');
+    time.textContent = (L0.live && radarTime)
+      ? radarTime.toLocaleTimeString('ru-RU',{hour:'2-digit',minute:'2-digit'})
+      : 'сейчас';
+  }
+
+  const SAMPLE = {
+    crosshair:{icon:'cloud', temp:'+3°', meta:'2 м/с · СЗ'},
+    marks:[
+      {latlng:[40.772,109.792], name:'Лагерь', icon:'cloudy', temp:'+1°'},
+      {latlng:[40.664,109.972], name:'Родник', icon:'sun',    temp:'+5°'},
+      {latlng:[40.741,109.921], name:'Перевал', icon:'rain',  temp:'+2°'}
+    ]
+  };
+
+  function renderChip(){
+    const chip = document.getElementById('chip');
+    const show = state.mode === 'new';
+    chip.classList.toggle('hidden', !show);
+    document.getElementById('crosshair').classList.toggle('hidden', !show);
+    document.getElementById('chip-ico').innerHTML = I[SAMPLE.crosshair.icon];
+    document.getElementById('chip-temp').textContent = SAMPLE.crosshair.temp;
+    document.getElementById('chip-meta').textContent = SAMPLE.crosshair.meta;
+  }
+
+  const markers = [];
+  SAMPLE.marks.forEach(m => {
+    const icon = L.divIcon({
+      className:'wx-marker', iconSize:[0,0], iconAnchor:[0,0],
+      html:'<span class="dot"></span>' +
+           '<span class="mini">' + I[m.icon] + '<span>' + m.temp + '</span></span>' +
+           '<span class="name">' + m.name + '</span>'
+    });
+    markers.push(L.marker(m.latlng, {icon, interactive:false, keyboard:false}).addTo(map));
+  });
+  function renderMarks(){
+    markers.forEach(mk => {
+      const el = mk.getElement();
+      if (el) el.style.display = state.mode === 'now' ? 'none' : '';
+    });
+  }
+
+  function setMode(mode){
+    state.mode = mode;
+    document.getElementById('mode-now').classList.toggle('on', mode === 'now');
+    document.getElementById('mode-new').classList.toggle('on', mode === 'new');
+    document.getElementById('note').textContent = mode === 'now'
+      ? 'Маска 88 dp вокруг прицела и меток — то, что на карте сейчас.'
+      : 'Слой на всю карту, легенда и числа в точке.';
+    document.getElementById('bg').parentElement.style.display = mode === 'now' ? 'none' : '';
+    renderMask(); renderLayers(); renderLegend(); renderChip(); renderMarks();
+    if (weatherLayer) {
+      const L0 = LAYERS[state.layer];
+      weatherLayer.setOpacity(mode === 'new' && state.bg ? L0.opacity : (mode === 'new' ? 0 : L0.opacity));
+    }
+  }
+
+  /* ── тема ───────────────────────────────────────────────────── */
+  function setTheme(t){
+    document.documentElement.dataset.theme = t;
+    document.getElementById('theme').innerHTML = t === 'light' ? I.moon : I.sun;
+  }
+
+  /* ── управление ─────────────────────────────────────────────── */
+  document.getElementById('mode-now').onclick = () => setMode('now');
+  document.getElementById('mode-new').onclick = () => setMode('new');
+  document.getElementById('theme').onclick = () => setTheme(document.documentElement.dataset.theme === 'light' ? 'dark' : 'light');
+  document.getElementById('bg').onchange = (e) => {
+    state.bg = e.target.checked;
+    if (weatherLayer) weatherLayer.setOpacity(state.bg ? LAYERS[state.layer].opacity : 0);
+  };
+  document.getElementById('zin').onclick = () => map.zoomIn();
+  document.getElementById('zout').onclick = () => map.zoomOut();
+
+  const q = new URLSearchParams(location.search);
+  setTheme(q.get('theme') === 'dark' ? 'dark' : 'light');
+  setMode(q.get('mode') === 'now' ? 'now' : 'new');
+  setLayer(LAYERS[q.get('layer')] ? q.get('layer') : 'radar');
+})();
+</script>
+</body>
+</html>
