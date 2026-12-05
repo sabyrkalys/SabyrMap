@@ -66,8 +66,14 @@ class MapLibreLayerHost implements MapLayerHost {
     required double opacity,
     RasterColor color = RasterColor.none,
     String? belowLayerId,
+    double? fadeDuration,
   }) {
-    return _controller.addRasterLayer(sourceId, layerId, _paint(opacity, color), belowLayerId: belowLayerId);
+    return _controller.addRasterLayer(
+      sourceId,
+      layerId,
+      _paint(opacity, color, fadeDuration),
+      belowLayerId: belowLayerId,
+    );
   }
 
   @override
@@ -77,16 +83,22 @@ class MapLibreLayerHost implements MapLayerHost {
   Future<void> removeSource(String sourceId) => _controller.removeSource(sourceId);
 
   @override
-  Future<void> setRasterOpacity(String layerId, double opacity, {RasterColor color = RasterColor.none}) =>
-      _controller.setLayerProperties(layerId, _paint(opacity, color));
+  Future<void> setRasterOpacity(
+    String layerId,
+    double opacity, {
+    RasterColor color = RasterColor.none,
+    double? fadeDuration,
+  }) =>
+      _controller.setLayerProperties(layerId, _paint(opacity, color, fadeDuration));
 
-  static RasterLayerProperties _paint(double opacity, RasterColor color) => RasterLayerProperties(
+  static RasterLayerProperties _paint(double opacity, RasterColor color, [double? fadeDuration]) => RasterLayerProperties(
         rasterOpacity: opacity,
         rasterBrightnessMin: color.brightnessMin,
         rasterBrightnessMax: color.brightnessMax,
         rasterContrast: color.contrast,
         rasterSaturation: color.saturation,
         rasterHueRotate: color.hueRotate,
+        rasterFadeDuration: fadeDuration,
       );
 
   @override
