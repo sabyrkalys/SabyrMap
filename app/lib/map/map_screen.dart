@@ -59,6 +59,8 @@ import 'orthophoto/orthophoto_extent.dart';
 import 'map_target.dart';
 import 'point_info_sheet.dart';
 import 'services/weather_tile_mask_proxy.dart';
+import 'services/wind_field_service.dart';
+import 'wind_field_overlay.dart';
 import 'prefetch/neighbor_prefetcher.dart';
 import 'services/google_tiles_service.dart';
 import 'services/layer_manager.dart';
@@ -480,6 +482,7 @@ class _MapScreenState extends ConsumerState<MapScreen> {
   @override
   void initState() {
     super.initState();
+    _radarLifecycle = AppLifecycleListener(onStateChange: (_) => _syncRadarPlayback());
     _settings = ref.read(settingsServiceProvider)..addListener(_onTargetSettingsChanged);
     _permanentDetailLevel = _settings.value.display.mapDetailLevel;
     _landmarkDisplay = _settings.value.display;
@@ -547,6 +550,10 @@ class _MapScreenState extends ConsumerState<MapScreen> {
 
   @override
   void dispose() {
+    _radarTimer?.cancel();
+    _radarLifecycle?.dispose();
+    _windDebounce?.cancel();
+    _windField.dispose();
     unawaited(_weatherMask.dispose());
     _onScreen.removeListener(_onLandmarksChanged);
     _landmarkIndex.removeListener(_onLandmarksChanged);
@@ -600,13 +607,104 @@ class _MapScreenState extends ConsumerState<MapScreen> {
   // exist then); the host is told about every later style load so a base
   // change can wait for it.
   final WeatherTileMaskProxy _weatherMask = WeatherTileMaskProxy();
+  final WindFieldService _windFields = WindFieldService();
+  final ValueNotifier<WindField?> _windField = ValueNotifier(null);
+  Timer? _windDebounce;
+  bool _windFetching = false;
   MapLibreLayerHost? _layerHost;
+
+  static const _windSourceId = 'weather-wind';
+
+  bool get _windOn => ref.read(mapLayersProvider).overlays.any(
+        (layer) => layer.sourceId == _windSourceId && layer.visible && layer.opacity > 0,
+      );
+
+  /// The wind layer's own opacity, so the streaks fade with its slider.
+  double get _windOpacity {
+    for (final layer in ref.read(mapLayersProvider).overlays) {
+      if (layer.sourceId == _windSourceId) return layer.visible ? layer.opacity : 0;
+    }
+    return 0;
+  }
+
+  /// The wind grid that keeps the streaks moving: one request per screen, not
+  /// one per point, and only while the wind layer is on.
+  void _scheduleWindField() {
+    if (!mounted) return;
+    _windDebounce?.cancel();
+    if (!_windOn) {
+      if (_windField.value != null) _windField.value = null;
+      return;
+    }
+    _windDebounce = Timer(const Duration(milliseconds: 400), () => unawaited(_loadWindField()));
+  }
+
+  Future<void> _loadWindField() async {
+    if (!mounted || _windFetching || !_windOn) return;
+    final controller = _controller;
+    if (controller == null) return;
+    _windFetching = true;
+    try {
+      final visible = await controller.getVisibleRegion();
+      if (!mounted || !_windOn) return;
+      final field = await _windFields.fetch(
+        west: visible.southwest.longitude,
+        south: visible.southwest.latitude,
+        east: visible.northeast.longitude,
+        north: visible.northeast.latitude,
+      );
+      if (!mounted || field == null || !_windOn) return;
+      _windField.value = field;
+    } catch (_) {
+      // The map is not ready yet: the next camera idle retries.
+    } finally {
+      _windFetching = false;
+    }
+  }
+  AppLifecycleListener? _radarLifecycle;
+  Timer? _radarTimer;
+  bool _radarStepping = false;
+  bool _radarReady = false;
+
+  void _syncRadarPlayback() {
+    if (!mounted) return;
+    final radarOn = ref.read(mapLayersProvider).overlays.any(
+          (layer) => layer.sourceId == LayerManager.radarSourceId && layer.visible && layer.opacity > 0,
+        );
+    final reducedMotion = MediaQuery.maybeDisableAnimationsOf(context) ?? false;
+    if (!_radarReady || !radarOn || reducedMotion || _mapBusy ||
+        WidgetsBinding.instance.lifecycleState != AppLifecycleState.resumed) {
+      _radarTimer?.cancel();
+      _radarTimer = null;
+      if (radarOn && reducedMotion) unawaited(_stepRadar(latestOnly: true));
+      return;
+    }
+    _radarTimer ??= Timer.periodic(const Duration(milliseconds: 900), (_) => unawaited(_stepRadar()));
+  }
+
+  Future<void> _stepRadar({bool latestOnly = false}) async {
+    if (!mounted || _radarStepping) return;
+    _radarStepping = true;
+    try {
+      await ref.read(mapLayersProvider.notifier).stepRadar(latestOnly: latestOnly);
+    } catch (_) {
+      // The native style can be replaced while a frame is being applied.
+    } finally {
+      _radarStepping = false;
+    }
+  }
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    _syncRadarPlayback();
+  }
   bool _layersAttached = false;
 
   void _syncWeatherMask({bool refresh = true}) {
     if (!mounted) return;
     final centers = <LatLng>[];
-    final crosshair = _controller?.cameraPosition?.target ?? ref.read(mapCrosshairProvider);
+    final crosshair = _liveCamera.value?.target ?? _controller?.cameraPosition?.target ?? ref.read(mapCrosshairProvider);
     if (crosshair != null) centers.add(crosshair);
     final target = ref.read(mapTargetProvider).point;
     if (target != null) centers.add(target);
@@ -616,11 +714,11 @@ class _MapScreenState extends ConsumerState<MapScreen> {
       final lng = item.longitude;
       if (lat != null && lng != null) centers.add(LatLng(lat, lng));
     }
-    final zoom = _controller?.cameraPosition?.zoom ?? _cameraZoom;
+    final zoom = _liveCamera.value?.zoom ?? _controller?.cameraPosition?.zoom ?? _cameraZoom;
     final changed = _weatherMask.updateMask(centers, zoom);
     if (refresh &&
         changed &&
-        ref.read(mapLayersProvider).overlays.any((layer) => layer.sourceId.startsWith('weather-'))) {
+        ref.read(mapLayersProvider).overlays.any((layer) => LayerManager.usesWeatherMask(layer.sourceId))) {
       unawaited(ref.read(mapLayersProvider.notifier).refreshWeatherOverlays());
     }
   }
@@ -690,6 +788,7 @@ class _MapScreenState extends ConsumerState<MapScreen> {
     _liveCamera.value = position;
     if (!_mapBusy) {
       if (mounted) setState(() => _mapBusy = true);
+      _syncRadarPlayback();
       ref.read(neighborPrefetcherProvider).cancel();
     }
     final zoomChanged = (position.zoom - _cameraZoom).abs() >= 0.1;
@@ -1040,7 +1139,10 @@ class _MapScreenState extends ConsumerState<MapScreen> {
   }
 
   void _onMapIdle() {
-    if (_mapBusy && mounted) setState(() => _mapBusy = false);
+    if (!mounted) return;
+    if (_mapBusy) setState(() => _mapBusy = false);
+    _radarReady = true;
+    _syncRadarPlayback();
   }
 
   /// Loads the neighbourhood of what is on screen into the tile cache.
@@ -1146,6 +1248,7 @@ class _MapScreenState extends ConsumerState<MapScreen> {
     ref.read(mapCrosshairProvider.notifier).set(position.target);
     _requestCoordinateGrid();
     _syncWeatherMask();
+    _scheduleWindField();
     unawaited(_updateOrthophotos());
     if (_savedCameraLoaded && shouldPersistCamera(position, cameraRestored: _hasCenteredCamera)) {
       final restoredZoom = _zoomWithoutTemporaryDetail(position.zoom);
@@ -1161,6 +1264,8 @@ class _MapScreenState extends ConsumerState<MapScreen> {
     final gridGeneration = ++_gridGeneration;
     _layerHost?.notifyStyleLoaded();
     if (mounted && !_mapBusy) setState(() => _mapBusy = true);
+    _radarReady = false;
+    _syncRadarPlayback();
     _configurePrefetch();
     // Prepare the Android camera bridge; reattaching on style reload is safe.
     unawaited(_configureMapGestures());
@@ -1629,7 +1734,11 @@ class _MapScreenState extends ConsumerState<MapScreen> {
       _requestSync();
     });
     // Styles and vector overlays can add or replace their map label layers.
-    ref.listen<MapState>(mapLayersProvider, (_, _) => unawaited(_syncMapDetailLevel(refreshLabels: true)));
+    ref.listen<MapState>(mapLayersProvider, (_, _) {
+      unawaited(_syncMapDetailLevel(refreshLabels: true));
+      _syncRadarPlayback();
+      _scheduleWindField();
+    });
     ref.listen(catalogProvider, (_, next) {
       if (next.value case final providers?) {
         ref.read(mapLayersProvider.notifier).updateCatalog(providers);
@@ -1776,6 +1885,30 @@ class _MapScreenState extends ConsumerState<MapScreen> {
                 opacity: ref.watch(mapTemporaryHudHiddenProvider) ? 0 : 1,
                 child: Stack(
                   children: [
+                    // Ветер — анимацией поверх карты, как в потребительских
+                    // картах: направление берётся из поля, а не из одного
+                    // значения, поэтому штрихи читаются по всему экрану.
+                    Positioned.fill(
+                      child: ValueListenableBuilder<WindField?>(
+                        valueListenable: _windField,
+                        builder: (context, field, _) {
+                          if (field == null) return const SizedBox.shrink();
+                          // Watching keeps the streaks' opacity tied to the
+                          // layer's own slider without a second notifier.
+                          ref.watch(mapLayersProvider);
+                          final opacity = _windOpacity;
+                          if (opacity <= 0) return const SizedBox.shrink();
+                          final dark = Theme.of(context).brightness == Brightness.dark;
+                          return WindFieldOverlay(
+                            field: field,
+                            camera: _liveCamera,
+                            color: dark ? const Color(0xFFD9F3FF) : const Color(0xFF10405C),
+                            opacity: opacity,
+                            reducedMotion: MediaQuery.maybeDisableAnimationsOf(context) ?? false,
+                          );
+                        },
+                      ),
+                    ),
                     Positioned.fill(
                       child: ListenableBuilder(
                         listenable: _settings,

@@ -97,7 +97,11 @@ abstract class ServerCaResources : DefaultTask() {
         <trust-anchors>
             <certificates src="system" />$ours
         </trust-anchors>
-    </base-config>$overrides
+    </base-config>
+    <!-- The on-device weather tile mask uses a loopback-only HTTP server. -->
+    <domain-config cleartextTrafficPermitted="true">
+        <domain>127.0.0.1</domain>
+    </domain-config>$overrides
 </network-security-config>
 """)
     }

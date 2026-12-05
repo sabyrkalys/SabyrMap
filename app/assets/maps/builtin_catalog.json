@@ -213,12 +213,12 @@
       "sources": [
         {
           "id": "weather-radar",
-          "name": "Радар осадков — живой (слой)",
+          "name": "Радар осадков — история (слой)",
           "format": "raster",
           "storageMode": "onlineOnly",
           "attribution": "© RainViewer",
           "minZoom": 0,
-          "maxZoom": 7,
+          "maxZoom": 10,
           "canBeOverlay": true,
           "defaultOpacity": 0.7,
           "extraParams": { "overlayOnly": "true", "provider": "rainviewer" }

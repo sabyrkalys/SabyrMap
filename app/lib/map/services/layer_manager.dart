@@ -201,7 +201,6 @@ class LayerManager {
     required YandexTilesService yandex,
     RainViewerService? rainViewer,
     WeatherTileMaskProxy? weatherMask,
-    this.maxRasterOverlays = 3,
     Future<String> Function(Uri url)? fetchText,
   })  : _fetchText = fetchText ?? _httpText,
         _host = host,
@@ -255,21 +254,84 @@ class LayerManager {
     return utf8.decode(response.bodyBytes);
   }
 
+  static const radarSourceId = 'weather-radar';
+  static const _radarFrameLimit = 6;
+
+  // The canonical source is the latest observation. Older frames stay next
+  // to it in the stack so playback changes paint, not tile sources.
+  List<String> _radarSources = const [];
+  List<String> _radarTemplates = const [];
+  String _shownRadar = radarSourceId;
+
+  Iterable<String> _rasterSourcesOf(String id) =>
+      id == radarSourceId && _radarSources.isNotEmpty ? _radarSources : [id];
+
+  /// Weather layers cut to circles around the crosshair and the landmarks.
+  ///
+  /// Only the temperature field is a point reading: a colour wash over the whole
+  /// map says nothing at a glance, while a disc on the spot under the crosshair
+  /// does. Radar, clouds, precipitation and wind cover the screen the way a
+  /// consumer map draws them, and skip the on-device proxy entirely — masked
+  /// tiles outside the circles are blank, which is why the radar used to read as
+  /// a few coloured blobs instead of moving rain.
+  static const _maskedWeatherSources = {'weather-temp'};
+
+  static bool usesWeatherMask(String id) => _maskedWeatherSources.contains(id);
+
+
+  double _opacityFor(ActiveLayer layer, String sourceId) {
+    if (!layer.visible || layer.opacity == 0) return 0;
+    // A zero-opacity raster may not be loaded by the renderer. Keep the
+    // other observations effectively transparent, but warm in MapLibre.
+    return layer.sourceId == radarSourceId && sourceId != _shownRadar ? 0.0001 : layer.opacity;
+  }
+
+  Future<void> _applyRasterPaint(ActiveLayer layer) async {
+    for (final id in _rasterSourcesOf(layer.sourceId)) {
+      await _paintRaster(layer, id);
+    }
+  }
+
+  Future<void> _paintRaster(ActiveLayer layer, String id) => _host.setRasterOpacity(
+        layerIdOf(id),
+        _opacityFor(layer, id),
+        color: _colorOf(layer.sourceId),
+        fadeDuration: _fadeDurationOf(layer.sourceId),
+      );
+
+  Future<void> stepRadar({bool latestOnly = false}) => _serial(() async {
+        if (_radarSources.length < 2) return;
+        final index = _overlays.indexWhere((layer) => layer.sourceId == radarSourceId);
+        if (index < 0) return;
+        final layer = _overlays[index];
+        if (!layer.visible || layer.opacity == 0) return;
+        final previous = _shownRadar;
+        final next = latestOnly
+            ? radarSourceId
+            : _radarSources[(_radarSources.indexOf(previous) + 1) % _radarSources.length];
+        if (previous == next) return;
+        _shownRadar = next;
+        await _paintRaster(layer, next);
+        await _paintRaster(layer, previous);
+      });
+
   /// Lowest map layer of overlay [sourceId].
-  String _bottomLayerOf(String sourceId) => _vectors[sourceId]?.bottomLayerId ?? layerIdOf(sourceId);
+  String _bottomLayerOf(String sourceId) => _vectors[sourceId]?.bottomLayerId ?? layerIdOf(_rasterSourcesOf(sourceId).first);
 
   /// Puts overlay [layer]'s map layers under [below].
   Future<void> _addLayersOf(ActiveLayer layer, String? below) async {
     final vector = _vectors[layer.sourceId];
     if (vector == null) {
-      await _host.addRasterLayer(
-        layer.sourceId,
-        layerIdOf(layer.sourceId),
-        opacity: layer.visible ? layer.opacity : 0.0,
-        color: _colorOf(layer.sourceId),
-        fadeDuration: _fadeDurationOf(layer.sourceId),
-        belowLayerId: below,
-      );
+      for (final id in _rasterSourcesOf(layer.sourceId)) {
+        await _host.addRasterLayer(
+          id,
+          layerIdOf(id),
+          opacity: _opacityFor(layer, id),
+          color: _colorOf(layer.sourceId),
+          fadeDuration: _fadeDurationOf(layer.sourceId),
+          belowLayerId: below,
+        );
+      }
       return;
     }
     for (final json in vector.layers) {
@@ -281,7 +343,9 @@ class LayerManager {
   Future<void> _removeLayersOf(String sourceId) async {
     final vector = _vectors[sourceId];
     if (vector == null) {
-      await _host.removeLayer(layerIdOf(sourceId));
+      for (final id in _rasterSourcesOf(sourceId)) {
+        await _host.removeLayer(layerIdOf(id));
+      }
       return;
     }
     for (final json in vector.layers.reversed) {
@@ -298,7 +362,6 @@ class LayerManager {
   final LayerCatalog _catalog;
   void updateCatalog(List<MapProvider> providers) => _catalog.replace(providers);
   final MapStyleResolver _styles;
-  final int maxRasterOverlays;
 
   MapSource? _base;
   final List<ActiveLayer> _overlays = [];
@@ -311,8 +374,7 @@ class LayerManager {
   /// map the same URL therefore leaves the source alone.
   final Map<String, String> _tileUrlsOnMap = {};
 
-  /// Orthophotos shown over the map: each file is one territory, so they
-  /// don't cover each other and aren't counted against [maxRasterOverlays].
+  /// Orthophotos shown over the map, one file per territory.
   /// Their position among the overlays is [_orthophotosUnder], the same
   /// kind of marker [_overlaysUnderMap] is for the chosen map.
   final List<MapSource> _orthophotos = [];
@@ -508,60 +570,66 @@ class LayerManager {
   }
 
   Future<void> _reapplyWeatherOverlays() async {
-    for (final layer in List.of(_overlays)) {
-      if (!layer.sourceId.startsWith('weather-')) continue;
+    // Top to bottom: a layer rebuilt above us is already available as an anchor.
+    for (var index = _overlays.length - 1; index >= 0; index--) {
+      final layer = _overlays[index];
+      if (!usesWeatherMask(layer.sourceId)) continue;
       final source = _catalog.source(layer.sourceId);
       if (source == null || source.format != TileFormat.raster) continue;
-      final layerId = layerIdOf(source.id);
-      final String tileUrl;
-      try {
-        tileUrl = await _styles.tileUrl(source);
-      } catch (_) {
-        continue; // A layer already on the map stays as it is.
+      final ids = _rasterSourcesOf(source.id).toList();
+      final ceiling = _ceilingAt(index);
+      var below = ceiling;
+      if (index + 1 < _overlays.length && _ceilingAt(index + 1) == ceiling) {
+        below = _bottomLayerOf(_overlays[index + 1].sourceId);
       }
-      if (_tileUrlsOnMap[source.id] == tileUrl) {
+      for (var i = ids.length - 1; i >= 0; i--) {
+        final id = ids[i];
+        final layerId = layerIdOf(id);
         try {
-          await _host.setRasterOpacity(
-            layerId,
-            layer.visible ? layer.opacity : 0.0,
-            color: _colorOf(source.id),
-            fadeDuration: _fadeDurationOf(source.id),
-          );
-        } catch (_) {}
-        continue;
-      }
-      final above = _overlays.where((l) => l.zIndex > layer.zIndex).toList();
-      final below = above.isEmpty ? _ceilingAt(_overlays.length) : _bottomLayerOf(above.first.sourceId);
-      try {
-        await _host.removeLayer(layerId);
-        await _host.removeSource(source.id);
-      } catch (_) {}
-      try {
-        await _host.addRasterSource(
-          source.id,
-          tileUrl: tileUrl,
-          tileSize: source.tileSize,
-          attribution: source.attribution,
-          minZoom: source.minZoom,
-          maxZoom: source.maxZoom,
-        );
-        await _host.addRasterLayer(
-          source.id,
-          layerId,
-          opacity: layer.visible ? layer.opacity : 0.0,
-          color: _colorOf(source.id),
-          belowLayerId: below,
-          fadeDuration: _fadeDurationOf(source.id),
-        );
-        _tileUrlsOnMap[source.id] = tileUrl;
-      } catch (_) {
-        // Half built: forget the URL, so the next pass starts from scratch.
-        _tileUrlsOnMap.remove(source.id);
-        try {
-          await _host.removeSource(source.id);
-        } catch (_) {}
+          final tileUrl = source.id == radarSourceId && _radarTemplates.isNotEmpty
+              ? await _styles.weatherTileUrl(id, _radarTemplates[i])
+              : await _styles.tileUrl(source);
+          if (_tileUrlsOnMap[id] != tileUrl) {
+            if (_tileUrlsOnMap.containsKey(id)) {
+              await _host.removeLayer(layerId);
+              await _host.removeSource(id);
+              _tileUrlsOnMap.remove(id);
+            }
+            await _addWeatherRaster(source, layer, id, tileUrl, below);
+          } else {
+            await _paintRaster(layer, id);
+          }
+        } catch (_) {
+          // Keep the old frame if URL resolution failed, or retry on the next refresh.
+        }
+        if (_tileUrlsOnMap.containsKey(id)) below = layerId;
       }
     }
+  }
+
+  Future<void> _addWeatherRaster(MapSource source, ActiveLayer layer, String id, String tileUrl, String? below) async {
+    await _host.addRasterSource(
+      id,
+      tileUrl: tileUrl,
+      tileSize: source.tileSize,
+      attribution: id == source.id ? source.attribution : null,
+      minZoom: source.minZoom,
+      maxZoom: source.maxZoom,
+    );
+    try {
+      await _host.addRasterLayer(
+        id,
+        layerIdOf(id),
+        opacity: _opacityFor(layer, id),
+        color: _colorOf(source.id),
+        belowLayerId: below,
+        fadeDuration: _fadeDurationOf(source.id),
+      );
+    } catch (_) {
+      await _host.removeSource(id);
+      rethrow;
+    }
+    _tileUrlsOnMap[id] = tileUrl;
   }
 
   /// Shows or hides the chosen map: its style layers, except the background.
@@ -653,7 +721,7 @@ class LayerManager {
         final index = _overlays.indexWhere((l) => l.sourceId == sourceId);
         if (index == -1 || _vectors.containsKey(sourceId)) return;
         final layer = _overlays[index];
-        await _host.setRasterOpacity(layerIdOf(sourceId), layer.visible ? layer.opacity : 0.0, color: _colorOf(sourceId));
+        await _applyRasterPaint(layer);
       });
 
   /// Current overlays, bottom → top.
@@ -764,6 +832,9 @@ class LayerManager {
         if (_mapOpacity != 1 || !_mapColor.isIdentity) await _applyMapPaint();
         _overlays.clear();
         _tileUrlsOnMap.clear();
+        _radarSources = const [];
+        _radarTemplates = const [];
+        _shownRadar = radarSourceId;
         _vectors.clear();
         _orthophotos.clear();
         if (_catalog.isIsolated(source.id)) {
@@ -800,12 +871,17 @@ class LayerManager {
         final index = _overlays.indexWhere((l) => l.sourceId == sourceId);
         if (index == -1) return;
         await _removeLayersOf(sourceId);
-        for (final id in _vectors[sourceId]?.sources.keys ?? [sourceId]) {
+        for (final id in _vectors[sourceId]?.sources.keys ?? _rasterSourcesOf(sourceId)) {
           await _host.removeSource(id);
+          _tileUrlsOnMap.remove(id);
         }
         _overlays.removeAt(index);
         _colors.remove(sourceId);
-        _tileUrlsOnMap.remove(sourceId);
+        if (sourceId == radarSourceId) {
+          _radarSources = const [];
+          _radarTemplates = const [];
+          _shownRadar = radarSourceId;
+        }
         _vectors.remove(sourceId);
         if (index < _overlaysUnderMap) _overlaysUnderMap--;
         if (_orthophotosUnder != null && index < _orthophotosUnder!) _orthophotosUnder = _orthophotosUnder! - 1;
@@ -822,12 +898,7 @@ class LayerManager {
             await _host.setStyleLayerProperties(VectorOverlay.withOpacity(json, clamped));
           }
         } else if (layer.visible) {
-          await _host.setRasterOpacity(
-            layerIdOf(sourceId),
-            clamped,
-            color: _colorOf(sourceId),
-            fadeDuration: _fadeDurationOf(sourceId),
-          );
+          await _applyRasterPaint(_overlays[index]);
         }
       });
 
@@ -842,7 +913,7 @@ class LayerManager {
             await _host.setLayerVisibility(json['id'] as String, visible);
           }
         } else {
-          await _host.setRasterOpacity(layerIdOf(sourceId), visible ? layer.opacity : 0.0, color: _colorOf(sourceId));
+          await _applyRasterPaint(_overlays[index]);
         }
       });
 
@@ -932,10 +1003,6 @@ class LayerManager {
     if (_orthophotos.any((s) => s.id == source.id)) {
       throw LayerException('«${source.name}» уже показан среди ортофотопланов');
     }
-    if (_overlays.length >= maxRasterOverlays) {
-      throw LayerException('Можно наложить не больше $maxRasterOverlays слоёв');
-    }
-
     final z = zIndex ?? (_overlays.isEmpty ? zStep : _overlays.last.zIndex + zStep);
     final above = _overlays.where((l) => l.zIndex > z).toList();
     final below = above.isEmpty ? _ceilingAt(_overlays.length) : _bottomLayerOf(above.first.sourceId);
@@ -964,6 +1031,13 @@ class LayerManager {
     }
 
     try {
+      if (source.id == radarSourceId && source.extraParams?['provider'] == 'rainviewer') {
+        await _addRadar(source, layer, below);
+        _overlays
+          ..add(layer)
+          ..sort((a, b) => a.zIndex.compareTo(b.zIndex));
+        return layer;
+      }
       if (source.image != null || source.tms) {
         await _host.addStyleSource(source.id, await _styles.rasterSource(source));
       } else {
@@ -992,6 +1066,8 @@ class LayerManager {
         await _host.removeSource(source.id);
         rethrow;
       }
+    } on RainViewerException catch (e) {
+      throw LayerException(e.message);
     } on LayerException {
       rethrow;
     } catch (_) {
@@ -1001,6 +1077,34 @@ class LayerManager {
       ..add(layer)
       ..sort((a, b) => a.zIndex.compareTo(b.zIndex));
     return layer;
+  }
+  Future<void> _addRadar(MapSource source, ActiveLayer layer, String? below) async {
+    final templates = (await _styles.radarFrames()).reversed.take(_radarFrameLimit).toList().reversed.toList();
+    final added = <String>[];
+    final kept = <String>[];
+    for (var i = 0; i < templates.length; i++) {
+      final isLatest = i == templates.length - 1;
+      final id = isLatest ? source.id : '${source.id}-history-$i';
+      try {
+        final tileUrl = await _styles.weatherTileUrl(id, templates[i]);
+        await _addWeatherRaster(source, layer, id, tileUrl, below);
+        added.add(id);
+        kept.add(templates[i]);
+      } catch (_) {
+        if (isLatest) {
+          // Without the latest observation there is nothing to show.
+          for (final addedId in added.reversed) {
+            await _host.removeLayer(layerIdOf(addedId));
+            await _host.removeSource(addedId);
+            _tileUrlsOnMap.remove(addedId);
+          }
+          rethrow;
+        }
+        // One history frame that failed costs the loop a frame, not the layer.
+      }
+    }
+    _radarSources = added;
+    _radarTemplates = kept;
   }
 }
 
@@ -1082,6 +1186,17 @@ class MapStyleResolver {
 
   /// The raster tile URL, with the key/session and access check for Google
   /// and Яндекс.
+  Future<List<String>> radarFrames() => _rainViewer.radarTileUrlTemplates();
+
+  /// A weather tile URL: through the on-device mask proxy for the layers that
+  /// are cut to circles, straight to the provider for the ones that cover the
+  /// screen (the proxy answers blank outside its circles).
+  Future<String> weatherTileUrl(String id, String upstream) async =>
+      LayerManager.usesWeatherMask(id)
+          ? (await _weatherMask?.proxiedTileUrl(id, upstream) ?? upstream)
+          : upstream;
+
+
   Future<String> tileUrl(MapSource source) async {
     try {
       switch (_catalog.providerIdOf(source.id)) {
@@ -1098,8 +1213,8 @@ class MapStyleResolver {
       } else {
         upstream = source.tileUrlTemplate;
       }
-      if (upstream != null && upstream.isNotEmpty && source.id.startsWith('weather-') && _weatherMask != null) {
-        return await _weatherMask.proxiedTileUrl(source.id, upstream);
+      if (upstream != null && upstream.isNotEmpty && LayerManager.usesWeatherMask(source.id)) {
+        return await weatherTileUrl(source.id, upstream);
       }
       if (upstream != null && upstream.isNotEmpty) return upstream;
     } on GoogleTilesException catch (e) {

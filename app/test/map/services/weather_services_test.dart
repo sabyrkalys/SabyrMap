@@ -1,5 +1,4 @@
 import 'dart:convert';
-import 'dart:typed_data';
 import 'dart:ui' as ui;
 
 import 'package:app/map/services/open_meteo_service.dart';
@@ -35,11 +34,13 @@ void main() {
 
     final first = await service.latestRadarTileUrlTemplate();
     expect(first, 'https://tilecache.rainviewer.com/v2/radar/latest123/256/{z}/{x}/{y}/2/1_1.png');
+    expect((await service.radarTileUrlTemplates()).map((url) => Uri.parse(url).pathSegments[2]), ['old', 'latest123']);
     expect(calls, 1);
 
     now = now.add(const Duration(minutes: 2));
     final second = await service.latestRadarTileUrlTemplate();
     expect(second, first);
+    expect((await service.radarTileUrlTemplates()).map((url) => Uri.parse(url).pathSegments[2]), ['old', 'latest123']);
     expect(calls, 1);
 
     now = now.add(const Duration(minutes: 5));
@@ -83,6 +84,17 @@ void main() {
     expect(info.pressureMmHg, 760);
     expect(info.windSpeedMs, 4.2);
     expect(info.windDirectionLabel, 'Ю');
+  });
+
+  test('WeatherTileMaskProxy follows short pans at field zoom and wraps the antimeridian', () {
+    final proxy = WeatherTileMaskProxy();
+    addTearDown(proxy.dispose);
+    expect(proxy.updateMask(const [LatLng(50, 30)], 16), isTrue);
+    expect(proxy.updateMask(const [LatLng(50, 30.00001)], 16), isFalse);
+    expect(proxy.updateMask(const [LatLng(50, 30.0005)], 16), isTrue);
+    expect(proxy.updateMask(const [LatLng(50, 30.0005)], 16.5), isTrue);
+    proxy.updateMask(const [LatLng(0, 179.99999)], 12);
+    expect(proxy.circlesForTile(12, 0, 2048).single.center.dx, closeTo(0, 1));
   });
 
   test('WeatherTileMaskProxy serves masked PNG only near mask centers', () async {

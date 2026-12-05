@@ -8,6 +8,7 @@ import 'package:app/map/services/hybrid_road_style.dart';
 import 'dart:convert' as convert;
 
 import 'package:app/map/services/layer_manager.dart';
+import 'package:app/map/services/rainviewer_service.dart';
 import 'package:app/map/services/weather_tile_mask_proxy.dart';
 import 'package:maplibre_gl/maplibre_gl.dart' show LatLng;
 import 'package:app/map/services/yandex_tiles_service.dart';
@@ -202,9 +203,9 @@ void main() {
     storageMode: StorageMode.onlineCache,
     styleUrl: 'https://x',
   );
-  const weatherRadar = MapSource(
-    id: 'weather-radar',
-    name: 'Radar',
+  const weatherTemp = MapSource(
+    id: 'weather-temp',
+    name: 'Temperature',
     format: TileFormat.raster,
     storageMode: StorageMode.onlineOnly,
     tileUrlTemplate: 'https://weather.test/radar/{z}/{x}/{y}.png',
@@ -216,20 +217,20 @@ void main() {
     MapProvider(id: 'osm', name: 'OSM', sources: const [liberty, osm, vectorOverlay]),
     const MapProvider(id: 'google', name: 'Google', isolated: true, sources: [googleSat]),
     MapProvider(id: 'yandex', name: 'Яндекс', sources: [ySat, yHybrid, yMap]),
-    MapProvider(id: 'weather', name: 'Weather', sources: const [weatherRadar]),
+    MapProvider(id: 'weather', name: 'Weather', sources: const [weatherTemp]),
   ]);
 
   late FakeHost host;
   late int yandexStatus;
   late String googleKey;
 
-  LayerManager manager({int maxRasterOverlays = 3, LayerCatalog? catalog, WeatherTileMaskProxy? weatherMask}) {
+  LayerManager manager({LayerCatalog? catalog, WeatherTileMaskProxy? weatherMask, RainViewerService? rainViewer}) {
     host = FakeHost();
     return LayerManager(
       host: host,
       catalog: catalog ?? catalogAll,
       weatherMask: weatherMask,
-      maxRasterOverlays: maxRasterOverlays,
+      rainViewer: rainViewer,
       yandex: YandexTilesService(
         apiKey: 'YK',
         httpClient: MockClient((_) async => http.Response.bytes(const [1], yandexStatus)),
@@ -384,15 +385,21 @@ void main() {
       expect(m.getActiveLayers().map((l) => l.sourceId), ['osm-standard']);
     });
 
-    test('at most maxRasterOverlays raster overlays', () async {
-      final m = manager(maxRasterOverlays: 2);
+    test('more than three overlays are added and restored in order', () async {
+      final m = manager();
       await m.setBaseSource(liberty);
-      await m.addOverlay(yHybrid);
-      await m.addOverlay(osm);
-      await expectLater(
-        m.addOverlay(yMap),
-        throwsA(isA<LayerException>().having((e) => e.message, 'message', contains('2'))),
-      );
+      final sources = [yHybrid, osm, yMap, ySat, weatherTemp];
+      for (final source in sources) {
+        await m.addOverlay(source);
+      }
+      final ids = sources.map((source) => source.id).toList();
+      final snapshot = m.getActiveLayers();
+      expect(snapshot.map((layer) => layer.sourceId), ids);
+      for (final id in ids) {
+        await m.removeOverlay(id);
+      }
+      expect((await m.restoreOverlays(snapshot)).ok, isTrue);
+      expect(host.layers, ids.map((id) => '$id-layer'));
     });
 
     test('opacity and visibility', () async {
@@ -513,8 +520,8 @@ void main() {
     final kram = ortho('Краматорск');
     final konst = ortho('Константиновка');
 
-    test('any number of territories, not counted against the overlay limit', () async {
-      final m = manager(maxRasterOverlays: 1);
+    test('several territories can coexist with an overlay', () async {
+      final m = manager();
       await m.setBaseSource(liberty);
       await m.addOverlay(osm);
       final result = await m.setOrthophotos([dobro, avd, kram, konst]);
@@ -921,15 +928,87 @@ void main() {
     });
   });
 
+  test('radar history keeps every frame on the map and switches frames without rebuilding sources', () async {
+    const radar = MapSource(
+      id: LayerManager.radarSourceId,
+      name: 'Radar',
+      format: TileFormat.raster,
+      storageMode: StorageMode.onlineOnly,
+      canBeOverlay: true,
+      maxZoom: 10,
+      extraParams: {'provider': 'rainviewer'},
+    );
+    final provider = MapProvider(id: 'weather', name: 'Weather', sources: const [radar]);
+    final proxy = WeatherTileMaskProxy();
+    addTearDown(proxy.dispose);
+    final m = manager(
+      catalog: LayerCatalog([provider]),
+      weatherMask: proxy,
+      rainViewer: RainViewerService(httpClient: MockClient((_) async => http.Response(
+        '{"host":"https://tilecache.rainviewer.com","radar":{"past":[{"path":"/old"},{"path":"/latest"}]}}',
+        200,
+      ))),
+    );
+    await m.addOverlay(radar, opacity: 0.7);
+    // Radar covers the screen like it does in a consumer map: no mask proxy.
+    expect(host.sources['weather-radar'], 'https://tilecache.rainviewer.com/latest/256/{z}/{x}/{y}/2/1_1.png');
+    expect(
+      host.sources['weather-radar-history-0'],
+      'https://tilecache.rainviewer.com/old/256/{z}/{x}/{y}/2/1_1.png',
+    );
+    expect(m.getActiveLayers(), hasLength(1));
+
+    host.calls.clear();
+    proxy.updateMask(const [LatLng(55.75, 37.61)], 16);
+    await m.refreshWeatherOverlays();
+    // A moving mask belongs to the point layers: the radar stays as it is.
+    expect(host.calls, isEmpty);
+    expect(host.layers, ['weather-radar-history-0-layer', 'weather-radar-layer']);
+
+    await m.stepRadar();
+    expect(host.calls, ['opacity weather-radar-history-0-layer 0.7', 'opacity weather-radar-layer 0.0001']);
+    host.calls.clear();
+    await m.stepRadar(latestOnly: true);
+    expect(host.calls, ['opacity weather-radar-layer 0.7', 'opacity weather-radar-history-0-layer 0.0001']);
+    await m.setVisibility(radar.id, false);
+    host.calls.clear();
+    await m.stepRadar();
+    expect(host.calls, isEmpty);
+    await m.removeOverlay(radar.id);
+    expect(host.sources, isEmpty);
+    expect(host.layers, isEmpty);
+  });
+
   group('weather overlays', () {
+    test('only the temperature field is cut to circles around the crosshair', () async {
+      final proxy = WeatherTileMaskProxy();
+      addTearDown(proxy.dispose);
+      final m = manager(weatherMask: proxy);
+      for (final id in ['weather-clouds', 'weather-precip', 'weather-wind', 'weather-temp']) {
+        await m.addOverlay(MapSource(
+          id: id,
+          name: id,
+          format: TileFormat.raster,
+          storageMode: StorageMode.onlineOnly,
+          canBeOverlay: true,
+          tileUrlTemplate: 'https://weather.test/{z}/{x}/{y}.png',
+        ));
+        if (id == 'weather-temp') {
+          expect(host.sources[id], startsWith('http://127.0.0.1:'));
+        } else {
+          expect(host.sources[id], 'https://weather.test/{z}/{x}/{y}.png');
+        }
+      }
+    });
+
     test('a mask that did not move leaves the source on the map', () async {
       final m = manager();
-      await m.addOverlay(weatherRadar);
+      await m.addOverlay(weatherTemp);
       host.calls.clear();
 
       await m.refreshWeatherOverlays();
 
-      expect(host.calls, contains('opacity weather-radar-layer 0.8'));
+      expect(host.calls, contains('opacity weather-temp-layer 0.8'));
       expect(host.calls.where((c) => c.startsWith('addSource')), isEmpty);
       expect(host.calls.where((c) => c.startsWith('removeSource')), isEmpty);
       expect(host.calls.where((c) => c.startsWith('addLayer')), isEmpty);
@@ -939,25 +1018,25 @@ void main() {
       final proxy = WeatherTileMaskProxy();
       addTearDown(proxy.dispose);
       final m = manager(weatherMask: proxy);
-      await m.addOverlay(weatherRadar);
+      await m.addOverlay(weatherTemp);
       expect(proxy.updateMask(const [LatLng(55.75, 37.61)], 12), isTrue);
       host.calls.clear();
 
       await m.refreshWeatherOverlays();
 
-      expect(host.calls, contains('removeLayer weather-radar-layer'));
-      expect(host.calls, contains('removeSource weather-radar'));
-      expect(host.calls, contains('addSource weather-radar'));
-      expect(host.calls, contains('addLayer weather-radar-layer below lines_0'));
-      expect(host.sources['weather-radar'], contains('rev=1'));
-      expect(host.fades['weather-radar-layer'], 0);
+      expect(host.calls, contains('removeLayer weather-temp-layer'));
+      expect(host.calls, contains('removeSource weather-temp'));
+      expect(host.calls, contains('addSource weather-temp'));
+      expect(host.calls, contains('addLayer weather-temp-layer below lines_0'));
+      expect(host.sources['weather-temp'], contains('rev=1'));
+      expect(host.fades['weather-temp-layer'], 0);
     });
 
     test('a burst of requests runs one rebuild, not one per request', () async {
       final proxy = WeatherTileMaskProxy();
       addTearDown(proxy.dispose);
       final m = manager(weatherMask: proxy);
-      await m.addOverlay(weatherRadar);
+      await m.addOverlay(weatherTemp);
       expect(proxy.updateMask(const [LatLng(55.75, 37.61)], 12), isTrue);
       host.calls.clear();
 
@@ -967,16 +1046,16 @@ void main() {
         m.refreshWeatherOverlays(),
       ]);
 
-      expect(host.calls.where((c) => c == 'addSource weather-radar').length, 1);
-      expect(host.calls.where((c) => c == 'removeSource weather-radar').length, 1);
-      expect(host.layers, contains('weather-radar-layer'));
+      expect(host.calls.where((c) => c == 'addSource weather-temp').length, 1);
+      expect(host.calls.where((c) => c == 'removeSource weather-temp').length, 1);
+      expect(host.layers, contains('weather-temp-layer'));
     });
 
     test('a request that lands mid-pass gets one more pass with the newest mask', () async {
       final proxy = WeatherTileMaskProxy();
       addTearDown(proxy.dispose);
       final m = manager(weatherMask: proxy);
-      await m.addOverlay(weatherRadar);
+      await m.addOverlay(weatherTemp);
       expect(proxy.updateMask(const [LatLng(55.75, 37.61)], 12), isTrue);
       host.calls.clear();
 
@@ -989,9 +1068,9 @@ void main() {
       host.sourceGate!.complete();
       await Future.wait([first, second]);
 
-      expect(host.calls.where((c) => c == 'addSource weather-radar').length, 2);
-      expect(host.sources['weather-radar'], contains('rev=2'));
-      expect(host.fades['weather-radar-layer'], 0);
+      expect(host.calls.where((c) => c == 'addSource weather-temp').length, 2);
+      expect(host.sources['weather-temp'], contains('rev=2'));
+      expect(host.fades['weather-temp-layer'], 0);
     });
   });
 }

@@ -368,10 +368,6 @@ class _AvailableMapsScreenState extends ConsumerState<AvailableMapsScreen> {
             current.overlays.any((layer) => layer.sourceId == source.id)) {
           continue;
         }
-        if (current.overlays.length >= layers.maxOverlays) {
-          skipped++;
-          continue;
-        }
         try {
           await layers.addOverlay(source);
         } on LayerException catch (error) {
@@ -441,9 +437,7 @@ class _AvailableMapsScreenState extends ConsumerState<AvailableMapsScreen> {
     if (!mounted) return;
     // Bounds are available immediately, including before localMapInfoProvider's reload.
     final one = installed.length == 1 ? installed.single : null;
-    final canShowAll = installed.length > 1 &&
-        installed.every((e) => e.source.isOverlayOnly) &&
-        installed.length + ref.read(mapLayersProvider).overlays.length <= ref.read(mapLayersProvider.notifier).maxOverlays;
+    final canShowAll = installed.length > 1 && installed.every((e) => e.source.isOverlayOnly);
     final selection = await showLandmarkFileDialog<List<InstalledMapFile>>(
       context,
       (dialog) => LandmarkFileDialog(

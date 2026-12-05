@@ -258,7 +258,7 @@ void main() {
 
   testWidgets('«Добавить слой» opens the catalog in overlay-picking mode', (tester) async {
     await h.pump(tester);
-    expect(find.text('Добавить слой (0/3)'), findsOneWidget);
+    expect(find.text('Добавить слой'), findsOneWidget);
     await tester.tap(find.byKey(const Key('layers_add')));
     await tester.pumpAndSettle();
     expect(find.byType(AvailableMapsScreen), findsOneWidget);

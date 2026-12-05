@@ -22,7 +22,7 @@ class WeatherTileMaskProxy {
 
   static const int tileSize = 256;
   static const double maxRadiusMeters = 50000.0;
-  static const double minRadiusPx = 32.0;
+  static const double minRadiusPx = 1.0;
 
   final http.Client _http;
   final double screenRadiusDp;
@@ -60,10 +60,9 @@ class WeatherTileMaskProxy {
   /// Updates the active mask centers and camera zoom. Returns `true` if the
   /// mask changed enough that weather overlays should refresh.
   bool updateMask(List<LatLng> centers, double cameraZoom) {
-    final quantizedZoom = cameraZoom.roundToDouble();
-    final moveThresholdDeg = 0.08 * math.pow(2.0, (10.0 - quantizedZoom).clamp(0.0, 10.0));
-    if (_sameCenters(_centers, centers, toleranceDeg: moveThresholdDeg) &&
-        (_cameraZoom - quantizedZoom).abs() < 2.0) {
+    final quantizedZoom = (cameraZoom * 4).round() / 4;
+    final worldSize = 512 * math.pow(2, quantizedZoom);
+    if (_cameraZoom == quantizedZoom && _sameCenters(_centers, centers, worldSize: worldSize)) {
       return false;
     }
     _centers = List.unmodifiable(centers);
@@ -85,16 +84,19 @@ class WeatherTileMaskProxy {
     final circles = <Rect>[];
     for (final center in _centers) {
       final cosLat = math.cos(center.latitude * math.pi / 180.0).abs().clamp(0.01, 1.0);
-      final metersPerPixelAtCamera = 156543.03392 * cosLat / math.pow(2.0, _cameraZoom);
+      final metersPerPixelAtCamera = 78271.51696 * cosLat / math.pow(2.0, _cameraZoom);
       final metersPerPixelAtTile = 156543.03392 * cosLat / (1 << z);
       final radiusMeters = math.min(maxRadiusMeters, screenRadiusDp * metersPerPixelAtCamera);
       final radiusPx = (radiusMeters / metersPerPixelAtTile).clamp(minRadiusPx, 512.0);
-      final gx = ((center.longitude + 180.0) / 360.0) * worldSize;
-      final sinLat = math.sin(center.latitude * math.pi / 180.0).clamp(-0.9999, 0.9999);
-      final gy = (0.5 - math.log((1 + sinLat) / (1 - sinLat)) / (4 * math.pi)) * worldSize;
-      final lx = gx - x * tileSize;
-      final ly = gy - y * tileSize;
-      if (lx >= -radiusPx && lx <= tileSize + radiusPx && ly >= -radiusPx && ly <= tileSize + radiusPx) {
+      final centerX = _worldX(center.longitude) * worldSize;
+      final tileX = (x + 0.5) * tileSize;
+      final lx = centerX - ((centerX - tileX) / worldSize).round() * worldSize - x * tileSize;
+      final ly = _worldY(center.latitude) * worldSize - y * tileSize;
+      final dx = lx - lx.clamp(0, tileSize);
+      final dy = ly - ly.clamp(0, tileSize);
+      // A square bounds test alone would fetch tiles that only touch the corner
+      // of a circle's bounding box, even though they have no weather to draw.
+      if (dx * dx + dy * dy <= radiusPx * radiusPx) {
         circles.add(Rect.fromCircle(center: Offset(lx, ly), radius: radiusPx));
       }
     }
@@ -217,13 +219,20 @@ class WeatherTileMaskProxy {
     return img.encodePng(out, level: 1);
   }
 
-  static bool _sameCenters(List<LatLng> a, List<LatLng> b, {double toleranceDeg = 1e-5}) {
+  static double _worldX(double longitude) => (longitude + 180) / 360;
+
+  static double _worldY(double latitude) {
+    final sine = math.sin(latitude.clamp(-85.05112878, 85.05112878) * math.pi / 180);
+    return 0.5 - math.log((1 + sine) / (1 - sine)) / (4 * math.pi);
+  }
+
+  static bool _sameCenters(List<LatLng> a, List<LatLng> b, {required num worldSize}) {
     if (a.length != b.length) return false;
+    const toleranceDp = 4;
     for (var i = 0; i < a.length; i++) {
-      if ((a[i].latitude - b[i].latitude).abs() > toleranceDeg ||
-          (a[i].longitude - b[i].longitude).abs() > toleranceDeg) {
-        return false;
-      }
+      final dx = _worldX(a[i].longitude) - _worldX(b[i].longitude);
+      final dy = _worldY(a[i].latitude) - _worldY(b[i].latitude);
+      if ((dx - dx.round()).abs() * worldSize > toleranceDp || dy.abs() * worldSize > toleranceDp) return false;
     }
     return true;
   }

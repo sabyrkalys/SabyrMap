@@ -74,9 +74,6 @@ class MapStateNotifier extends Notifier<MapState> {
     } catch (_) {}
   }
 
-  /// Raster overlay limit of the attached manager.
-  int get maxOverlays => _manager?.maxRasterOverlays ?? 3;
-
   void updateCatalog(List<MapProvider> providers) => _manager?.updateCatalog(providers);
 
   LayerManager _requireManager() {
@@ -272,6 +269,8 @@ class MapStateNotifier extends Notifier<MapState> {
   Future<void> refreshTiles() async => _manager?.refreshTiles();
 
   Future<void> refreshWeatherOverlays() async => _manager?.refreshWeatherOverlays();
+
+  Future<void> stepRadar({bool latestOnly = false}) async => _manager?.stepRadar(latestOnly: latestOnly);
 
   /// Shows or hides the chosen map on the map only, without storing it (the
   /// compare mode puts the stored visibility back on exit).

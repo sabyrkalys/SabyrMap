@@ -11,7 +11,7 @@ class RainViewerException implements Exception {
   String toString() => 'RainViewerException: $message';
 }
 
-/// Resolves the latest public RainViewer precipitation radar tile URL template.
+/// Resolves the public RainViewer radar history.
 class RainViewerService {
   RainViewerService({
     http.Client? httpClient,
@@ -28,11 +28,19 @@ class RainViewerService {
   final DateTime Function() _now;
   final Duration _cacheTtl;
 
-  String? _cachedTemplate;
+  List<String>? _cachedFramePaths;
   DateTime? _cachedAt;
 
-  Future<String> latestRadarTileUrlTemplate({int colorScheme = 2, String options = '1_1'}) async {
-    final cached = _cachedTemplate;
+  Future<String> latestRadarTileUrlTemplate({int colorScheme = 2, String options = '1_1'}) async =>
+      (await radarTileUrlTemplates(colorScheme: colorScheme, options: options)).last;
+
+  /// Observations only, oldest first. No synthetic or forecast frames.
+  Future<List<String>> radarTileUrlTemplates({int colorScheme = 2, String options = '1_1'}) async => [
+    for (final path in await _radarFramePaths()) '$path/256/{z}/{x}/{y}/$colorScheme/$options.png',
+  ];
+
+  Future<List<String>> _radarFramePaths() async {
+    final cached = _cachedFramePaths;
     final cachedAt = _cachedAt;
     if (cached != null && cachedAt != null && _now().difference(cachedAt) < _cacheTtl) {
       return cached;
@@ -56,16 +64,17 @@ class RainViewerService {
       final host = (decoded['host'] as String?)?.trim();
       final radar = decoded['radar'] as Map<String, dynamic>?;
       final past = radar?['past'] as List<dynamic>?;
-      final latest = past != null && past.isNotEmpty ? past.last as Map<String, dynamic> : null;
-      final path = (latest?['path'] as String?)?.trim();
-      if (path == null || path.isEmpty) {
-        throw const FormatException('Missing radar.past[].path');
-      }
+      final paths = <String>{
+        for (final frame in past ?? const [])
+          if (frame is Map)
+            if (frame['path'] case final String path when path.startsWith('/')) path,
+      };
+      if (paths.isEmpty) throw const FormatException('Missing radar.past[].path');
       final base = (host == null || host.isEmpty) ? 'https://tilecache.rainviewer.com' : host;
-      final template = '$base$path/256/{z}/{x}/{y}/$colorScheme/$options.png';
-      _cachedTemplate = template;
+      final frames = [for (final path in paths) '$base$path'];
+      _cachedFramePaths = frames;
       _cachedAt = _now();
-      return template;
+      return frames;
     } catch (_) {
       if (cached != null) return cached;
       throw const RainViewerException('Некорректный ответ радара осадков RainViewer');

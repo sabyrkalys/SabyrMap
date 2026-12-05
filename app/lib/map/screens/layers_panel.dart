@@ -200,7 +200,7 @@ class LayersPanel extends ConsumerWidget {
                             style: TextButton.styleFrom(foregroundColor: const Color(0xFF00A38E)),
                             onPressed: () => _addLayer(context, baseIsolated),
                             icon: const Icon(Icons.add),
-                            label: Text('Добавить слой (${state.overlays.length}/${notifier.maxOverlays})'),
+                            label: const Text('Добавить слой'),
                           ),
                         ),
                       ],
