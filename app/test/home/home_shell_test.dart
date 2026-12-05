@@ -10,6 +10,8 @@ import 'package:app/app/landmark_services_provider.dart';
 import 'package:app/compass/compass_source.dart';
 import 'package:app/explorer/on_screen_landmarks_panel.dart';
 import 'package:app/home/home_shell.dart';
+import 'package:app/map/screens/on_screen/layer_opacity_sheet.dart';
+import 'package:app/map/state/map_layers_controller.dart';
 import 'package:app/map/map_bearing.dart';
 import 'package:app/map/map_overlays.dart';
 import 'package:app/widgets/app_icon.dart';
@@ -871,9 +873,25 @@ void main() {
       await tester.tap(find.text('Карты на экране'));
       await tester.pumpAndSettle();
       expect(find.byType(LayersPanel), findsOneWidget);
+      final panel = tester.getRect(find.byKey(const Key('on_screen_layers_panel')));
+      if (viewport.width > viewport.height) {
+        expect(panel, Rect.fromLTWH(viewport.width / 2, 0, viewport.width / 2, viewport.height));
+      } else {
+        expect(panel.left, 0);
+        expect(panel.right, viewport.width);
+        expect(panel.bottom, viewport.height);
+      }
       expect(tester.getRect(map), mapRect);
       expect(tester.getCenter(crosshair), center);
       expect(tester.state(map), same(mapState));
+      await tester.tap(find.byKey(const Key('layer_menu_world')));
+      await tester.pumpAndSettle();
+      expect(find.text('Детали'), findsOneWidget);
+      expect(tester.getRect(map), mapRect);
+      expect(tester.getCenter(crosshair), center);
+      await tester.tap(find.byKey(const Key('layer_menu_cancel')));
+      await tester.pumpAndSettle();
+      expect(tester.getRect(find.byKey(const Key('on_screen_layers_panel'))), panel);
       await tester.tap(find.byKey(const Key('layers_header_close')));
       await tester.pumpAndSettle();
       expect(find.byType(LayersPanel), findsNothing);
@@ -897,4 +915,69 @@ void main() {
     await tester.pumpAndSettle();
     expect(find.byType(LayersPanel), findsNothing);
   });
+  for (final viewport in [const Size(640, 1024), const Size(1024, 640), const Size(360, 800), const Size(800, 360)]) {
+    testWidgets('opacity uses the full width and temporarily compacts navigation at $viewport', (tester) async {
+      tester.view.physicalSize = viewport;
+      tester.view.devicePixelRatio = 1;
+      addTearDown(tester.view.reset);
+      await pumpShell(tester, theme: AppTheme.light);
+      await tester.pumpAndSettle();
+      final map = find.byType(MapLibreMap);
+      final beforeMap = tester.getRect(map);
+      final crosshair = find.byKey(const Key('map_crosshair'));
+      final beforeCenter = tester.getCenter(crosshair);
+      final beforeNav = tester.getRect(find.byKey(const Key('bottom_nav')));
+      LayerOpacitySheet.show(tester.element(find.byType(MapScreen)), MapStateNotifier.worldKey);
+      await tester.pumpAndSettle();
+      final panel = tester.getRect(find.byKey(const Key('opacity_panel')));
+      expect(panel.left, 0);
+      expect(panel.right, viewport.width);
+      expect(panel.bottom, viewport.height);
+      expect(panel.height, 100);
+      expect(find.byKey(const Key('nav_map')), findsNothing);
+      expect(find.byKey(const Key('nav_waypoints')), findsNothing);
+      expect(find.byKey(const Key('nav_positioning')), findsNothing);
+      expect(find.byKey(const Key('nav_settings')), findsOneWidget);
+      expect(find.byKey(const Key('nav_compass')), findsOneWidget);
+      final nav = tester.getRect(find.byKey(const Key('bottom_nav')));
+      expect(nav.width, beforeNav.width * 2 / 5);
+      expect(nav.bottom, panel.top - 4);
+      final zoomOut = find.byKey(const Key('zoom_out_button'));
+      expect(zoomOut, findsOneWidget);
+      expect(tester.getRect(zoomOut).bottom, lessThanOrEqualTo(panel.top - 8));
+      expect(tester.getRect(map), beforeMap);
+      expect(tester.getCenter(crosshair), beforeCenter);
+      await tester.tap(find.byKey(const Key('opacity_done')));
+      await tester.pumpAndSettle();
+      expect(find.byType(LayerOpacitySheet), findsNothing);
+      expect(find.byKey(const Key('nav_map')), findsOneWidget);
+      expect(tester.getRect(find.byKey(const Key('bottom_nav'))), beforeNav);
+      expect(tester.getRect(map), beforeMap);
+      expect(tester.getCenter(crosshair), beforeCenter);
+    });
+  }
+
+  testWidgets('opacity and compact navigation move together during open and close', (tester) async {
+    tester.view.physicalSize = const Size(1024, 640);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.reset);
+    await pumpShell(tester, theme: AppTheme.light);
+    await tester.pumpAndSettle();
+    LayerOpacitySheet.show(tester.element(find.byType(MapScreen)), MapStateNotifier.worldKey);
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 40));
+    final panel = find.byKey(const Key('opacity_panel'));
+    final nav = find.byKey(const Key('bottom_nav'));
+    expect(tester.getRect(nav).bottom, closeTo(tester.getRect(panel).top - 4, .5));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const Key('opacity_done')));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 40));
+    expect(tester.getRect(nav).bottom, closeTo(tester.getRect(panel).top - 4, .5));
+    expect(find.byKey(const Key('nav_map')), findsNothing);
+    await tester.pumpAndSettle();
+    expect(find.byType(LayerOpacitySheet), findsNothing);
+    expect(find.byKey(const Key('nav_map')), findsOneWidget);
+  });
+
 }

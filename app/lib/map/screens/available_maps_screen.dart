@@ -181,7 +181,7 @@ class _AvailableMapsScreenState extends ConsumerState<AvailableMapsScreen> {
     }
     if (!save) return true;
     if (!mounted) return false;
-    final name = await FavoriteSetNameDialog.ask(context, title: 'Сохранить в избранные');
+    final name = await FavoriteSetNameDialog.ask(context, title: 'Сохранить в избранные', optionalName: true);
     if (name == null) return false;
     await ref.read(mapLayersProvider.notifier).savePreset(name);
     return true;

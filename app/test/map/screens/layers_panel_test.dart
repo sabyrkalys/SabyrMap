@@ -9,18 +9,29 @@ import 'dart:io';
 import 'package:app/map/screens/on_screen/on_screen_layer_row.dart';
 import 'package:app/map/services/map_previews.dart';
 import 'package:app/map/state/map_layers_controller.dart';
+import 'package:app/theme/app_theme.dart';
+import 'package:app/theme/app_text_scaler.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 import 'on_screen/harness.dart';
 
 void main() {
+  setUpAll(() async {
+    final font = FontLoader('Roboto');
+    for (final name in ['Regular', 'Medium', 'Bold']) {
+      font.addFont(rootBundle.load('assets/fonts/Roboto-$name.ttf'));
+    }
+    await font.load();
+    await (FontLoader('MaterialIcons')..addFont(rootBundle.load('fonts/MaterialIcons-Regular.otf'))).load();
+  });
   final h = LayersHarness();
 
   List<String> rowTitles(WidgetTester tester) => [
-        for (final finder in [find.text('OSM Standard Raster'), find.text('Яндекс Гибрид'), find.text('Базовая карта')])
-          if (finder.evaluate().isNotEmpty) '${tester.getTopLeft(finder.first).dy}',
-      ];
+    for (final finder in [find.text('OSM Standard Raster'), find.text('Яндекс Гибрид'), find.text('Базовая карта')])
+      if (finder.evaluate().isNotEmpty) '${tester.getTopLeft(finder.first).dy}',
+  ];
 
   testWidgets('layers top → bottom, then the map (eye, no opacity button), then the base map', (tester) async {
     await h.pump(tester, saved: stateWith(const [hybridLayer, osmLayer]));
@@ -33,15 +44,17 @@ void main() {
     expect(find.text('OpenFreeMap Liberty'), findsOneWidget);
     final baseRow = find.byKey(const Key('layer_base_row'));
     expect(find.descendant(of: baseRow, matching: find.byIcon(Icons.visibility)), findsOneWidget);
-    expect(find.descendant(of: find.byKey(const Key('layer_world_row')), matching: find.byIcon(Icons.visibility)),
-        findsNothing);
+    expect(
+      find.descendant(of: find.byKey(const Key('layer_world_row')), matching: find.byIcon(Icons.visibility)),
+      findsNothing,
+    );
     expect(find.descendant(of: baseRow, matching: find.byIcon(Icons.layers_outlined)), findsNothing);
     expect(find.descendant(of: baseRow, matching: find.byIcon(Icons.more_vert)), findsOneWidget);
   });
 
   testWidgets('row: «N % непрозрачн.», the eye hides the layer and changes its icon', (tester) async {
     await h.pump(tester, saved: stateWith(const [hybridLayer]));
-    expect(find.text('75 % непрозрачн.'), findsOneWidget);
+    expect(find.text('75\u202f% непрозрачн.'), findsOneWidget);
     final eye = find.byKey(const Key('layer_visible_yandex-hybrid'));
     expect(find.descendant(of: eye, matching: find.byIcon(Icons.visibility)), findsOneWidget);
     await tester.tap(eye);
@@ -51,8 +64,9 @@ void main() {
     expect(find.descendant(of: eye, matching: find.byIcon(Icons.visibility_off)), findsOneWidget);
   });
 
-  testWidgets('the layers icon and a tap on the row hide the panel behind the opacity sheet; ✓ brings it back',
-      (tester) async {
+  testWidgets('the layers icon and a tap on the row hide the panel behind the opacity sheet; ✓ brings it back', (
+    tester,
+  ) async {
     await h.pump(tester, saved: stateWith(const [hybridLayer]));
     await tester.tap(find.byKey(const Key('layer_opacity_yandex-hybrid')));
     await tester.pumpAndSettle();
@@ -128,8 +142,12 @@ void main() {
 
   testWidgets('dragging a layer by its ≡ handle reorders the map (top of the list = top of the map)', (tester) async {
     await h.pump(tester, saved: stateWith(const [hybridLayer, osmLayer]));
-    expect(find.byIcon(Icons.drag_handle), findsNWidgets(4),
-        reason: 'two layers, the orthophotos (the harness catalog always has one) and the map');
+    expect(find.byIcon(Icons.drag_handle), findsNothing);
+    expect(
+      find.byType(ReorderableDragStartListener),
+      findsNWidgets(4),
+      reason: 'two layers, the orthophotos (the harness catalog always has one) and the map',
+    );
     // Сверху вниз: Ортофотопланы, OSM, затем Гибрид. Тянем Гибрид за ручку наверх.
     final handle = find.byKey(const Key('layer_drag_yandex-hybrid'));
     final gesture = await tester.startGesture(tester.getCenter(handle));
@@ -151,8 +169,7 @@ void main() {
     expect(h.state.overlays.map((l) => l.sourceId), ['osm-standard', 'yandex-hybrid']);
   });
 
-  testWidgets('orthophotos: above the layers by default, now draggable too; its eye is the map switch',
-      (tester) async {
+  testWidgets('orthophotos: above the layers by default, now draggable too; its eye is the map switch', (tester) async {
     await h.pump(tester, saved: stateWith(const [hybridLayer]));
     const key = MapStateNotifier.orthophotosKey;
     expect(find.text('Ортофотопланы'), findsOneWidget);
@@ -185,17 +202,24 @@ void main() {
     await tester.tap(find.byKey(const Key('layer_menu_${MapStateNotifier.orthophotosKey}')));
     await tester.pumpAndSettle();
     bool enabled(String key) =>
-        tester.widget<InkWell>(find.descendant(of: find.byKey(Key(key)), matching: find.byType(InkWell)).first).onTap != null;
+        tester.widget<InkWell>(find.descendant(of: find.byKey(Key(key)), matching: find.byType(InkWell)).first).onTap !=
+        null;
     for (final key in ['layer_menu_remove', 'layer_menu_force_refresh']) {
       expect(enabled(key), isFalse, reason: key);
     }
     // Сравнивать нечего: ортофотопланы — группа территорий, а не один слой
     // с адресом в каталоге.
-    for (final key in ['layer_menu_compare', 'layer_menu_remove_others']) {
+    for (final key in ['layer_menu_compare']) {
       expect(find.byKey(Key(key)), findsNothing, reason: key);
     }
-    for (final key
-        in ['layer_menu_details', 'layer_menu_opacity', 'layer_menu_color', 'layer_menu_invert', 'layer_menu_move_up']) {
+    for (final key in [
+      'layer_menu_details',
+      'layer_menu_remove_others',
+      'layer_menu_opacity',
+      'layer_menu_color',
+      'layer_menu_invert',
+      'layer_menu_move_up',
+    ]) {
       expect(enabled(key), isTrue, reason: key);
     }
     await tester.tap(find.byKey(const Key('layer_menu_invert')));
@@ -208,9 +232,14 @@ void main() {
     final mapY = tester.getTopLeft(find.byKey(const Key('layer_base_row'))).dy;
     final worldY = tester.getTopLeft(find.byKey(const Key('layer_world_row'))).dy;
     expect(mapY < worldY, isTrue);
-    expect(find.descendant(of: find.byKey(const Key('layer_base_row')), matching: find.text('Карта · 100 % непрозрачн.')), findsOneWidget);
-    expect(find.descendant(of: find.byKey(const Key('layer_world_row')), matching: find.text('100 % непрозрачн.')),
-        findsOneWidget);
+    expect(
+      find.descendant(of: find.byKey(const Key('layer_base_row')), matching: find.text('100\u202f% непрозрачн.')),
+      findsOneWidget,
+    );
+    expect(
+      find.descendant(of: find.byKey(const Key('layer_world_row')), matching: find.text('100\u202f% непрозрачн.')),
+      findsOneWidget,
+    );
 
     await tester.tap(find.text('Базовая карта'));
     await tester.pumpAndSettle();
@@ -221,7 +250,9 @@ void main() {
     expect(h.store.saved!.worldOpacity, 0.3);
   });
 
-  testWidgets('the map row has an eye that hides the chosen map (remembered); the base map has a picture', (tester) async {
+  testWidgets('the map row has an eye that hides the chosen map (remembered); the base map has a picture', (
+    tester,
+  ) async {
     await h.pump(tester);
     final eye = find.byKey(const Key('layer_base_visible'));
     expect(find.descendant(of: eye, matching: find.byIcon(Icons.visibility)), findsOneWidget);
@@ -240,53 +271,51 @@ void main() {
     expect(((ink.decoration! as BoxDecoration).image!.image as AssetImage).assetName, 'assets/base/world_preview.jpg');
   });
 
-  testWidgets('the base map menu offers only details and opacity', (tester) async {
+  testWidgets('the world map menu offers only details', (tester) async {
     await h.pump(tester, saved: stateWith(const [hybridLayer]));
     await tester.tap(find.byKey(const Key('layer_menu_world')));
     await tester.pumpAndSettle();
     bool enabled(String key) =>
-        tester.widget<InkWell>(find.descendant(of: find.byKey(Key(key)), matching: find.byType(InkWell)).first).onTap != null;
+        tester.widget<InkWell>(find.descendant(of: find.byKey(Key(key)), matching: find.byType(InkWell)).first).onTap !=
+        null;
     expect(enabled('layer_menu_details'), isTrue);
-    expect(enabled('layer_menu_opacity'), isTrue);
-    for (final key in ['layer_menu_remove', 'layer_menu_color', 'layer_menu_invert']) {
-      expect(enabled(key), isFalse, reason: key);
+    for (final key in ['layer_menu_opacity', 'layer_menu_remove', 'layer_menu_color', 'layer_menu_invert']) {
+      expect(find.byKey(Key(key)), findsNothing, reason: key);
     }
     for (final key in ['layer_menu_compare', 'layer_menu_remove_others', 'layer_menu_move_up']) {
       expect(find.byKey(Key(key)), findsNothing, reason: key);
     }
   });
 
-  testWidgets('«Добавить слой» opens the catalog in overlay-picking mode', (tester) async {
+  testWidgets('available maps remain accessible from the header without an extra footer', (tester) async {
     await h.pump(tester);
-    expect(find.text('Добавить слой (0/3)'), findsOneWidget);
-    await tester.tap(find.byKey(const Key('layers_add')));
+    expect(find.byKey(const Key('layers_add')), findsNothing);
+    await tester.tap(find.byKey(const Key('layers_header_maps')));
     await tester.pumpAndSettle();
     expect(find.byType(AvailableMapsScreen), findsOneWidget);
-    expect(find.text('Добавить слой'), findsOneWidget);
   });
 
-  testWidgets('over a Google base, adding is refused with the reason', (tester) async {
-    await h.pump(tester, saved: stateWith(const [], base: 'google-satellite'));
-    await tester.tap(find.byKey(const Key('layers_add')));
-    await tester.pumpAndSettle();
-    expect(find.byType(AvailableMapsScreen), findsNothing);
-    expect(find.text(LayerManager.isolatedMessage), findsOneWidget);
-  });
-
-  testWidgets('a tap on the map row opens the available maps to change it', (tester) async {
+  testWidgets('the selected map opens opacity and retains the chosen value', (tester) async {
     await h.pump(tester);
     await tester.tap(find.byKey(const Key('layer_base_row')));
     await tester.pumpAndSettle();
-    expect(find.byType(AvailableMapsScreen), findsOneWidget);
+    expect(find.byType(LayerOpacitySheet), findsOneWidget);
+    tester.widget<Slider>(find.byKey(const Key('opacity_slider'))).onChangeEnd!(45);
+    await tester.pumpAndSettle();
+    expect(h.state.mapOpacity, .45);
+    await tester.tap(find.byKey(const Key('opacity_done')));
+    await tester.pumpAndSettle();
+    expect(find.byType(LayersPanel), findsOneWidget);
   });
-
 
   testWidgets('rows have the map picture as a pale background; without one they stay white', (tester) async {
     await h.pump(
       tester,
       saved: stateWith(const [hybridLayer, osmLayer]),
       overrides: [
-        mapPreviewProvider.overrideWith((ref, source) async => source.id == 'osm-standard' ? null : File('/no/${source.id}.jpg')),
+        mapPreviewProvider.overrideWith(
+          (ref, source) async => source.id == 'osm-standard' ? null : File('/no/${source.id}.jpg'),
+        ),
       ],
     );
     DecorationImage? backgroundOf(Finder row) {
@@ -303,4 +332,44 @@ void main() {
     expect((backgroundOf(base)!.image as FileImage).file.path, '/no/ofm-liberty.jpg');
     expect(backgroundOf(osmRow), isNull);
   });
+  for (final viewport in [const Size(640, 1024), const Size(1024, 640), const Size(320, 570), const Size(640, 360)]) {
+    for (final scale in [1.0, 1.6]) {
+      testWidgets('reference panel layout at $viewport, text scale $scale', (tester) async {
+        await h.pump(
+          tester,
+          saved: stateWith(const [hybridLayer]),
+          withOrthophotos: false,
+          viewport: viewport,
+          theme: AppTheme.light,
+          textScaler: AppTextScaler(TextScaler.linear(scale)),
+        );
+        final panel = tester.getRect(find.byKey(const Key('on_screen_layers_panel')));
+        final header = tester.getRect(find.byKey(const Key('layers_header')));
+        expect(panel.right, viewport.width);
+        expect(panel.bottom, viewport.height);
+        expect(header.height, 36);
+        expect(header.width, panel.width);
+        if (viewport.width > viewport.height) {
+          expect(panel, Rect.fromLTWH(viewport.width / 2, 0, viewport.width / 2, viewport.height));
+        } else {
+          expect(panel.width, viewport.width);
+          expect(panel.height, lessThanOrEqualTo(viewport.height * .6));
+          if (scale == 1) expect(panel.height, closeTo(245.6, 2));
+        }
+        expect(find.byIcon(Icons.drag_handle), findsNothing);
+        expect(find.byIcon(Icons.filter_none), findsNWidgets(2));
+        expect(find.byKey(const Key('layers_add')), findsNothing);
+        final base = find.byKey(const Key('layer_base_row'));
+        final surface = find.descendant(of: base, matching: find.byType(Material)).first;
+        final row = tester.getRect(surface);
+        expect(row.left, closeTo(panel.left + 11.2, .1));
+        expect(row.right, closeTo(panel.right - 11.2, .1));
+        if (scale == 1) expect(row.height, closeTo(52.8, 1));
+        final title = find.descendant(of: base, matching: find.text('OpenFreeMap Liberty'));
+        expect(tester.widget<Text>(title).textAlign, TextAlign.right);
+        expect(tester.getRect(title).right, closeTo(row.right - 80, .1));
+        expect(tester.takeException(), isNull);
+      });
+    }
+  }
 }

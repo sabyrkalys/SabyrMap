@@ -6,6 +6,8 @@ import 'package:app/map/screens/layers_panel.dart';
 import 'package:app/map/screens/on_screen/layer_context_menu.dart';
 import 'package:app/map/screens/on_screen/layer_opacity_sheet.dart';
 import 'package:app/map/services/layer_manager.dart';
+import 'package:app/theme/app_theme.dart';
+import 'package:app/theme/app_text_scaler.dart';
 import 'package:app/map/state/map_layers_controller.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -21,7 +23,8 @@ void main() {
   }
 
   bool enabled(WidgetTester tester, String key) =>
-      tester.widget<InkWell>(find.descendant(of: find.byKey(Key(key)), matching: find.byType(InkWell)).first).onTap != null;
+      tester.widget<InkWell>(find.descendant(of: find.byKey(Key(key)), matching: find.byType(InkWell)).first).onTap !=
+      null;
 
   String layerId(String sourceId) => LayerManager.layerIdOf(sourceId);
 
@@ -32,27 +35,74 @@ void main() {
     for (final text in [
       'Яндекс Гибрид',
       'Детали',
-      'Сравнить...',
+      'Сравнить…',
       'Принудительное обновление сохранённых фрагментов карты (только эта сессия)',
       'УПОРЯДОЧИТЬ',
       'Убрать',
       'Убрать остальные',
       'Переместить вверх',
-      'ИЗМЕНИТЬ',
+      'РЕДАКТИРОВАНИЕ',
       'Для сохранения изменений создайте/обновите избранную карту или набор карт.',
       'Непрозрачность',
-      'Изменить цвет',
+      'Редактировать цвет',
+      'Удалить цвет',
+      'Режим смешивания слоёв',
       'Инверсия цветов',
       'ОТМЕНА',
     ]) {
-      expect(find.descendant(of: menu, matching: find.text(text)), findsOneWidget, reason: text);
+      expect(
+        find.descendant(of: menu, matching: find.text(text)),
+        findsOneWidget,
+        reason: text,
+      );
     }
   });
 
-  testWidgets('a layer with only the map: no «Убрать остальные», but it moves and compares', (tester) async {
+  for (final size in [const Size(640, 1024), const Size(1024, 640), const Size(360, 640), const Size(640, 360)]) {
+    testWidgets('dots and long press open the same centered scrollable menu at $size', (tester) async {
+      await h.pump(
+        tester,
+        saved: stateWith(const [hybridLayer]),
+        viewport: size,
+        theme: AppTheme.light,
+        textScaler: const AppTextScaler(TextScaler.noScaling),
+      );
+      await openMenu(tester, 'yandex-hybrid');
+      final dialog = tester.getRect(
+        find.descendant(of: find.byType(Dialog).last, matching: find.byType(Material)).first,
+      );
+      expect(dialog.center.dx, closeTo(size.width / 2, 1));
+      expect(dialog.center.dy, closeTo(size.height / 2, 1));
+      expect(dialog.width, closeTo(size.shortestSide * .85625, 1));
+      expect(dialog.height, lessThanOrEqualTo(size.height * .9));
+      await tester.ensureVisible(find.byKey(const Key('layer_menu_invert')));
+      expect(tester.takeException(), isNull);
+      await tester.tap(find.byKey(const Key('layer_menu_cancel')));
+      await tester.pumpAndSettle();
+      expect(find.byType(LayersPanel), findsOneWidget);
+      await tester.longPress(find.text('Яндекс Гибрид'));
+      await tester.pumpAndSettle();
+      expect(
+        tester.getRect(find.descendant(of: find.byType(Dialog).last, matching: find.byType(Material)).first),
+        dialog,
+      );
+      expect(find.byType(LayersPanel), findsOneWidget);
+    });
+  }
+
+  testWidgets('world map context has only details and cancel, matching the original', (tester) async {
+    await h.pump(tester, saved: stateWith(const [hybridLayer]));
+    await openMenu(tester, 'world');
+    expect(find.byKey(const Key('layer_menu_details')), findsOneWidget);
+    for (final key in ['force_refresh', 'remove', 'opacity', 'color', 'erase', 'blending', 'invert']) {
+      expect(find.byKey(Key('layer_menu_$key')), findsNothing);
+    }
+  });
+
+  testWidgets('a layer with the chosen map can remove the other map and compare', (tester) async {
     await h.pump(tester, saved: stateWith(const [hybridLayer]));
     await openMenu(tester, 'yandex-hybrid');
-    expect(find.byKey(const Key('layer_menu_remove_others')), findsNothing);
+    expect(find.byKey(const Key('layer_menu_remove_others')), findsOneWidget);
     expect(find.byKey(const Key('layer_menu_move_up')), findsOneWidget);
     expect(find.byKey(const Key('layer_menu_compare')), findsOneWidget);
   });
@@ -76,6 +126,8 @@ void main() {
     await tester.tap(find.byKey(const Key('confirm_dialog_ok')));
     await tester.pumpAndSettle();
     expect(h.state.overlays.map((l) => l.sourceId), ['yandex-hybrid']);
+    expect(h.state.baseSourceId, LayerManager.noMapId);
+    expect(h.state.orthophotosOn, isFalse);
   });
 
   testWidgets('for the map «Убрать остальные» asks, then removes all the layers', (tester) async {
@@ -128,8 +180,10 @@ void main() {
     await h.container.read(mapLayersProvider.notifier).setBase(ySat);
     await tester.pumpAndSettle();
     expect(find.byKey(const Key('layer_base_row')), findsOneWidget);
-    expect(find.descendant(of: find.byKey(const Key('layer_base_row')), matching: find.text('Яндекс Спутник')),
-        findsOneWidget);
+    expect(
+      find.descendant(of: find.byKey(const Key('layer_base_row')), matching: find.text('Яндекс Спутник')),
+      findsOneWidget,
+    );
   });
 
   testWidgets('the top layer can be moved down, the others up; a single layer cannot move', (tester) async {
@@ -182,7 +236,7 @@ void main() {
     await tester.tap(find.byKey(const Key('layer_menu_compare')));
     await tester.pumpAndSettle();
     expect(find.byType(CompareSelectDialog), findsOneWidget);
-        await tester.tap(find.byKey(const Key('compare_select_ok')));
+    await tester.tap(find.byKey(const Key('compare_select_ok')));
     await tester.pumpAndSettle();
     expect(find.byType(LayersPanel), findsNothing);
     expect(h.container.read(compareRequestProvider), ['osm-standard', 'yandex-hybrid']);
@@ -220,11 +274,13 @@ void main() {
   testWidgets('«Инверсия цветов» toggles and inverts the layer on the map', (tester) async {
     await h.pump(tester, saved: stateWith(const [hybridLayer]));
     await openMenu(tester, 'yandex-hybrid');
+    await tester.ensureVisible(find.byKey(const Key('layer_menu_invert')));
     await tester.tap(find.byKey(const Key('layer_menu_invert')));
     await tester.pumpAndSettle();
     expect(h.container.read(layerLooksProvider)['yandex-hybrid']!.color.inverted, isTrue);
     expect(h.host.colors[layerId('yandex-hybrid')]!.brightnessMin, 1);
     expect(h.host.colors[layerId('yandex-hybrid')]!.brightnessMax, 0);
+    await tester.ensureVisible(find.byKey(const Key('layer_menu_invert')));
     await tester.tap(find.byKey(const Key('layer_menu_invert')));
     await tester.pumpAndSettle();
     expect(h.container.read(layerLooksProvider), isEmpty);
@@ -246,11 +302,12 @@ void main() {
     );
   });
 
-  testWidgets('«Изменить цвет» opens its screen and hides the panel until ✓; no erase or blending items', (tester) async {
+  testWidgets('colour editor hides panel until done; unsupported renderer actions stay disabled', (tester) async {
     await h.pump(tester, saved: stateWith(const [hybridLayer]));
     await openMenu(tester, 'yandex-hybrid');
-    expect(find.byKey(const Key('layer_menu_erase')), findsNothing);
-    expect(find.byKey(const Key('layer_menu_blending')), findsNothing);
+    expect(enabled(tester, 'layer_menu_erase'), isFalse);
+    expect(enabled(tester, 'layer_menu_blending'), isFalse);
+    await tester.ensureVisible(find.byKey(const Key('layer_menu_color')));
     await tester.tap(find.byKey(const Key('layer_menu_color')));
     await tester.pumpAndSettle();
     expect(find.byType(LayerColorScreen), findsOneWidget);
@@ -273,9 +330,10 @@ void main() {
     expect(h.host.opacities[LayerManager.layerIdOf('osm-standard')], 0.4);
     await tester.tap(find.byKey(const Key('opacity_done')));
     await tester.pumpAndSettle();
-    expect(find.text('Карта · 40 % непрозрачн.'), findsOneWidget);
+    expect(find.text('40\u202f% непрозрачн.'), findsOneWidget);
 
     await openMenu(tester, 'base');
+    await tester.ensureVisible(find.byKey(const Key('layer_menu_invert')));
     await tester.tap(find.byKey(const Key('layer_menu_invert')));
     await tester.pumpAndSettle();
     expect(h.container.read(layerLooksProvider)[MapStateNotifier.mapKey]!.color.inverted, isTrue);
@@ -290,6 +348,7 @@ void main() {
   testWidgets('removing a layer drops its look', (tester) async {
     await h.pump(tester, saved: stateWith(const [hybridLayer]));
     await openMenu(tester, 'yandex-hybrid');
+    await tester.ensureVisible(find.byKey(const Key('layer_menu_invert')));
     await tester.tap(find.byKey(const Key('layer_menu_invert')));
     await tester.pumpAndSettle();
     await tester.tap(find.byKey(const Key('layer_menu_remove')));

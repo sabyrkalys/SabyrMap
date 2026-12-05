@@ -37,13 +37,12 @@ class AppTheme {
 
     return base.copyWith(
       scaffoldBackgroundColor: colorScheme.surface,
+      // Bottom sheets fill their route. Docked panels set their own edge geometry.
+      bottomSheetTheme: const BottomSheetThemeData(constraints: BoxConstraints(minWidth: double.infinity)),
       appBarTheme: AppBarTheme(
         backgroundColor: colorScheme.surface,
         foregroundColor: colorScheme.onSurface,
-        titleTextStyle: base.textTheme.titleLarge?.copyWith(
-          fontWeight: FontWeight.w700,
-          color: colorScheme.onSurface,
-        ),
+        titleTextStyle: base.textTheme.titleLarge?.copyWith(fontWeight: FontWeight.w700, color: colorScheme.onSurface),
         elevation: 0,
       ),
       textTheme: base.textTheme.copyWith(

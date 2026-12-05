@@ -33,6 +33,7 @@ class MapToolDialog extends StatelessWidget {
     this.contentPadding = const EdgeInsets.symmetric(horizontal: 14),
     this.actionsPadding,
     this.maxHeightFactor,
+    this.widthFactor = .85625,
   });
 
   static const ink = Color(0xFF212121);
@@ -54,6 +55,7 @@ class MapToolDialog extends StatelessWidget {
   final EdgeInsetsGeometry titlePadding, contentPadding;
   final EdgeInsetsGeometry? actionsPadding;
   final double? maxHeightFactor;
+  final double widthFactor;
 
   static Widget action(String label, VoidCallback? onPressed, {Key? key}) => TextButton(
     key: key,
@@ -89,7 +91,7 @@ class MapToolDialog extends StatelessWidget {
     final heightFactor = maxHeightFactor ?? (isResultList ? .9 : null);
     return Dialog(
       constraints: BoxConstraints(
-        maxWidth: shortSide * .85625,
+        maxWidth: shortSide * widthFactor,
         maxHeight: heightFactor == null ? double.infinity : screen.height * heightFactor,
       ),
       insetPadding: EdgeInsets.symmetric(horizontal: shortSide * .025, vertical: screen.height < 500 ? 4 : 16),

@@ -73,7 +73,9 @@ class HomeNavScope extends InheritedWidget {
     required this.openSheet,
     required this.isMapOnTop,
     this.openDockedSheet,
+    this.openEdgeToEdgeSheet,
     this.openInformationSheet,
+    this.openMapAdjustmentSheet,
     this.closeMenu,
     required super.child,
   });
@@ -83,7 +85,9 @@ class HomeNavScope extends InheritedWidget {
   /// закрыли.
   final Future<void> Function(WidgetBuilder builder) openSheet;
   final Future<void> Function(WidgetBuilder builder)? openDockedSheet;
+  final Future<void> Function(WidgetBuilder builder)? openEdgeToEdgeSheet;
   final Future<void> Function(WidgetBuilder builder)? openInformationSheet;
+  final Future<void> Function(WidgetBuilder builder)? openMapAdjustmentSheet;
 
   /// Карта сейчас на экране (поверх неё нет другого экрана).
   final bool Function() isMapOnTop;
@@ -107,19 +111,33 @@ class HomeNavScope extends InheritedWidget {
     WidgetBuilder panel, {
     Color? background,
     bool dockInLandscape = false,
+    bool edgeToEdge = false,
   }) {
     final scope = maybeOf(context) ?? current;
     if (scope != null && scope.isMapOnTop()) {
-      final open = dockInLandscape ? scope.openDockedSheet ?? scope.openSheet : scope.openSheet;
+      final open = dockInLandscape
+          ? (edgeToEdge ? scope.openEdgeToEdgeSheet : null) ?? scope.openDockedSheet ?? scope.openSheet
+          : scope.openSheet;
       return open((sheetContext) => _body(sheetContext, panel, background));
     }
+    if (dockInLandscape) return _showDocked(context, (context) => _body(context, panel, background));
     return showModalBottomSheet<void>(
       context: context,
       isScrollControlled: true,
+      constraints: BoxConstraints.tightFor(width: MediaQuery.sizeOf(context).width),
       backgroundColor: Colors.transparent,
       barrierColor: Colors.black12,
       builder: (sheetContext) => _body(sheetContext, panel, background),
     );
+  }
+
+  /// Full-width map adjustment with temporary compact navigation.
+  static Future<void> showMapAdjustment(BuildContext context, WidgetBuilder panel) {
+    final scope = maybeOf(context) ?? current;
+    if (scope != null && scope.isMapOnTop() && scope.openMapAdjustmentSheet != null) {
+      return scope.openMapAdjustmentSheet!(panel);
+    }
+    return showSheet(context, panel);
   }
 
   /// Information shares the existing non-modal dock, with its own compact chrome.
@@ -128,6 +146,10 @@ class HomeNavScope extends InheritedWidget {
     if (scope != null && scope.isMapOnTop() && scope.openInformationSheet != null) {
       return scope.openInformationSheet!(panel);
     }
+    return _showDocked(context, panel);
+  }
+
+  static Future<void> _showDocked(BuildContext context, WidgetBuilder panel) {
     return showGeneralDialog<void>(
       context: context,
       barrierDismissible: true,
@@ -137,11 +159,16 @@ class HomeNavScope extends InheritedWidget {
       pageBuilder: (context, _, _) {
         final size = MediaQuery.sizeOf(context);
         final landscape = size.width > size.height;
-        return SafeArea(child: Align(
-          alignment: landscape ? Alignment.centerRight : Alignment.bottomCenter,
-          child: SizedBox(width: landscape ? size.width / 2 : size.width,
-              height: landscape ? double.infinity : null, child: panel(context)),
-        ));
+        return SafeArea(
+          child: Align(
+            alignment: landscape ? Alignment.centerRight : Alignment.bottomCenter,
+            child: SizedBox(
+              width: landscape ? size.width / 2 : size.width,
+              height: landscape ? double.infinity : null,
+              child: panel(context),
+            ),
+          ),
+        );
       },
     );
   }

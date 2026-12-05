@@ -33,7 +33,7 @@ class HomeShell extends StatefulWidget {
   State<HomeShell> createState() => _HomeShellState();
 }
 
-class _HomeShellState extends State<HomeShell> {
+class _HomeShellState extends State<HomeShell> with TickerProviderStateMixin {
   static const double _panelMargin = 5;
 
   MenuTab? _openTab;
@@ -48,51 +48,70 @@ class _HomeShellState extends State<HomeShell> {
   // карта под ней принимает касания.
   final _scaffold = GlobalKey<ScaffoldState>();
   final _sheetHeight = ValueNotifier<double>(0);
+  bool _adjustmentSheet = false;
+  AnimationController? _sheetSlide;
+  final _sheetSlides = <AnimationController, Completer<void>>{};
 
   /// Меню и кнопки карты по противоположным краям над немодальной шторкой.
-  Widget _sheetNav(MenuBarStyle style, {double dockWidth = 0, double bottomPadding = 0}) =>
-      ValueListenableBuilder<double>(
-        valueListenable: _sheetHeight,
-        builder: (context, height, child) =>
-            Positioned(left: 0, right: dockWidth, bottom: (dockWidth > 0 ? bottomPadding : height) + 8, child: child!),
-        child: Row(
-          crossAxisAlignment: CrossAxisAlignment.end,
-          children: [
-            if (MapSideButtons.builder case final buttons? when style.onRight)
-              Padding(
-                padding: const EdgeInsets.only(left: 16),
-                child: Builder(builder: buttons),
-              ),
-            Expanded(
-              child: MediaQuery.removePadding(
-                context: context,
-                removeBottom: true,
-                child: _BottomNav(
-                  style: style,
-                  destinations: _destinations,
-                  selectedIndex: null,
-                  collapsed: _menuCollapsed,
-                  onExpand: () => setState(() => _menuCollapsed = false),
-                  onCollapse: _collapseMenu,
-                  onSelected: (index) {
-                    _closeSheet();
-                    _onNavSelected(index);
-                  },
-                ),
-              ),
+  Widget _sheetNav(MenuBarStyle style, {double dockWidth = 0, double bottomPadding = 0}) => ListenableBuilder(
+    listenable: Listenable.merge([_sheetHeight, if (_sheetSlide != null) _sheetSlide!]),
+    builder: (context, child) => Positioned(
+      left: 0,
+      right: dockWidth,
+      bottom:
+          (dockWidth > 0
+              ? bottomPadding
+              : _sheetHeight.value * (_adjustmentSheet ? Curves.fastOutSlowIn.transform(_sheetSlide?.value ?? 1) : 1)) +
+          (_adjustmentSheet ? 0 : 8),
+      child: child!,
+    ),
+    child: Row(
+      crossAxisAlignment: CrossAxisAlignment.end,
+      children: [
+        if (MapSideButtons.builder case final buttons? when style.onRight)
+          Padding(
+            padding: EdgeInsets.only(left: 16, bottom: _adjustmentSheet ? 8 : 0),
+            child: Builder(builder: buttons),
+          ),
+        Expanded(
+          child: MediaQuery.removePadding(
+            context: context,
+            removeBottom: true,
+            child: _BottomNav(
+              style: style,
+              destinations: _adjustmentSheet ? [_destinations.first, _destinations.last] : _destinations,
+              selectedIndex: null,
+              collapsed: _menuCollapsed || _edgeToEdgeSheet,
+              onExpand: () {
+                if (_edgeToEdgeSheet) {
+                  _closeSheet();
+                  _onNavSelected(0);
+                } else {
+                  setState(() => _menuCollapsed = false);
+                }
+              },
+              onCollapse: _collapseMenu,
+              onSelected: (index) {
+                final destination = _adjustmentSheet && index == 1 ? _destinations.length - 1 : index;
+                _closeSheet();
+                _onNavSelected(destination);
+              },
             ),
-            if (MapSideButtons.builder case final buttons? when !style.onRight)
-              Padding(
-                padding: const EdgeInsets.only(right: 16),
-                child: Builder(builder: buttons),
-              ),
-          ],
+          ),
         ),
-      );
+        if (MapSideButtons.builder case final buttons? when !style.onRight)
+          Padding(
+            padding: EdgeInsets.only(right: 16, bottom: _adjustmentSheet ? 8 : 0),
+            child: Builder(builder: buttons),
+          ),
+      ],
+    ),
+  );
   PersistentBottomSheetController? _sheet;
   WidgetBuilder? _dockedSheetBuilder;
   LocalHistoryEntry? _dockedSheetEntry;
   bool _informationSheet = false;
+  bool _edgeToEdgeSheet = false;
 
   bool get _hasSheet => _sheet != null || _dockedSheetEntry != null;
 
@@ -101,7 +120,7 @@ class _HomeShellState extends State<HomeShell> {
     _sheet?.close();
   }
 
-  Future<void> _openDockedSheet(WidgetBuilder builder, {bool information = false}) {
+  Future<void> _openDockedSheet(WidgetBuilder builder, {bool information = false, bool edgeToEdge = false}) {
     _closeSheet();
     final route = ModalRoute.of(context);
     if (route == null) return _openSheet(builder);
@@ -116,6 +135,7 @@ class _HomeShellState extends State<HomeShell> {
           _dockedSheetEntry = null;
           _dockedSheetBuilder = null;
           _informationSheet = false;
+          _edgeToEdgeSheet = false;
         });
         _sheetHeight.value = 0;
         container.read(mapSheetOpenProvider.notifier).set(_hasSheet);
@@ -126,18 +146,30 @@ class _HomeShellState extends State<HomeShell> {
       _dockedSheetEntry = entry;
       _dockedSheetBuilder = builder;
       _informationSheet = information;
+      _edgeToEdgeSheet = edgeToEdge;
+      _adjustmentSheet = false;
+      _sheetSlide = null;
       _openTab = null;
     });
     container.read(mapSheetOpenProvider.notifier).set(true);
     return closed.future;
   }
 
-  Future<void> _openSheet(WidgetBuilder builder) {
+  Future<void> _openSheet(WidgetBuilder builder, {bool adjustment = false}) {
     _closeSheet();
     final container = ProviderScope.containerOf(context, listen: false);
     // В шторке — только панель: меню и кнопки карты над ней стоят в Stack
     // главного экрана (_sheetNav), и пустые места между ними пропускают
     // касания к карте (Material шторки забирал бы их все).
+    final duration = MediaQuery.disableAnimationsOf(context) ? Duration.zero : QuickEntrance.duration;
+    final slide = adjustment ? AnimationController(vsync: this, duration: duration, reverseDuration: duration) : null;
+    if (slide != null) {
+      final dismissed = Completer<void>();
+      _sheetSlides[slide] = dismissed;
+      slide.addStatusListener((status) {
+        if (status == AnimationStatus.dismissed && !dismissed.isCompleted) dismissed.complete();
+      });
+    }
     final controller = _scaffold.currentState!.showBottomSheet(
       (sheetContext) => MeasureSize(
         onSize: (size) => _sheetHeight.value = size.height,
@@ -145,17 +177,30 @@ class _HomeShellState extends State<HomeShell> {
         child: SizedBox(width: double.infinity, child: builder(sheetContext)),
       ),
       backgroundColor: Colors.transparent,
+      constraints: BoxConstraints.tightFor(width: MediaQuery.sizeOf(context).width),
+      transitionAnimationController: slide,
       elevation: 0,
       enableDrag: false,
     );
     setState(() {
       _sheet = controller;
+      _adjustmentSheet = adjustment;
+      _sheetSlide = slide;
       _openTab = null;
     });
     container.read(mapSheetOpenProvider.notifier).set(true);
-    return controller.closed.whenComplete(() {
-      if (!identical(_sheet, controller)) return;
+    return controller.closed.whenComplete(() async {
+      // Scaffold completes closed when reverse starts, before the sheet leaves
+      // the screen. Keep the controller and navigation alive until it finishes.
+      final dismissed = _sheetSlides[slide];
+      if (slide != null && dismissed != null) {
+        if (!slide.isDismissed) await dismissed.future;
+        if (_sheetSlides.remove(slide) != null) slide.dispose();
+      }
+      if (!mounted || !identical(_sheet, controller)) return;
       _sheet = null;
+      _adjustmentSheet = false;
+      _sheetSlide = null;
       _sheetHeight.value = 0;
       if (mounted) {
         setState(() {});
@@ -224,6 +269,11 @@ class _HomeShellState extends State<HomeShell> {
     _dockedSheetEntry = null;
     dockedSheet?.remove();
     _sheetHeight.dispose();
+    for (final entry in _sheetSlides.entries) {
+      entry.key.dispose();
+      if (!entry.value.isCompleted) entry.value.complete();
+    }
+    _sheetSlides.clear();
     super.dispose();
   }
 
@@ -359,7 +409,9 @@ class _HomeShellState extends State<HomeShell> {
                 ),
                 select: _onNavSelected,
                 openSheet: _openSheet,
+                openMapAdjustmentSheet: (builder) => _openSheet(builder, adjustment: true),
                 openDockedSheet: _openDockedSheet,
+                openEdgeToEdgeSheet: (builder) => _openDockedSheet(builder, edgeToEdge: true),
                 openInformationSheet: (builder) => _openDockedSheet(builder, information: true),
                 isMapOnTop: _isMapOnTop,
                 closeMenu: () {
@@ -370,7 +422,9 @@ class _HomeShellState extends State<HomeShell> {
                     final padding = MediaQuery.paddingOf(context);
                     final viewport = MediaQuery.sizeOf(context);
                     final landscape = viewport.width > viewport.height;
-                    final dockWidth = _dockedSheetBuilder != null && landscape ? viewport.width / 2 - (_informationSheet ? 0 : 8) : 0.0;
+                    final dockWidth = _dockedSheetBuilder != null && landscape
+                        ? viewport.width / 2 - (_informationSheet || _edgeToEdgeSheet ? 0 : 8)
+                        : 0.0;
                     final sideWidth = tripOpen && landscape ? viewport.width * .40 : 0.0;
                     final bottomHeight = tripOpen && !landscape ? viewport.height * .30 : 0.0;
                     return Stack(
@@ -546,7 +600,9 @@ class _HomeShellState extends State<HomeShell> {
                       );
                       // Шторка над картой: меню — её часть, над ней.
                       if (_hasSheet) return const SizedBox.shrink();
-                      if (!SetPanel.isActive(editMode) && !landmarkServices.measureController.state.panelVisible) return nav;
+                      if (!SetPanel.isActive(editMode) && !landmarkServices.measureController.state.panelVisible) {
+                        return nav;
+                      }
                       // Меню — над шторкой: она сама отступает от системных
                       // кнопок, меню — нет.
                       return Padding(

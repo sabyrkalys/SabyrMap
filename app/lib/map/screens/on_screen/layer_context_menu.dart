@@ -2,12 +2,12 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../../dialogs/confirm_dialog.dart';
-import '../../../explorer/sheet_menu.dart';
-import '../../../home/home_nav_scope.dart';
+import '../../../theme/app_text_scaler.dart';
 import '../../catalog/catalog_repository.dart';
 import '../../models/layer_look.dart';
 import '../../services/layer_manager.dart';
 import '../../state/map_layers_controller.dart';
+import '../../tools/map_tool_dialog.dart';
 import '../../transfer/map_file_transfer_flow.dart';
 import '../compare/compare_mode_screen.dart';
 import '../compare/compare_select_dialog.dart';
@@ -15,10 +15,11 @@ import '../layer_details/layer_details_screen.dart';
 import '../layer_look/layer_color_screen.dart';
 import '../layers_panel.dart';
 import 'force_refresh_dialog.dart';
+import 'layer_menu_dialog.dart';
 import 'layer_opacity_sheet.dart';
 
-/// Меню слоя «Карт на экране»: детали, порядок и вид слоя. Для базовой
-/// карты ([baseId]) доступны только детали: её не убрать и не изменить.
+/// Меню слоя «Карт на экране»: детали, порядок и вид слоя. Для базы
+/// мира доступны только детали; выбранная карта обозначается [baseId].
 class LayerContextMenu extends ConsumerWidget {
   const LayerContextMenu({super.key, required this.sourceId, this.fromPanel = false});
 
@@ -31,8 +32,10 @@ class LayerContextMenu extends ConsumerWidget {
   /// панель, чтобы карта была видна, и возвращают её после.
   final bool fromPanel;
 
-  static Future<void> show(BuildContext context, String sourceId, {bool fromPanel = false}) =>
-      HomeNavScope.showSheet(context, (_) => LayerContextMenu(sourceId: sourceId, fromPanel: fromPanel));
+  static Future<void> show(BuildContext context, String sourceId, {bool fromPanel = false}) => showMapToolDialog<void>(
+    context,
+    builder: (_) => LayerContextMenu(sourceId: sourceId, fromPanel: fromPanel),
+  );
 
   bool get _isBase => sourceId == baseId;
 
@@ -60,11 +63,14 @@ class LayerContextMenu extends ConsumerWidget {
     final stackId = _isBase ? MapStateNotifier.mapKey : sourceId;
     final movable = stack.contains(stackId) && stack.length > 1;
     final isTop = movable && stack.first == stackId;
-    // Есть что убирать: у карты — хоть один слой, у слоя — другие слои.
-    final hasOthers = (_isBase && hasMap && ids.isNotEmpty) || (onMap && ids.length > 1);
+    // У слоя другим объектом считается и выбранная карта. Постоянная
+    // база мира не убирается; выключенные ортофотопланы не считаем.
+    final hasOthers =
+        (_isBase ? ids.isNotEmpty : hasMap || ids.any((id) => id != sourceId)) ||
+        (sourceId != MapStateNotifier.orthophotosKey && state.orthophotosOn);
     // Ортофотопланы: только вид (непрозрачность, цвет); убираются кнопкой.
     final isOrthophotos = sourceId == MapStateNotifier.orthophotosKey;
-    // Встроенная карта мира: только непрозрачность.
+    // Встроенная карта мира: только детали.
     final isWorld = sourceId == MapStateNotifier.worldKey;
     final editable = !_isBase && onMap;
     final lookEditable = editable || isOrthophotos || (_isBase && hasMap);
@@ -80,24 +86,27 @@ class LayerContextMenu extends ConsumerWidget {
     /// Как [openSheet], но на время экрана прячет «Карты на экране».
     Future<void> openOverMap(Future<void> Function(BuildContext context) open) async {
       final under = navigator.context;
-      // Немодальная шторка над картой одна: меню слоя уже заменило «Карты
-      // на экране», закрыть нужно только его. Модальные (не с карты) —
-      // меню поверх панели, закрыть оба.
-      final stacked = !HomeNavScope.sheetsOverMap(context);
+      // Меню — отдельное модальное окно: панель остаётся под ним.
       navigator.pop();
       if (!fromPanel) return open(under);
-      if (stacked) navigator.pop();
+      navigator.pop();
       await open(under);
       if (under.mounted) await LayersPanel.show(under);
     }
 
-    /// У слоя — убрать другие слои, у карты — все слои.
+    /// Оставляет выбранную строку и постоянную базу мира.
     Future<void> removeOthers() async {
+      final underlyingContext = navigator.context;
       if (!await showConfirmDialog(context, title: 'Убрать остальные слои?')) return;
+      if (!underlyingContext.mounted) return;
       navigator.pop();
-      for (final id in ids.where((id) => id != sourceId)) {
-        await notifier.removeOverlay(id);
-      }
+      await runLayerChange(underlyingContext, () async {
+        for (final id in ids.where((id) => id != sourceId)) {
+          await notifier.removeOverlay(id);
+        }
+        if (!_isBase && hasMap) await notifier.removeMap();
+        if (!isOrthophotos && state.orthophotosOn) await notifier.setOrthophotosOn(false);
+      });
     }
 
     /// Выбор слоёв, затем режим сравнения поверх главной карты: шторки
@@ -119,140 +128,162 @@ class LayerContextMenu extends ConsumerWidget {
       if (on) await notifier.refreshTiles();
     }
 
-    return SheetMenu(
+    return LayerMenuDialog(
       title: name,
+      onCancel: () => navigator.pop(),
       children: [
-        SheetMenuItem(
+        LayerMenuItem(
           key: const Key('layer_menu_details'),
-          icon: Icons.info_outline,
-          color: SheetMenuColors.accent,
+          icon: Icons.find_in_page_outlined,
+          color: LayerMenuColors.accent,
           label: 'Детали',
           onTap: noMap ? null : () => openSheet((c) => LayerDetailsScreen.show(c, realId, layerMenuId: sourceId)),
         ),
-        if (exchangePath != null && source != null)
-          SheetMenuItem(
-            key: const Key('layer_menu_export_file'),
-            icon: Icons.file_upload_outlined,
-            color: SheetMenuColors.accent,
-            label: 'Экспортировать файл…',
-            onTap: () => openSheet((c) => MapFileTransferFlow.exportFile(c, source, exchangePath)),
+        if (!isWorld) ...[
+          if (exchangePath != null && source != null)
+            LayerMenuItem(
+              key: const Key('layer_menu_export_file'),
+              icon: Icons.file_upload_outlined,
+              color: LayerMenuColors.accent,
+              label: 'Экспортировать файл…',
+              onTap: () => openSheet((c) => MapFileTransferFlow.exportFile(c, source, exchangePath)),
+            ),
+          // Сравнивают слои и карту между собой; одной карте сравнивать не с
+          // чем — пункта нет, пока не добавлен ещё слой. Ортофотопланы —
+          // группа территорий, а не один слой с адресом в каталоге — его нет
+          // и здесь, хотя переставлять их теперь можно.
+          if (movable && !isOrthophotos)
+            LayerMenuItem(
+              key: const Key('layer_menu_compare'),
+              icon: Icons.compare,
+              color: LayerMenuColors.accent,
+              label: 'Сравнить…',
+              onTap: startCompare,
+            ),
+          LayerMenuItem(
+            key: const Key('layer_menu_force_refresh'),
+            icon: look.forceRefresh ? Icons.check_box : Icons.check_box_outline_blank,
+            color: LayerMenuColors.accent,
+            label: 'Принудительное обновление сохранённых фрагментов карты (только эта сессия)',
+            // Файлы на телефоне (ортофотопланы, базовая карта) обновлять неоткуда.
+            onTap: editable || (_isBase && hasMap) ? toggleForceRefresh : null,
           ),
-        // Сравнивают слои и карту между собой; одной карте сравнивать не с
-        // чем — пункта нет, пока не добавлен ещё слой. Ортофотопланы —
-        // группа территорий, а не один слой с адресом в каталоге — его нет
-        // и здесь, хотя переставлять их теперь можно.
-        if (movable && !isOrthophotos)
-          SheetMenuItem(
-            key: const Key('layer_menu_compare'),
-            icon: Icons.compare,
-            color: SheetMenuColors.accent,
-            label: 'Сравнить...',
-            onTap: startCompare,
+          const LayerMenuSection('Упорядочить'),
+          LayerMenuItem(
+            key: const Key('layer_menu_remove'),
+            icon: Icons.close,
+            color: LayerMenuColors.accent,
+            label: 'Убрать',
+            onTap: editable || (_isBase && !noMap)
+                ? () {
+                    navigator.pop();
+                    runLayerChange(
+                      context,
+                      () async => _isBase ? await notifier.removeMap() : await notifier.removeOverlay(sourceId),
+                    );
+                  }
+                : null,
           ),
-        SheetMenuItem(
-          key: const Key('layer_menu_force_refresh'),
-          icon: Icons.refresh,
-          color: SheetMenuColors.accent,
-          label: 'Принудительное обновление сохранённых фрагментов карты (только эта сессия)',
-          // Файлы на телефоне (ортофотопланы, базовая карта) обновлять неоткуда.
-          onTap: editable || (_isBase && hasMap) ? toggleForceRefresh : null,
-          trailing: Icon(
-            look.forceRefresh ? Icons.check_box : Icons.check_box_outline_blank,
-            color: editable || (_isBase && hasMap) ? SheetMenuColors.accent : SheetMenuColors.disabled,
+          // Без других слоёв убирать и двигать нечего — пунктов нет.
+          if (hasOthers)
+            LayerMenuItem(
+              key: const Key('layer_menu_remove_others'),
+              icon: Icons.layers_clear,
+              color: LayerMenuColors.accent,
+              label: 'Убрать остальные',
+              onTap: removeOthers,
+            ),
+          if (movable)
+            LayerMenuItem(
+              key: const Key('layer_menu_move_up'),
+              // Верхний слой — только вниз, остальные — вверх.
+              icon: isTop ? Icons.arrow_downward : Icons.arrow_upward,
+              color: LayerMenuColors.accent,
+              label: isTop ? 'Переместить вниз' : 'Переместить вверх',
+              onTap: () {
+                final order = List.of(stack);
+                final i = order.indexOf(stackId);
+                order
+                  ..removeAt(i)
+                  ..insert(isTop ? i + 1 : i - 1, stackId);
+                runLayerChange(context, () => notifier.reorderStack(order));
+              },
+            ),
+          const LayerMenuSection('Редактирование'),
+          LayerMenuItem(
+            key: const Key('layer_menu_opacity'),
+            icon: Icons.filter_none,
+            color: LayerMenuColors.edit,
+            label: 'Непрозрачность',
+            onTap: lookEditable || isWorld ? () => openOverMap((c) => LayerOpacitySheet.show(c, lookId)) : null,
           ),
-        ),
-        const SheetMenuSection('Упорядочить'),
-        SheetMenuItem(
-          key: const Key('layer_menu_remove'),
-          icon: Icons.close,
-          color: SheetMenuColors.accent,
-          label: 'Убрать',
-          onTap: editable || (_isBase && !noMap)
-              ? () {
-                  navigator.pop();
-                  runLayerChange(
-                    context,
-                    () async => _isBase ? await notifier.removeMap() : await notifier.removeOverlay(sourceId),
-                  );
-                }
-              : null,
-        ),
-        // Без других слоёв убирать и двигать нечего — пунктов нет.
-        if (hasOthers)
-          SheetMenuItem(
-            key: const Key('layer_menu_remove_others'),
-            icon: Icons.layers_clear,
-            color: SheetMenuColors.accent,
-            label: 'Убрать остальные',
-            onTap: removeOthers,
-          ),
-        if (movable)
-          SheetMenuItem(
-            key: const Key('layer_menu_move_up'),
-            // Верхний слой — только вниз, остальные — вверх.
-            icon: isTop ? Icons.arrow_downward : Icons.arrow_upward,
-            color: SheetMenuColors.accent,
-            label: isTop ? 'Переместить вниз' : 'Переместить вверх',
-            onTap: () {
-              final order = List.of(stack);
-              final i = order.indexOf(stackId);
-              order
-                ..removeAt(i)
-                ..insert(isTop ? i + 1 : i - 1, stackId);
-              runLayerChange(context, () => notifier.reorderStack(order));
-            },
-          ),
-        const SheetMenuSection('Изменить'),
-        const Padding(
-          key: Key('layer_menu_info'),
-          padding: EdgeInsets.symmetric(vertical: 8),
-          child: Row(
-            children: [
-              Icon(Icons.info_outline, size: 18, color: SheetMenuColors.info),
-              SizedBox(width: 8),
-              Expanded(
-                child: Text(
-                  'Для сохранения изменений создайте/обновите избранную карту или набор карт.',
-                  style: TextStyle(fontSize: 13, color: SheetMenuColors.info),
-                ),
-              ),
-            ],
-          ),
-        ),
-        SheetMenuItem(
-          key: const Key('layer_menu_opacity'),
-          icon: Icons.layers_outlined,
-          color: SheetMenuColors.edit,
-          label: 'Непрозрачность',
-          onTap: lookEditable || isWorld ? () => openOverMap((c) => LayerOpacitySheet.show(c, lookId)) : null,
-        ),
-        SheetMenuItem(
-          key: const Key('layer_menu_color'),
-          icon: Icons.palette_outlined,
-          color: SheetMenuColors.edit,
-          label: 'Изменить цвет',
-          onTap: lookEditable ? () => openOverMap((c) => LayerColorScreen.show(c, lookId)) : null,
-        ),
-        SheetMenuItem(
-          key: const Key('layer_menu_invert'),
-          icon: Icons.invert_colors,
-          color: SheetMenuColors.edit,
-          label: 'Инверсия цветов',
-          onTap: lookEditable
-              ? () => runLayerChange(
-                  context,
-                  () => notifier.setLook(
-                    lookId,
-                    look.copyWith(color: look.color.copyWith(inverted: !look.color.inverted)),
+          const Padding(
+            key: Key('layer_menu_info'),
+            padding: EdgeInsets.fromLTRB(36, 0, 6, 0),
+            child: Row(
+              children: [
+                Icon(Icons.info_outline, size: 12, color: LayerMenuColors.info),
+                SizedBox(width: 6),
+                Expanded(
+                  child: Text(
+                    'Для сохранения изменений создайте/обновите избранную карту или набор карт.',
+                    style: TextStyle(
+                      fontSize: 14 / AppTextScaler.factor,
+                      letterSpacing: .2,
+                      height: 1.25,
+                      color: LayerMenuColors.info,
+                    ),
                   ),
-                )
-              : null,
-          trailing: Icon(
-            look.color.inverted ? Icons.check_box : Icons.check_box_outline_blank,
-            color: lookEditable ? SheetMenuColors.edit : SheetMenuColors.disabled,
+                ),
+              ],
+            ),
           ),
-        ),
-        SheetMenuCancel(buttonKey: const Key('layer_menu_cancel'), onPressed: () => navigator.pop()),
+          LayerMenuItem(
+            key: const Key('layer_menu_color'),
+            icon: Icons.palette_outlined,
+            color: LayerMenuColors.edit,
+            label: 'Редактировать цвет',
+            onTap: lookEditable ? () => openOverMap((c) => LayerColorScreen.show(c, lookId)) : null,
+          ),
+          // Эти операции пока не поддерживает действующий рендерер карты.
+          // Модели настроек сами по себе не меняют изображение MapLibre.
+          const LayerMenuItem(
+            key: Key('layer_menu_erase'),
+            icon: Icons.cleaning_services,
+            color: LayerMenuColors.edit,
+            label: 'Удалить цвет',
+            onTap: null,
+          ),
+          const LayerMenuItem(
+            key: Key('layer_menu_blending'),
+            icon: Icons.opacity,
+            color: LayerMenuColors.edit,
+            label: 'Режим смешивания слоёв',
+            onTap: null,
+          ),
+          const Padding(
+            padding: EdgeInsets.fromLTRB(56, 0, 8, 8),
+            child: Text(
+              'Функции в разработке',
+              style: TextStyle(fontSize: 14 / AppTextScaler.factor, color: Color(0xFF757575)),
+            ),
+          ),
+          LayerMenuItem(
+            key: const Key('layer_menu_invert'),
+            icon: look.color.inverted ? Icons.check_box : Icons.check_box_outline_blank,
+            color: LayerMenuColors.edit,
+            label: 'Инверсия цветов',
+            onTap: lookEditable
+                ? () => runLayerChange(
+                    context,
+                    () => notifier.setLook(
+                      lookId,
+                      look.copyWith(color: look.color.copyWith(inverted: !look.color.inverted)),
+                    ),
+                  )
+                : null,
+          ),
+        ],
       ],
     );
   }

@@ -98,9 +98,20 @@ class FixedCatalog extends CatalogNotifier {
   Future<void> reload() async => state = AsyncData(_providers);
 }
 
-
-const hybridLayer = ActiveLayer(sourceId: 'yandex-hybrid', type: MapLayerType.overlay, opacity: 0.75, visible: true, zIndex: 10);
-const osmLayer = ActiveLayer(sourceId: 'osm-standard', type: MapLayerType.overlay, opacity: 0.7, visible: true, zIndex: 20);
+const hybridLayer = ActiveLayer(
+  sourceId: 'yandex-hybrid',
+  type: MapLayerType.overlay,
+  opacity: 0.75,
+  visible: true,
+  zIndex: 10,
+);
+const osmLayer = ActiveLayer(
+  sourceId: 'osm-standard',
+  type: MapLayerType.overlay,
+  opacity: 0.7,
+  visible: true,
+  zIndex: 20,
+);
 
 MapState stateWith(List<ActiveLayer> overlays, {String base = 'ofm-liberty', List<MapPreset> presets = const []}) =>
     MapState(baseSourceId: base, overlays: overlays, favoriteIds: const [], presets: presets);
@@ -116,15 +127,19 @@ class LayersHarness {
   Future<void> pump(
     WidgetTester tester, {
     MapState? saved,
+    MapStateStore? stateStore,
     Widget? child,
     bool open = true,
+    Size? viewport,
+    ThemeData? theme,
+    TextScaler? textScaler,
     List<Override> overrides = const [],
     // False isolates the base map and overlays from the harness's always-on
     // orthophoto provider — for tests about a layer or the map truly alone.
     bool withOrthophotos = true,
   }) async {
-    tester.view.physicalSize = const Size(1080, 3000);
-    tester.view.devicePixelRatio = 2.625;
+    tester.view.physicalSize = viewport ?? const Size(1080, 3000);
+    tester.view.devicePixelRatio = viewport == null ? 2.625 : 1;
     addTearDown(tester.view.reset);
     host = FakeHost();
     store = MemoryMapStateStore(saved);
@@ -132,31 +147,46 @@ class LayersHarness {
     container = ProviderContainer(
       overrides: [
         catalogProvider.overrideWith(() => FixedCatalog(catalog)),
-        mapStateStoreProvider.overrideWithValue(store),
+        mapStateStoreProvider.overrideWithValue(stateStore ?? store),
         offlineServiceProvider.overrideWithValue(OfflineService(backend: FakeOfflineBackend())),
         ...overrides,
       ],
     );
     addTearDown(container.dispose);
-    await container.read(mapLayersProvider.notifier).attach(
+    await container
+        .read(mapLayersProvider.notifier)
+        .attach(
           LayerManager(
             host: host,
             catalog: LayerCatalog(catalog),
             google: GoogleTilesService(
               apiKey: 'G',
-              httpClient: MockClient((r) async => r.url.path.endsWith('createSession')
-                  ? http.Response('{"session":"S","expiry":"9999999999"}', 200)
-                  : http.Response.bytes(const [1], 200)),
+              httpClient: MockClient(
+                (r) async => r.url.path.endsWith('createSession')
+                    ? http.Response('{"session":"S","expiry":"9999999999"}', 200)
+                    : http.Response.bytes(const [1], 200),
+              ),
             ),
-            yandex: YandexTilesService(apiKey: 'Y', httpClient: MockClient((_) async => http.Response.bytes(const [1], 200))),
+            yandex: YandexTilesService(
+              apiKey: 'Y',
+              httpClient: MockClient((_) async => http.Response.bytes(const [1], 200)),
+            ),
           ),
         );
     await tester.pumpWidget(
       UncontrolledProviderScope(
         container: container,
         child: MaterialApp(
+          theme: theme,
+          builder: (context, child) => textScaler == null
+              ? child!
+              : MediaQuery(
+                  data: MediaQuery.of(context).copyWith(textScaler: textScaler),
+                  child: child!,
+                ),
           home: Scaffold(
-            body: child ??
+            body:
+                child ??
                 Builder(
                   builder: (context) => TextButton(
                     key: const Key('open_panel'),

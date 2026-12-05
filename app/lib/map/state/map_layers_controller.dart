@@ -96,18 +96,20 @@ class MapStateNotifier extends Notifier<MapState> {
     throw LayerException('Карта «$id» не найдена в каталоге');
   }
 
-  void _publish(MapState next) {
+  void _publish(MapState next, {bool persist = true}) {
     state = next;
     ref.read(layerLooksProvider.notifier).retain({for (final l in next.overlays) l.sourceId});
-    unawaited(ref.read(mapStateStoreProvider).save(next).catchError((_) {}));
+    if (persist) unawaited(ref.read(mapStateStoreProvider).save(next).catchError((_) {}));
   }
 
-  void _syncOverlays() => _publish(state.copyWith(
-        overlays: _requireManager().getActiveLayers(),
-        overlaysUnderMap: _requireManager().overlaysUnderMap,
-        orthophotosUnder: _requireManager().orthophotosUnderStored,
-        orthophotosUnderGiven: true,
-      ));
+  void _syncOverlays() => _publish(
+    state.copyWith(
+      overlays: _requireManager().getActiveLayers(),
+      overlaysUnderMap: _requireManager().overlaysUnderMap,
+      orthophotosUnder: _requireManager().orthophotosUnderStored,
+      orthophotosUnderGiven: true,
+    ),
+  );
 
   /// Called by the map screen when the map (and a new [manager]) exists.
   Future<LayerChangeResult> attach(LayerManager manager) async {
@@ -141,7 +143,10 @@ class MapStateNotifier extends Notifier<MapState> {
     // Orthophotos added as overlays by earlier versions now belong to the
     // orthophoto switch.
     final orthophotoIds = {for (final s in await _orthophotoSources()) s.id};
-    final overlays = [for (final l in saved.overlays) if (!orthophotoIds.contains(l.sourceId)) l];
+    final overlays = [
+      for (final l in saved.overlays)
+        if (!orthophotoIds.contains(l.sourceId)) l,
+    ];
     if (overlays.length != saved.overlays.length) state = state.copyWith(orthophotosOn: true);
     await manager.setOrthophotoPaint(opacity: state.orthophotoOpacity);
     final result = await manager.restoreOverlays(overlays);
@@ -182,8 +187,7 @@ class MapStateNotifier extends Notifier<MapState> {
 
   /// Opacity of all orthophotos while a slider is dragged;
   /// [setOrthophotoOpacity] stores the final value.
-  Future<void> previewOrthophotoOpacity(double opacity) async =>
-      _manager?.setOrthophotoPaint(opacity: opacity);
+  Future<void> previewOrthophotoOpacity(double opacity) async => _manager?.setOrthophotoPaint(opacity: opacity);
 
   /// Shows or hides the chosen map; remembered.
   Future<void> setMapVisible(bool visible) async {
@@ -227,12 +231,14 @@ class MapStateNotifier extends Notifier<MapState> {
     final changed = source.id != state.baseSourceId;
     final result = await _requireManager().setBaseSource(source);
     if (changed) ref.read(layerLooksProvider.notifier).put(mapKey, const LayerLook());
-    _publish(state.copyWith(
-      baseSourceId: source.id,
-      overlays: _requireManager().getActiveLayers(),
-      overlaysUnderMap: _requireManager().overlaysUnderMap,
-      mapOpacity: changed ? 1.0 : state.mapOpacity,
-    ));
+    _publish(
+      state.copyWith(
+        baseSourceId: source.id,
+        overlays: _requireManager().getActiveLayers(),
+        overlaysUnderMap: _requireManager().overlaysUnderMap,
+        mapOpacity: changed ? 1.0 : state.mapOpacity,
+      ),
+    );
     return result;
   }
 
@@ -374,19 +380,89 @@ class MapStateNotifier extends Notifier<MapState> {
       if (entry.key != orthophotosKey && entry.key != mapKey) await manager.setColor(entry.key, entry.value.color);
     }
     manager.setOverlaysUnderMap(preset.overlaysUnderMap);
+    manager.setOrthophotosUnder(preset.orthophotosUnder);
     final result = await manager.restoreOverlays(preset.overlays);
     ref.read(layerLooksProvider.notifier).replaceAll(preset.looks);
-    _publish(state.copyWith(
-      baseSourceId: base.id,
-      overlays: manager.getActiveLayers(),
-      overlaysUnderMap: manager.overlaysUnderMap,
-      mapOpacity: preset.mapOpacity,
-      mapVisible: preset.mapVisible,
-      worldOpacity: preset.worldOpacity,
-      orthophotoOpacity: preset.orthophotoOpacity,
-    ));
+    _publish(
+      state.copyWith(
+        baseSourceId: base.id,
+        overlays: manager.getActiveLayers(),
+        overlaysUnderMap: manager.overlaysUnderMap,
+        mapOpacity: preset.mapOpacity,
+        mapVisible: preset.mapVisible,
+        worldOpacity: preset.worldOpacity,
+        orthophotoOpacity: preset.orthophotoOpacity,
+        orthophotosUnder: preset.orthophotosUnder,
+        orthophotosUnderGiven: true,
+      ),
+    );
     if (state.orthophotosOn != preset.orthophotosOn) await setOrthophotosOn(preset.orthophotosOn);
     return result;
+  }
+
+  /// Adds the saved maps above the current stack, preserving the current base.
+  /// Already displayed sources keep their current appearance.
+  Future<void> addPresetAsLayers(MapPreset preset) async {
+    final manager = _requireManager();
+    final catalog = LayerCatalog(await ref.read(catalogProvider.future));
+    final entries = List<ActiveLayer>.of(preset.overlays)..sort((a, b) => a.zIndex.compareTo(b.zIndex));
+    if (preset.baseSourceId != LayerManager.noMapId) {
+      entries.insert(
+        preset.overlaysUnderMap.clamp(0, entries.length),
+        ActiveLayer(
+          sourceId: preset.baseSourceId,
+          type: MapLayerType.overlay,
+          opacity: preset.mapOpacity,
+          visible: preset.mapVisible,
+          zIndex: 0,
+        ),
+      );
+    }
+    final displayed = {state.baseSourceId, for (final l in state.overlays) l.sourceId};
+    final pending = <(MapSource, ActiveLayer, LayerLook)>[];
+    for (final layer in entries) {
+      if (!displayed.add(layer.sourceId)) continue;
+      final source = catalog.source(layer.sourceId);
+      if (source == null) throw LayerException('Карта «${layer.sourceId}» не найдена в каталоге');
+      if (catalog.isIsolated(source.id) || !source.canBeOverlay) {
+        throw LayerException('«${source.name}» нельзя добавить как слой');
+      }
+      if (catalog.providerIdOf(source.id) == CatalogRepository.orthophotoProviderId) {
+        throw const LayerException(LayerManager.orthophotoOverlayMessage);
+      }
+      final lookKey = layer.sourceId == preset.baseSourceId ? mapKey : layer.sourceId;
+      pending.add((source, layer, preset.looks[lookKey] ?? const LayerLook()));
+    }
+    if (pending.isNotEmpty && catalog.isIsolated(state.baseSourceId ?? '')) {
+      throw const LayerException(LayerManager.isolatedMessage);
+    }
+    if (state.overlays.length + pending.length > manager.maxRasterOverlays) {
+      throw LayerException('Можно наложить не больше ${manager.maxRasterOverlays} слоёв');
+    }
+    final added = <String>[];
+    try {
+      for (final (source, layer, look) in pending) {
+        await manager.addOverlay(source, opacity: layer.opacity, visible: layer.visible);
+        added.add(source.id);
+        await manager.setColor(source.id, look.color);
+      }
+    } catch (_) {
+      for (final id in added.reversed) {
+        await manager.removeOverlay(id);
+      }
+      _syncOverlays();
+      rethrow;
+    }
+    final looks = ref.read(layerLooksProvider.notifier);
+    for (final (source, _, look) in pending) {
+      looks.put(source.id, look.copyWith(forceRefresh: false));
+    }
+    _syncOverlays();
+    if (preset.orthophotosOn && !state.orthophotosOn) {
+      await setOrthophotoOpacity(preset.orthophotoOpacity);
+      await setLook(orthophotosKey, preset.looks[orthophotosKey] ?? const LayerLook());
+      await setOrthophotosOn(true);
+    }
   }
 
   /// Stores the whole screen as a preset named [name]: the map, the overlays
@@ -395,7 +471,7 @@ class MapStateNotifier extends Notifier<MapState> {
   Future<void> savePreset(String name) async {
     final preset = MapPreset(
       id: 'user-${DateTime.now().microsecondsSinceEpoch}',
-      name: name,
+      name: name.trim(),
       baseSourceId: state.baseSourceId ?? CatalogRepository.defaultBaseSourceId,
       overlays: state.overlays,
       looks: {
@@ -408,16 +484,34 @@ class MapStateNotifier extends Notifier<MapState> {
       worldOpacity: state.worldOpacity,
       orthophotosOn: state.orthophotosOn,
       orthophotoOpacity: state.orthophotoOpacity,
+      orthophotosUnder: state.orthophotosUnder,
     );
-    _publish(state.copyWith(presets: [...state.presets, preset]));
+    final next = state.copyWith(presets: [...state.presets, preset]);
+    try {
+      await ref.read(mapStateStoreProvider).save(next);
+    } catch (_) {
+      throw const LayerException('Не удалось сохранить набор карт');
+    }
+    _publish(next, persist: false);
   }
 
-  Future<void> renamePreset(String id, String name) async => _publish(state.copyWith(presets: [
-        for (final p in state.presets) p.id == id ? p.copyWith(name: name) : p,
-      ]));
+  Future<void> _savePresets(List<MapPreset> presets) async {
+    final next = state.copyWith(presets: presets);
+    try {
+      await ref.read(mapStateStoreProvider).save(next);
+    } catch (_) {
+      throw const LayerException('Не удалось сохранить изменения избранного');
+    }
+    if (ref.mounted) _publish(state.copyWith(presets: presets), persist: false);
+  }
 
-  Future<void> deletePreset(String id) async =>
-      _publish(state.copyWith(presets: [for (final p in state.presets) if (p.id != id) p]));
+  Future<void> renamePreset(String id, String name) =>
+      _savePresets([for (final p in state.presets) p.id == id ? p.copyWith(name: name.trim()) : p]);
+
+  Future<void> deletePreset(String id) => _savePresets([
+    for (final p in state.presets)
+      if (p.id != id) p,
+  ]);
 }
 
 final mapLayersProvider = NotifierProvider<MapStateNotifier, MapState>(MapStateNotifier.new);
@@ -444,7 +538,10 @@ class LayerLooksNotifier extends Notifier<Map<String, LayerLook>> {
     bool keep(String id) =>
         id == MapStateNotifier.orthophotosKey || id == MapStateNotifier.mapKey || sourceIds.contains(id);
     if (state.keys.every(keep)) return;
-    state = {for (final e in state.entries) if (keep(e.key)) e.key: e.value};
+    state = {
+      for (final e in state.entries)
+        if (keep(e.key)) e.key: e.value,
+    };
   }
 }
 

@@ -1,30 +1,25 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../../../theme/app_text_scaler.dart';
 import '../../models/map_models.dart';
 import '../../services/map_previews.dart';
 
-const Color _ink = Color(0xFF333333);
-const double _handleWidth = 36;
-const Color _accent = Color(0xFF00A38E);
-const TextStyle _titleStyle = TextStyle(fontSize: 16, color: Color(0xFF212121));
-const TextStyle _subtitleStyle = TextStyle(fontSize: 12, color: Color(0xFF757575));
+const _ink = Color(0xFF212121);
+const _titleStyle = TextStyle(fontSize: 18 / AppTextScaler.factor, height: 31.2 / 18, color: _ink, letterSpacing: .9);
+const _subtitleStyle = TextStyle(
+  fontSize: 12 / AppTextScaler.factor,
+  height: 21.6 / 12,
+  color: _ink,
+  letterSpacing: .6,
+);
 
-/// Карточка строки слоя с промежутком снизу: картинка карты [source]
-/// (та же, что в «Доступных картах») бледной подложкой; без картинки —
-/// белый фон.
 class LayerRowBackground extends ConsumerWidget {
-  const LayerRowBackground({super.key, required this.source, this.image, required this.child});
-
-  /// Своя картинка вместо картинки карты [source].
+  const LayerRowBackground({super.key, required this.source, this.image, required this.child, this.bottomGap = gap});
   final ImageProvider? image;
-
-  /// Сила картинки: видна карта, но текст читается.
-  static const double previewOpacity = 0.35;
-
-  /// Промежуток между строками.
-  static const double gap = 8;
-
+  static const previewOpacity = .35;
+  static const gap = 14.4;
+  final double bottomGap;
   final MapSource? source;
   final Widget child;
 
@@ -33,24 +28,18 @@ class LayerRowBackground extends ConsumerWidget {
     final source = this.source;
     final preview = source == null ? null : ref.watch(mapPreviewProvider(source)).value;
     final asset = source?.thumbnailAsset;
-    final image =
-        this.image ?? (preview != null ? FileImage(preview) : (asset != null ? AssetImage(asset) : null));
+    final image = this.image ?? (preview != null ? FileImage(preview) : (asset != null ? AssetImage(asset) : null));
     return Padding(
-      padding: const EdgeInsets.only(bottom: gap),
+      padding: EdgeInsets.only(bottom: bottomGap),
       child: Material(
         color: Colors.white,
-        borderRadius: BorderRadius.circular(8),
-        clipBehavior: Clip.antiAlias,
+        elevation: 2,
+        borderRadius: BorderRadius.zero,
         child: Ink(
           decoration: image == null
               ? null
               : BoxDecoration(
-                  image: DecorationImage(
-                    image: image,
-                    fit: BoxFit.cover,
-                    opacity: previewOpacity,
-                    onError: (_, _) {},
-                  ),
+                  image: DecorationImage(image: image, fit: BoxFit.cover, opacity: previewOpacity, onError: (_, _) {}),
                 ),
           child: child,
         ),
@@ -59,12 +48,8 @@ class LayerRowBackground extends ConsumerWidget {
   }
 }
 
-/// «N % непрозрачн.»
-String opacityLabel(double opacity) => '${(opacity * 100).round()} % непрозрачн.';
+String opacityLabel(double opacity) => '${(opacity * 100).round()}\u202f% непрозрачн.';
 
-/// Строка наложенного слоя: ручка перетаскивания, глазик, имя и
-/// непрозрачность, кнопки непрозрачности и меню. Тап по строке —
-/// непрозрачность, долгий тап — меню.
 class OnScreenLayerRow extends StatelessWidget {
   const OnScreenLayerRow({
     super.key,
@@ -76,75 +61,33 @@ class OnScreenLayerRow extends StatelessWidget {
     required this.onOpacity,
     required this.onMenu,
   });
-
-  /// Место в [ReorderableListView] — для ручки перетаскивания; null —
-  /// строку не перетащить (вне перетаскиваемого списка).
   final int? index;
   final ActiveLayer layer;
   final String name;
   final MapSource? source;
-
   final ValueChanged<bool> onVisible;
-  final VoidCallback onOpacity;
-  final VoidCallback onMenu;
+  final VoidCallback onOpacity, onMenu;
 
   @override
   Widget build(BuildContext context) => LayerRowBackground(
     source: source,
-    child: InkWell(
+    child: _LayerRow(
+      title: name,
+      subtitle: opacityLabel(layer.opacity),
+      dragIndex: index,
+      dragKey: Key('layer_drag_${layer.sourceId}'),
+      visible: layer.visible,
+      visibleKey: Key('layer_visible_${layer.sourceId}'),
+      onVisible: onVisible,
       onTap: onOpacity,
-      onLongPress: onMenu,
-      child: Padding(
-        padding: const EdgeInsets.symmetric(vertical: 10),
-        child: Row(
-          children: [
-            if (index case final index?)
-              ReorderableDragStartListener(
-                key: Key('layer_drag_${layer.sourceId}'),
-                index: index,
-                child: const SizedBox(
-                  width: _handleWidth,
-                  height: 48,
-                  child: Icon(Icons.drag_handle, size: 22, color: _ink),
-                ),
-              )
-            else
-              const SizedBox(width: _handleWidth),
-            IconButton(
-              key: Key('layer_visible_${layer.sourceId}'),
-              icon: Icon(layer.visible ? Icons.visibility : Icons.visibility_off, size: 22, color: _accent),
-              onPressed: () => onVisible(!layer.visible),
-            ),
-            const SizedBox(width: 8),
-            Expanded(
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Text(name, style: _titleStyle, maxLines: 1, overflow: TextOverflow.ellipsis),
-                  Text(opacityLabel(layer.opacity), style: _subtitleStyle),
-                ],
-              ),
-            ),
-            IconButton(
-              key: Key('layer_opacity_${layer.sourceId}'),
-              tooltip: 'Непрозрачность',
-              icon: const Icon(Icons.layers_outlined, size: 22, color: _ink),
-              onPressed: onOpacity,
-            ),
-            IconButton(
-              key: Key('layer_menu_${layer.sourceId}'),
-              icon: const Icon(Icons.more_vert, size: 22, color: _ink),
-              onPressed: onMenu,
-            ),
-          ],
-        ),
-      ),
+      onMenu: onMenu,
+      menuKey: Key('layer_menu_${layer.sourceId}'),
+      onOpacity: onOpacity,
+      opacityKey: Key('layer_opacity_${layer.sourceId}'),
     ),
   );
 }
 
-/// Нижние строки без глазика и ручки: выбранная карта (тап — сменить её)
-/// и встроенная «Базовая карта» под ней (тап — непрозрачность).
 class OnScreenLayerBaseRow extends StatelessWidget {
   const OnScreenLayerBaseRow({
     super.key,
@@ -160,77 +103,140 @@ class OnScreenLayerBaseRow extends StatelessWidget {
     this.dragIndex,
     required this.onTap,
     required this.onMenu,
+    this.onOpacity,
+    this.opacityKey,
+    this.bottomGap = LayerRowBackground.gap,
   });
-
-  /// Картинка подложки вместо картинки карты [source].
   final ImageProvider? image;
-
-  /// Глазик: null — без него.
   final bool? visible;
   final Key? visibleKey;
-
-  /// Место в [ReorderableListView] для ручки ≡; null — строку не перетащить.
   final int? dragIndex;
   final ValueChanged<bool>? onVisible;
-
-  final Key rowKey;
-  final Key menuKey;
-  final String title;
-  final String subtitle;
+  final Key rowKey, menuKey;
+  final String title, subtitle;
   final MapSource? source;
-  final VoidCallback onTap;
-  final VoidCallback onMenu;
+  final VoidCallback onTap, onMenu;
+  final VoidCallback? onOpacity;
+  final Key? opacityKey;
+  final double bottomGap;
 
   @override
   Widget build(BuildContext context) => LayerRowBackground(
     key: rowKey,
     source: source,
     image: image,
-    child: InkWell(
+    bottomGap: bottomGap,
+    child: _LayerRow(
+      title: title,
+      subtitle: subtitle,
+      visible: visible,
+      visibleKey: visibleKey,
+      onVisible: onVisible,
+      dragIndex: dragIndex,
+      dragKey: Key('${(rowKey as ValueKey<String>).value}_drag'),
+      onTap: onTap,
+      onMenu: onMenu,
+      menuKey: menuKey,
+      onOpacity: onOpacity,
+      opacityKey: opacityKey,
+    ),
+  );
+}
+
+class _LayerRow extends StatelessWidget {
+  const _LayerRow({
+    required this.title,
+    required this.subtitle,
+    required this.menuKey,
+    required this.onTap,
+    required this.onMenu,
+    this.visible,
+    this.visibleKey,
+    this.onVisible,
+    this.dragIndex,
+    this.dragKey,
+    this.onOpacity,
+    this.opacityKey,
+  });
+  final String title, subtitle;
+  final Key menuKey;
+  final VoidCallback onTap, onMenu;
+  final bool? visible;
+  final Key? visibleKey, dragKey, opacityKey;
+  final ValueChanged<bool>? onVisible;
+  final int? dragIndex;
+  final VoidCallback? onOpacity;
+
+  @override
+  Widget build(BuildContext context) {
+    Widget eye = visible == null
+        ? const SizedBox(width: 40)
+        : _button(
+            key: visibleKey,
+            icon: visible! ? Icons.visibility : Icons.visibility_off,
+            onPressed: () => onVisible?.call(!visible!),
+          );
+    if (dragIndex case final index?) {
+      // Preserve direct reordering without adding a separate grip to the card.
+      eye = ReorderableDragStartListener(key: dragKey, index: index, child: eye);
+    }
+    return InkWell(
       onTap: onTap,
       onLongPress: onMenu,
-      child: Padding(
-        padding: const EdgeInsets.symmetric(vertical: 10),
+      child: ConstrainedBox(
+        constraints: const BoxConstraints(minHeight: 52.8),
         child: Row(
           children: [
-            if (dragIndex case final index?)
-              ReorderableDragStartListener(
-                key: Key('${(rowKey as ValueKey<String>).value}_drag'),
-                index: index,
-                child: const SizedBox(
-                  width: _handleWidth,
-                  height: 48,
-                  child: Icon(Icons.drag_handle, size: 22, color: _ink),
-                ),
-              )
-            else
-              const SizedBox(width: _handleWidth),
-            if (visible case final visible?)
-              IconButton(
-                key: visibleKey,
-                icon: Icon(visible ? Icons.visibility : Icons.visibility_off, size: 22, color: _accent),
-                onPressed: () => onVisible?.call(!visible),
-              )
-            else
-              const SizedBox(width: 48),
-            const SizedBox(width: 8),
+            eye,
             Expanded(
               child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
+                mainAxisSize: MainAxisSize.min,
+                crossAxisAlignment: CrossAxisAlignment.end,
                 children: [
-                  Text(title, style: _titleStyle, maxLines: 1, overflow: TextOverflow.ellipsis),
-                  Text(subtitle, style: _subtitleStyle, maxLines: 1, overflow: TextOverflow.ellipsis),
+                  // Match the native TextView's font padding without changing
+                  // the card's measured height or the user's accessibility scale.
+                  Transform.translate(
+                    offset: const Offset(0, 3.2),
+                    child: Text(
+                      title,
+                      style: _titleStyle,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      textAlign: TextAlign.right,
+                    ),
+                  ),
+                  Transform.translate(
+                    offset: const Offset(0, -2),
+                    child: Text(
+                      subtitle,
+                      style: _subtitleStyle,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      textAlign: TextAlign.right,
+                    ),
+                  ),
                 ],
               ),
             ),
-            IconButton(
-              key: menuKey,
-              icon: const Icon(Icons.more_vert, size: 22, color: _ink),
-              onPressed: onMenu,
-            ),
+            if (onOpacity != null)
+              _button(key: opacityKey, icon: Icons.filter_none, onPressed: onOpacity!, tooltip: 'Непрозрачность'),
+            _button(key: menuKey, icon: Icons.more_vert, onPressed: onMenu),
           ],
         ),
       ),
+    );
+  }
+
+  Widget _button({Key? key, required IconData icon, required VoidCallback onPressed, String? tooltip}) => SizedBox(
+    width: 40,
+    height: 52.8,
+    child: IconButton(
+      key: key,
+      tooltip: tooltip,
+      padding: EdgeInsets.zero,
+      constraints: const BoxConstraints.tightFor(width: 40, height: 52.8),
+      icon: Icon(icon, size: 24, color: _ink),
+      onPressed: onPressed,
     ),
   );
 }

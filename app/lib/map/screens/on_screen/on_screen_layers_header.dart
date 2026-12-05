@@ -1,50 +1,99 @@
 import 'package:flutter/material.dart';
 
+import '../../../theme/app_text_scaler.dart';
 import '../available_maps_screen.dart';
 import 'favorite_set_save_dialog.dart';
 
-/// Заголовок «Карты на экране»: к доступным картам, сохранить в избранное,
-/// закрыть.
+/// The same compact header in either panel orientation.
 class OnScreenLayersHeader extends StatelessWidget {
   const OnScreenLayersHeader({super.key});
 
-  static const Color _ink = Color(0xFF333333);
+  static const _gray = Color(0xFF616161);
 
   @override
-  Widget build(BuildContext context) => Padding(
-        padding: const EdgeInsets.only(bottom: 12),
-        child: Row(
-          children: [
-            const Icon(Icons.layers, size: 24, color: _ink),
-            const SizedBox(width: 12),
-            const Expanded(
-              child: Text(
-                'Карты на экране',
-                style: TextStyle(fontSize: 18, fontWeight: FontWeight.w500, color: Color(0xFF212121)),
+  Widget build(BuildContext context) => Material(
+    key: const Key('layers_header'),
+    color: const Color(0xFFCCCCCC),
+    elevation: 2,
+    child: SizedBox(
+      height: 36,
+      child: Row(
+        children: [
+          const SizedBox(width: 30, child: Icon(Icons.layers, size: 24, color: Color(0xFF212121))),
+          const SizedBox(width: 4.8),
+          const Expanded(
+            child: Text(
+              'Карты на экране',
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              style: TextStyle(
+                fontSize: 18 / AppTextScaler.factor,
+                height: 34 / 18,
+                fontStyle: FontStyle.italic,
+                color: Color(0xFF212121),
+                letterSpacing: .6,
               ),
             ),
-            IconButton(
-              key: const Key('layers_header_maps'),
-              tooltip: 'К доступным картам',
-              icon: const Icon(Icons.map_outlined, size: 22, color: _ink),
-              onPressed: () {
-                final navigator = Navigator.of(context);
-                navigator.pop();
-                navigator.push(MaterialPageRoute<void>(builder: (_) => const AvailableMapsScreen()));
+          ),
+          _button(
+            key: const Key('layers_header_maps'),
+            label: 'Доступные карты',
+            icon: const _FolderMapIcon(),
+            onPressed: () {
+              final nav = Navigator.of(context);
+              nav.pop();
+              nav.push(MaterialPageRoute<void>(builder: (_) => const AvailableMapsScreen()));
+            },
+          ),
+          _button(
+            key: const Key('layers_header_save'),
+            label: 'Сохранить в избранные',
+            icon: const Icon(Icons.bookmark_add, size: 24, color: _gray),
+            onPressed: () => FavoriteSetSaveDialog.show(
+              context,
+              onSaved: () {
+                if (context.mounted) Navigator.of(context).pop();
               },
             ),
-            IconButton(
-              key: const Key('layers_header_save'),
-              tooltip: 'Сохранить в избранные',
-              icon: const Icon(Icons.bookmark_add, size: 22, color: _ink),
-              onPressed: () => FavoriteSetSaveDialog.show(context),
-            ),
-            IconButton(
-              key: const Key('layers_header_close'),
-              icon: const Icon(Icons.close, size: 22, color: _ink),
-              onPressed: () => Navigator.of(context).pop(),
-            ),
-          ],
+          ),
+          const SizedBox(height: 20, child: VerticalDivider(width: 2, thickness: 1, color: Color(0xFFB0B0B0))),
+          _button(
+            key: const Key('layers_header_close'),
+            label: 'Закрыть',
+            icon: const Icon(Icons.close, size: 24, color: _gray),
+            onPressed: () => Navigator.pop(context),
+          ),
+        ],
+      ),
+    ),
+  );
+
+  Widget _button({required Key key, required String label, required Widget icon, required VoidCallback onPressed}) =>
+      SizedBox(
+        width: 36,
+        height: 36,
+        child: IconButton(
+          key: key,
+          tooltip: label,
+          padding: EdgeInsets.zero,
+          constraints: const BoxConstraints.tightFor(width: 36, height: 36),
+          onPressed: onPressed,
+          icon: icon,
         ),
       );
+}
+
+class _FolderMapIcon extends StatelessWidget {
+  const _FolderMapIcon();
+  @override
+  Widget build(BuildContext context) => const SizedBox(
+    width: 24,
+    height: 24,
+    child: Stack(
+      children: [
+        Icon(Icons.folder, size: 24, color: Color(0xFF616161)),
+        Positioned(left: 8, top: 9, child: Icon(Icons.map, size: 13, color: Color(0xFFCCCCCC))),
+      ],
+    ),
+  );
 }
